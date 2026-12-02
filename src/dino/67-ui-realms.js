@@ -191,6 +191,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       var qi = q % N, qj = (q - qi) / N; if (mapT && !mapT(qi, qj)) return false;
       if (spec.kind === 'virtual' && spec.realm === 'sea') return sea(q);
       if (spec.kind === 'virtual' && spec.realm === 'land') return !sea(q);
+      if (spec.kind === 'virtual' && spec.realm === 'air') return true;
       if (spec.kind === 'tank') return !sea(q) && Z.state.terrain[q] !== Z.DATA.terrain.findIndex(function (x) { return x.id === 'water'; });
       return !sea(q);
     });

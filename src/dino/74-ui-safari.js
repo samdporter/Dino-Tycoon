@@ -73,9 +73,12 @@ window.Z = window.Z || {}; var Z = window.Z;
       if (locked) { UI.toast('Needs a ' + it.star + '-star park. Keep improving your rating!', 'info'); return; }
       UI.Tools.start({ kind: it.kind, id: it.id, name: it.name }); return;
     }
-    var r = origCard.apply(this, arguments);
-    if (it.kind === 'fence' && it.def && it.def.safariGate && UI.tool && UI.tool.kind === 'fence') { UI.tool.mode = 'line'; UI.Tools.refresh && UI.Tools.refresh(); }
-    return r;
+    if (it.kind === 'fence' && it.def && it.def.safariGate && !locked && UI.prefs) {
+      var prevMode = UI.prefs.fenceMode;
+      UI.prefs.fenceMode = 'line';
+      try { return origCard.apply(this, arguments); } finally { UI.prefs.fenceMode = prevMode; }
+    }
+    return origCard.apply(this, arguments);
   };
 
   // ---------------------------------------------------------------- the route tool
@@ -84,7 +87,10 @@ window.Z = window.Z || {}; var Z = window.Z;
     var out = [], idx = {}, last = null, k;
     function push(i, j) {
       var t = i + j * N, at = idx[t];
-      if (at !== undefined) { for (var q = out.length - 1; q > at; q--) delete idx[out[q]]; out.length = at + 1; last = { i: i, j: j }; return; }
+      if (at !== undefined) {
+        if (at === 0 && out.length >= 6 && last && (Math.abs(i - last.i) + Math.abs(j - last.j) === 1)) return;
+        for (var q = out.length - 1; q > at; q--) delete idx[out[q]]; out.length = at + 1; last = { i: i, j: j }; return;
+      }
       idx[t] = out.length; out.push(t); last = { i: i, j: j };
     }
     for (k = 0; k < pts.length; k++) {
@@ -99,8 +105,10 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   function depotsList() { return Z.state.objects.filter(function (o) { var d = UI.byId(D.buildings, o.type); return d && d.safari; }); }
   function depotLabel(o) { var d = UI.byId(D.buildings, o.type); return d.name + ' (' + o.i + ',' + o.j + ')' + (A().routeOfDepot(o.id) ? '' : ' - no route'); }
+  var pendingDepot = 0;
   function curDepot() {
     var t = UI.tool, list = depotsList(); if (!list.length) return 0;
+    if (pendingDepot && find(list, pendingDepot)) return pendingDepot;
     if (t && t.depot && find(list, t.depot)) return t.depot;
     var free = list.filter(function (o) { return !A().routeOfDepot(o.id); })[0]; return (free || list[0]).id;
   }
@@ -133,7 +141,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   };
   function wantsOverlay(t) { return !!t && (t.kind === 'sfroute' || t.kind === 'sfrm' || (t.kind === 'fence' && t.def && t.def.safariGate) || (t.kind === 'building' && t.def && (t.def.safari || t.def.safariPortal)) || (t.kind === 'scenery' && t.def && t.def.safariCorridor)); }
   var oStart = T.start, oCancel = T.cancel;
-  T.start = function () { var r = oStart.apply(this, arguments); if (wantsOverlay(UI.tool)) Z.SafariWorld.setOverlay(true); else if (Z.SafariWorld.overlayOn && !userOverlay) Z.SafariWorld.setOverlay(false); return r; };
+  T.start = function (spec) { if (spec && spec.depot) pendingDepot = spec.depot; var r; try { r = oStart.apply(this, arguments); } finally { pendingDepot = 0; } if (wantsOverlay(UI.tool)) Z.SafariWorld.setOverlay(true); else if (Z.SafariWorld.overlayOn && !userOverlay) Z.SafariWorld.setOverlay(false); return r; };
   T.cancel = function () { var r = oCancel.apply(this, arguments); if (Z.SafariWorld.overlayOn && !userOverlay) Z.SafariWorld.setOverlay(false); return r; };
 
   // ---------------------------------------------------------------- shared bits
@@ -160,7 +168,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (tl.length) Z.World.setPreview({ type: 'tiles', tiles: tl, ok: true });
     var rt = h('div.sfx'), rS = mrow('Route'), rL = mrow('Length'), rZ = mrow('Safari zones'), rG = mrow('Gates'), rV = mrow('Vehicles'), warn = h('div.mw');
     rt.appendChild(h('h4', { text: 'Tour route' })); [rS, rL, rZ, rG, rV].forEach(function (r) { rt.appendChild(r); }); rt.appendChild(warn);
-    var drawBtn = h('button.btn.sm.gold', { html: ic('pencil') + 'Draw route', on: { click: function () { UI.snd('click'); UI.Panel.hide(); UI.Tools.start({ kind: 'sfroute', id: 'route', name: 'Draw route' }); if (UI.tool) { UI.tool.depot = id; T.refresh(); } } } });
+    var drawBtn = h('button.btn.sm.gold', { html: ic('pencil') + 'Draw route', on: { click: function () { UI.snd('click'); UI.Panel.hide(); UI.Tools.start({ kind: 'sfroute', id: 'route', name: 'Draw route', depot: id }); } } });
     var rmBtn = P.confirmBtn(ic('trash') + 'Remove route', function () { var r = a.removeRoute(id, { dry: true }); return 'Remove for +' + fmt(-r.cost) + '?'; }, function () { a.removeRoute(id); UI.snd('build'); key = ''; }, 'alt');
     rt.appendChild(h('div.btnrow', drawBtn, rmBtn));
     var qb = h('div.sfx'), rQ = mrow('Waiting at the bay'), rT = mrow('Riders today'), rI = mrow('Fares taken'), rSat = mrow('Rider satisfaction'), satBar = h('div.mbar', h('i'));

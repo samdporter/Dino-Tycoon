@@ -73,9 +73,11 @@ window.Z = window.Z || {}; var Z = window.Z;
       v = s.fenceZ[i + j * (N + 1)]; f = v && fenceDef(v); if (!f || !f.safariGate) continue;
       list.push(mkGate('z', i, j, f));
     }
+    var activePortals = {};
+    for (i = 0; i < X.portals.length; i++) activePortals['p' + X.portals[i].id] = 1;
     list.forEach(function (g) { by[g.key] = g; if (!GS[g.key]) GS[g.key] = { out: 0, 'in': 0, owner: 0, phase: 0, manual: 0, t: 0 }; });
     X.gateList = list; X.gates = by;
-    for (var k in GS) if (!by[k]) delete GS[k];
+    for (var k in GS) if (!by[k] && !activePortals[k]) delete GS[k];
   }
   function mkGate(axis, i, j, f) {
     var s = S(), tA, tB;     // tA: the tile on the lower side, tB: the higher side (north/west first)
@@ -97,8 +99,12 @@ window.Z = window.Z || {}; var Z = window.Z;
     X.portals = out;
   }
   function portalNear(x, z, r) {
-    for (var k = 0; k < X.portals.length; k++) { var p = X.portals[k]; if (dist(p.x, p.z, x, z) <= r * TILE) return p; }
-    return null;
+    var best = null, bd = r * TILE, k, p, d;
+    for (k = 0; k < X.portals.length; k++) {
+      p = X.portals[k]; d = dist(p.x, p.z, x, z);
+      if (d <= bd) { bd = d; best = p; }
+    }
+    return best;
   }
   // the fence value on the edge between two adjacent tiles
   function edgeBetween(a, b) {
@@ -128,6 +134,28 @@ window.Z = window.Z || {}; var Z = window.Z;
       var reach = kind === 'sea' ? 2 : 1;
       if (ai < fp.i0 - reach || ai > fp.i0 + fp.w - 1 + reach || aj < fp.j0 - reach || aj > fp.j0 + fp.h - 1 + reach) { res.why = 'The route must start at the bay of the ' + (kind === 'land' ? 'depot' : kind === 'sea' ? 'harbour' : 'pad'); return res; }
     }
+    res.loop = adjacent(tiles[tiles.length - 1], tiles[0]) && tiles.length >= 6;
+    function checkEdge(p, t2, kEdge) {
+      var e0 = s.tileEnc[p] || 0, e1 = s.tileEnc[t2] || 0;
+      if (e0 === e1) return '';
+      var ed = edgeBetween(p, t2), f = ed && fenceDef(ed.v);
+      if (f && f.safariGate) {
+        if (f.safariGate !== kind) return kind === 'sea' ? 'Boats need a boat lock gate' : 'Trucks need an airlock gate';
+        res.cross.push({ k: kEdge, key: gateKeyOf(ed.axis, ed.i, ed.j), ent: e1 !== 0 });
+      } else if (f) return 'A fence is in the way: use a safari gate there';
+      else {
+        var en0 = e0 ? RT().eMap[e0] : null, en1 = e1 ? RT().eMap[e1] : null, virt = (en0 && en0.kind === 'virtual') || (en1 && en1.kind === 'virtual');
+        if (kind === 'air') { /* balloons fly over everything */ }
+        else if (virt && kind === 'land') {
+          var pm = (tcx(p) + tcx(t2)) / 2, pz = (tcz(p) + tcz(t2)) / 2, por = portalNear(pm, pz, 4);
+          if (!por) return 'A zone edge needs a geofence portal within 4 tiles';
+          res.cross.push({ k: kEdge, key: 'p' + por.id, portal: por.id, ent: e1 !== 0 });
+        } else if (virt && kind === 'sea') { res.cross.push({ k: kEdge, key: 'v', ent: e1 !== 0, virt: true }); }
+        else if (e0 && e1) return 'The route crosses between two zones without a gate';
+        else return 'The route crosses a barrier without a gate';
+      }
+      return '';
+    }
     for (k = 0; k < tiles.length; k++) {
       t = tiles[k];
       var own = s.tileObj[t] === (depotObj && depotObj.id);
@@ -136,7 +164,8 @@ window.Z = window.Z || {}; var Z = window.Z;
         if (isWater(t)) { res.why = 'A truck cannot drive through water'; return res; }
         if (C.cliffT(t)) { res.why = 'Too steep for a truck'; return res; }
         if (s.ditch[t]) { res.why = 'A ditch is in the way'; return res; }
-        if (!own && s.tileObj[t] && !(objById(s.tileObj[t]) && (defOf(objById(s.tileObj[t])) || {}).safariPortal)) { res.why = 'A building is in the way'; return res; }
+        var tob = !own && s.tileObj[t] ? objById(s.tileObj[t]) : null, tdef = tob && defOf(tob);
+        if (tdef && !tdef.safariPortal) { res.why = 'A building is in the way'; return res; }
         if (enc && enc.realm === 'sea') { res.why = 'That is a sea enclosure'; return res; }
         if (enc && enc.kind === 'tank') { res.why = 'Trucks cannot enter a tank'; return res; }
       } else if (kind === 'sea') {
@@ -148,31 +177,19 @@ window.Z = window.Z || {}; var Z = window.Z;
       }
       if (enc) res.inside[enc.id] = (res.inside[enc.id] || 0) + 1;
       if (k) {
-        var p = tiles[k - 1], e0 = s.tileEnc[p] || 0, e1 = s.tileEnc[t] || 0;
-        if (e0 !== e1) {
-          var ed = edgeBetween(p, t), f = ed && fenceDef(ed.v);
-          if (f && f.safariGate) {
-            if (f.safariGate !== kind) { res.why = (kind === 'sea' ? 'Boats need a boat lock gate' : 'Trucks need an airlock gate'); return res; }
-            res.cross.push({ k: k - 1, key: gateKeyOf(ed.axis, ed.i, ed.j), ent: e1 !== 0 });
-          } else if (f) { res.why = 'A fence is in the way: use a safari gate there'; return res; }
-          else {
-            var en0 = e0 ? RT().eMap[e0] : null, en1 = e1 ? RT().eMap[e1] : null, virt = (en0 && en0.kind === 'virtual') || (en1 && en1.kind === 'virtual');
-            if (kind === 'air') { /* balloons fly over everything */ }
-            else if (virt && kind === 'land') {
-              var pm = (tcx(p) + tcx(t)) / 2, pz = (tcz(p) + tcz(t)) / 2, por = portalNear(pm, pz, 4);
-              if (!por) { res.why = 'A zone edge needs a geofence portal within 4 tiles'; return res; }
-              res.cross.push({ k: k - 1, key: 'p' + por.id, portal: por.id, ent: e1 !== 0 });
-            } else if (virt && kind === 'sea') { res.cross.push({ k: k - 1, key: 'v', ent: e1 !== 0, virt: true }); }
-            else if (e0 && e1) { res.why = 'The route crosses between two zones without a gate'; return res; }
-            else { res.why = 'The route crosses a barrier without a gate'; return res; }
-          }
-        }
+        var edgeWhy = checkEdge(tiles[k - 1], t, k - 1);
+        if (edgeWhy) { res.why = edgeWhy; return res; }
       }
     }
+    if (res.loop) {
+      var closeWhy = checkEdge(tiles[tiles.length - 1], tiles[0], tiles.length - 1);
+      if (closeWhy) { res.why = closeWhy; return res; }
+    }
     // gate approaches must be straight (two tiles either side)
+    var nT = tiles.length;
     for (k = 0; k < res.cross.length; k++) {
       var c = res.cross[k]; if (c.virt || c.portal) continue;
-      var a0 = tiles[c.k - 1], a1 = tiles[c.k], a2 = tiles[c.k + 1], a3 = tiles[c.k + 2];
+      var a0 = res.loop ? tiles[(c.k - 1 + nT) % nT] : tiles[c.k - 1], a1 = tiles[c.k], a2 = res.loop ? tiles[(c.k + 1) % nT] : tiles[c.k + 1], a3 = res.loop ? tiles[(c.k + 2) % nT] : tiles[c.k + 2];
       if (a0 === undefined || a3 === undefined || (a1 - a0) !== (a2 - a1) || (a3 - a2) !== (a2 - a1)) { res.why = 'Keep the track straight for two tiles either side of a gate'; return res; }
     }
     var nIn = 0, ea = null; for (var id in res.inside) { if (res.inside[id] > nIn) { nIn = res.inside[id]; ea = +id; } }
@@ -182,7 +199,6 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (kind === 'land' && encM && encM.realm === 'air') { res.why = 'Use a balloon for sky zones'; return res; }
     if (kind === 'air' && encM && encM.realm === 'sea') { res.why = 'Balloons fly over land or sky zones'; return res; }
     res.main = ea;
-    res.loop = adjacent(tiles[tiles.length - 1], tiles[0]) && tiles.length >= 6;
     return res;
   }
   function chaikin(pts, closed, n) {
@@ -237,7 +253,8 @@ window.Z = window.Z || {}; var Z = window.Z;
       for (k = 0; k < P.pts.length; k++) { var dd2 = dist(P.pts[k].x, P.pts[k].z, mx, mz); if (dd2 < bdist) { bdist = dd2; bi = k; } }
       // out-and-back paths pass each crossing twice: take the occurrence nearest to the right index
       var idx = Math.round(q * P.pts.length / nCyc); if (!loop || true) { var cand = -1, cd = 1e9; for (k = 0; k < P.pts.length; k++) { var d3 = dist(P.pts[k].x, P.pts[k].z, mx, mz); if (d3 < 1.6) { var dd4 = Math.min(Math.abs(k - idx), P.pts.length - Math.abs(k - idx)); if (dd4 < cd) { cd = dd4; cand = k; } } } if (cand >= 0) bi = cand; }
-      P.gates.push({ key: key, kind: kindG, sg: P.cum[bi], sA: P.cum[bi] - 2.0, sB: P.cum[bi] + 2.0, ent: e1 !== 0, e: e1 || e0 });
+      var fg = X.gates[key], ent = fg ? (tb === fg.inside) : (e1 !== 0);
+      P.gates.push({ key: key, kind: kindG, sg: P.cum[bi], sA: P.cum[bi] - 2.0, sB: P.cum[bi] + 2.0, ent: ent, e: e1 || e0 });
     }
     P.gates.sort(function (a, b) { return a.sg - b.sg; });
     return P;
@@ -310,7 +327,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   A.update = function () {
     var o = ensure(); if (!o || !RT() || !RT().eMap) return;
-    X.ver++; scanGates(); scanPortals(); deriveRoutes(); deriveZones(); fixVehicles(); computeField();
+    X.ver++; scanPortals(); scanGates(); deriveRoutes(); deriveZones(); fixVehicles(); computeField();
     bus.emit('safari');
   };
 
@@ -328,6 +345,14 @@ window.Z = window.Z || {}; var Z = window.Z;
   function fd(from, to, L) { return (((to - from) % L) + L) % L; }
   function sd(from, to, L) { var d = fd(from, to, L); return d > L / 2 ? d - L : d; }
   function vrt(v) { return VR[v.id] || (VR[v.id] = { pax: [], x: 0, z: 0, y: 0, h: 0, ov: [], ovT: 0, blkT: 0, blk: 0, stuckT: 0, rescueT: 0, nudgeT: 0, bT: 0, aT: 0, seq: 0, tilt: 0 }); }
+  function rankVehicles(o) {
+    var byR = {}, k, v;
+    for (k = 0; k < o.veh.length; k++) { v = o.veh[k]; (byR[v.route] = byR[v.route] || []).push(v); }
+    for (var rid in byR) {
+      var n = 0, arr = byR[rid];
+      for (k = 0; k < arr.length; k++) arr[k].rank = arr[k].st === 'idle' ? n++ : 0;
+    }
+  }
   function fixVehicles() {
     var o = ST(), keep = [];
     o.veh.forEach(function (v) {
@@ -337,9 +362,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       if (!P || !P.ok) { if (v.st === 'run' || v.st === 'wait' || v.st === 'stuck') { /* keep driving on the old line until it ends: finish by idling at the depot */ } }
     });
     o.veh = keep;
-    // parking ranks: vehicles of one route that are idle
-    var byR = {}; o.veh.forEach(function (v) { (byR[v.route] = byR[v.route] || []).push(v); });
-    for (var rid in byR) { var n = 0; byR[rid].forEach(function (v) { v.rank = v.st === 'idle' ? n++ : 0; }); }
+    rankVehicles(o);
   }
 
   // ------------------------------------------------------------------ gate controller
@@ -349,9 +372,10 @@ window.Z = window.Z || {}; var Z = window.Z;
     for (var key in GS) {
       gs = GS[key];
       if (!gs.owner || gs.phase === 6) continue;
-      var v = vehById(gs.owner), P = v && X.routes[v.route];
-      if (!P || !P.ok || v.st === 'idle' || v.st === 'board' ||
-          !P.gates.some(function (c) { return c.key === key && c.sg === gs.crossing; })) gs.phase = 6;
+      var v = vehById(gs.owner), P = v && X.routes[v.route], gc = null;
+      if (P && P.ok) for (k = 0; k < P.gates.length; k++) { if (P.gates[k].key === key && P.gates[k].sg === gs.crossing) { gc = P.gates[k]; break; } }
+      if (!P || !P.ok || v.st === 'idle' || v.st === 'board' || !gc ||
+          (v.st === 'broken' && (v.s < gc.sA - 0.5 || v.s > gc.sB + 0.5))) gs.phase = 6;
     }
     for (k = 0; k < list.length; k++) {
       g = list[k]; gs = GS[g.key]; if (!gs) continue; pw = gatePowered(g);
@@ -373,7 +397,6 @@ window.Z = window.Z || {}; var Z = window.Z;
     else if (ph === 4 && gs[second] >= 0.99) gs.phase = 5;
     else if (ph === 6 && gs.out === 0 && gs['in'] === 0) { gs.phase = 0; gs.owner = 0; gs.manual = 0; }
     if (gs.phase === 0 && (gs.out > 0.01 || gs['in'] > 0.01)) { gs.out = mv(gs.out, 0); gs['in'] = mv(gs['in'], 0); }
-    if (single && ph === 6) { gs[first] = mv(gs[first], 0); }
   }
   A.gateState = function (key) { return GS[key] || null; };
   A.gates = function () { return X.gateList; };
@@ -410,6 +433,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   function stepVehicles(dt) {
     var o = ST(); if (!o.veh.length) return;
+    rankVehicles(o);
     var open = C.openNow(), L, k;
     for (var vi = 0; vi < o.veh.length; vi++) {
       var v = o.veh[vi], P = X.routes[v.route], rt = vrt(v);
@@ -418,18 +442,22 @@ window.Z = window.Z || {}; var Z = window.Z;
       var q = RT().bq[P.depot.id], qn = q ? q.q.length : 0;
       if (v.st === 'idle') {
         v.v = 0; v.s = 0;
-        if (v.rank === 0 && open && !o.lockdown && qn > 0 && routeGo(P)) { v.st = 'board'; v.dw = 0; rt.aT = 0; rt.bT = 0; }
+        var boarding = false;
+        for (k = 0; k < o.veh.length; k++) { if (o.veh[k] !== v && o.veh[k].route === v.route && o.veh[k].st === 'board') { boarding = true; break; } }
+        if (v.rank === 0 && !boarding && open && !o.lockdown && qn > 0 && routeGo(P)) { v.st = 'board'; v.dw = 0; rt.aT = 0; rt.bT = 0; }
       } else if (v.st === 'board') {
         v.v = 0; v.s = 0; v.dw += dt; rt.bT -= dt;
         if (rt.pax.length && rt.alight) { rt.aT -= dt; if (rt.aT <= 0) { rt.aT = 0.35; alightOne(v, P); } }
         else {
           rt.alight = false;
-          if (rt.bT <= 0 && rt.pax.length < SD.capacity[v.kind] && boardOne(v, P)) rt.bT = 0.4;
+          if (rt.bT <= 0 && open && !o.lockdown && routeGo(P) && rt.pax.length < SD.capacity[v.kind] && boardOne(v, P)) rt.bT = 0.4;
           var full = rt.pax.length >= SD.capacity[v.kind], pend = pendingQ(P);
-          if (rt.pax.length && v.dw >= SD.dwell && (full || pend === 0 || v.dw >= SD.dwell + 14) && routeGo(P)) {
+          if (rt.pax.length && (!routeGo(P) || o.lockdown) && v.dw >= SD.dwell + 6) {
+            rt.alight = true;
+          } else if (rt.pax.length && v.dw >= SD.dwell && (full || pend === 0 || v.dw >= SD.dwell + 14) && routeGo(P)) {
             v.st = 'run'; v.v = 0.2; v.why = ''; rt.nudged = false; rt.nudgeT = 0;
           }
-          else if (!rt.pax.length && (v.dw >= SD.dwell + 6 && pend === 0 || !open || o.lockdown)) { v.st = 'idle'; }
+          else if (!rt.pax.length && (v.dw >= SD.dwell + 6 && pend === 0 || !open || o.lockdown || !routeGo(P))) { v.st = 'idle'; }
         }
       } else if (v.st === 'broken') {
         v.v = 0; v.brk -= dt; rt.stuckT += dt; if (v.brk <= 0) { v.st = 'run'; v.why = ''; rt.stuckT = 0; C.msg('The ' + vName(v) + ' is moving again.', 'good', false); }
@@ -440,7 +468,7 @@ window.Z = window.Z || {}; var Z = window.Z;
         for (k = 0; k < o.veh.length; k++) {
           var w = o.veh[k]; if (w === v || w.route !== v.route || w.st === 'idle') continue;
           // At a gated depot, incoming and outgoing traffic can be waiting for the same lock.
-          var dd = P.gates.length ? w.s - v.s : fd(v.s, w.s, L);
+          var dd = (P.gates.length && !P.loop) ? w.s - v.s : fd(v.s, w.s, L);
           if (w.st === 'board' && w.s === 0) dd = L - v.s;
           if (dd > 0) trafficLimit = Math.min(trafficLimit, v.s + dd - 5.4);
         }
@@ -488,7 +516,15 @@ window.Z = window.Z || {}; var Z = window.Z;
     }
   }
   function routeGo(P) {
-    for (var k = 0; k < P.gates.length; k++) { var g = P.gates[k]; if (g.key.charAt(0) === 'p') continue; var G = X.gates[g.key]; if (G && !gatePowered(G)) return false; }
+    for (var k = 0; k < P.gates.length; k++) {
+      var g = P.gates[k];
+      if (g.key.charAt(0) === 'p') {
+        var po = objById(+g.key.slice(1)), pgs = GS[g.key] || {};
+        if (po && !portalCanOpen(po, pgs)) return false;
+        continue;
+      }
+      var G = X.gates[g.key]; if (G && !gatePowered(G)) return false;
+    }
     return !ST().lockdown;
   }
   function pendingQ(P) { var q = RT().bq[P.depot.id]; if (!q) return 0; var n = 0; for (var k = 0; k < q.q.length; k++) { var g = RT().gById.get(q.q[k]); if (g && g.state === 'queue') n++; } return n; }
@@ -520,15 +556,28 @@ window.Z = window.Z || {}; var Z = window.Z;
     var side = rt.blkSide || (offset < 0 ? -1 : 1);
     for (var tries = 0; tries < 2; tries++, side = -side) {
       var nx = an.x + rx * side * 2.4 * dt, nz = an.z + rz * side * 2.4 * dt;
-      if (v.kind === 'sea' && !isWater(C.tileOf(nx, nz))) continue;
-      if (!X0.canGo(an, an.x, an.z, nx, nz)) continue;
+      if (v.kind === 'sea') {
+        if (nx < 0 || nz < 0 || nx >= N * TILE || nz >= N * TILE) continue;
+        var nt = C.tileOf(nx, nz), cur = C.tileOf(an.x, an.z);
+        if (!isWater(nt)) continue;
+        if (!X0.canGo(an, an.x, an.z, nx, nz)) {
+          if (RT().block[nt] || S().ditch[nt] || C.cliffT(nt)) continue;
+          if (an.enc ? S().tileEnc[nt] !== an.enc : (!an.wild && S().tileEnc[nt])) continue;
+          if (nt !== cur) {
+            var i0 = ti(cur), j0 = tj(cur), i1 = ti(nt), j1 = tj(nt);
+            if (i1 !== i0 && S().fenceZ[Math.max(i0, i1) + j0 * (N + 1)]) continue;
+            if (j1 !== j0 && S().fenceX[i0 + Math.max(j0, j1) * N]) continue;
+            if (i1 !== i0 && j1 !== j0 && (S().fenceZ[Math.max(i0, i1) + j1 * (N + 1)] || S().fenceX[i1 + Math.max(j0, j1) * N])) continue;
+          }
+        }
+      } else if (!X0.canGo(an, an.x, an.z, nx, nz)) continue;
       an.x = nx; an.z = nz; rt.blkSide = side;
       return;
     }
   }
   function shoo(an, P, v) {
     var rt = vrt(v), dx = an.x - rt.x, dz = an.z - rt.z, l = Math.sqrt(dx * dx + dz * dz) || 1;
-    an.tx = an.x + dx / l * 7; an.tz = an.z + dz / l * 7; if (an.wild) { an.state = 'run'; an.fleeT = 2.5; } else { an.tg = 'wander'; an.state = 'walk'; }
+    an.tx = an.x + dx / l * 7; an.tz = an.z + dz / l * 7; if (an.wild) { an.state = 'run'; an.fleeT = 2.5; } else { an.tg = 'wander'; an.state = v.kind === 'sea' ? 'swim' : 'walk'; }
   }
   // gate logic for a vehicle: returns {lim (route position the vehicle may not pass), why, stuck}
   function gateLimit(v, P, trafficLimit) {
@@ -557,8 +606,8 @@ window.Z = window.Z || {}; var Z = window.Z;
       // we own this gate
       var ph = gs.phase, first = gs.first || 'out', second = first === 'out' ? 'in' : 'out', lim, why = '', stk = false;
       if (single) {
-        lim = ph <= 1 ? hold : Infinity; if (ph <= 1) { why = pw ? 'Opening the barrier' : 'Barrier locked: no power'; stk = !pw; } else if (v.s >= g.sg + 1.8) { gs.phase = 6; }
-        if (ph >= 2 && gs.out < 0.9 && v.s < g.sg + 1) { lim = hold; why = 'Barrier locked: no power'; stk = !pw; }
+        lim = ph <= 1 ? hold : Infinity; if (ph <= 1) { why = pw ? 'Opening the barrier' : 'Barrier locked: no power'; stk = !pw; } else if (v.s >= g.sB) { gs.phase = 6; }
+        if (ph >= 2 && gs.out < 0.9 && v.s < g.sg + 1) { lim = hold; why = pw ? 'Opening the barrier' : 'Barrier locked: no power'; stk = !pw; }
       } else {
         if (ph <= 1) { lim = hold; why = pw ? 'Waiting for the airlock' : 'Gates locked: no power'; stk = !pw; }
         else if (ph === 2) { lim = gs[first] >= 0.9 ? g.sg : hold; if (gs[first] < 0.9) { why = 'Gates locked: no power'; stk = !pw; } if (g.sg - v.s <= 0.25 && v.v < 0.35) gs.phase = 3; }

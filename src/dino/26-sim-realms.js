@@ -281,29 +281,43 @@ window.Z = window.Z || {}; var Z = window.Z;
       }
       e.supplied = !!(e.intake || (P && e.filter !== 'off') || (P && e.filter === 'off' && e.intake));
     }
-    // towers: pick one that covers every tile of each virtual zone; capacity counts animals
-    var used = {}, vz = encs.filter(function (e) { return e.kind === 'virtual'; });
+    // towers: pick one that covers every tile of each virtual zone; capacity counts animals across all shared zones
+    var used = {}, vz = encs.filter(function (e) { return e.kind === 'virtual'; }), picked = [];
     for (k = 0; k < vz.length; k++) {
-      var z = vz[k], best = null, bc = -1, bdist = 1e9;
+      var z = vz[k], best = null, bc = 0, bdist = 1e9, bpw = false, bfits = false, brem = false;
       for (q = 0; q < x.towers.length; q++) {
         var tw = x.towers[q], td = RD.virtual.towers[clamp(tw.o.lvl || 1, 1, 3) - 1], c = objCentre(tw.o), r2 = td.radius * td.radius * TILE * TILE, inn = 0;
         for (var u = 0; u < z.tiles.length; u++) { var tt = z.tiles[u]; if (dist2(C.cxOf(tt), C.czOf(tt), c.x, c.z) <= r2) inn++; }
-        var cov = inn / z.tiles.length, dd = dist2(c.x, c.z, z.cx, z.cz);
-        if (cov > bc + 1e-6 || (Math.abs(cov - bc) < 1e-6 && dd < bdist)) { bc = cov; bdist = dd; best = tw; }
+        var cov = z.tiles.length ? inn / z.tiles.length : 0;
+        if (cov <= 1e-6) continue;
+        var dd = dist2(c.x, c.z, z.cx, z.cz), pw = powered(tw.o);
+        var u0 = used[tw.o.id] || 0, fits = u0 + Math.max(1, z.animals.length) <= td.capacity, rem = u0 < td.capacity;
+        var better = !best || cov > bc + 1e-6;
+        if (!better && Math.abs(cov - bc) <= 1e-6) {
+          if (pw !== bpw) better = pw;
+          else if (fits !== bfits) better = fits;
+          else if (rem !== brem) better = rem;
+          else if (dd < bdist) better = true;
+        }
+        if (better) { bc = cov; bdist = dd; best = tw; bpw = pw; bfits = fits; brem = rem; }
       }
-      var st = { tower: best ? best.o.id : 0, cover: bc < 0 ? 0 : bc, ok: false, reasons: [], powered: false, strength: 0, cap: 0 };
-      if (!best) st.reasons.push('No tagging tower in range');
+      if (best) used[best.o.id] = (used[best.o.id] || 0) + z.animals.length;
+      picked.push({ z: z, best: best, cov: best ? bc : 0 });
+    }
+    for (k = 0; k < picked.length; k++) {
+      var pk = picked[k], pz = pk.z, pbest = pk.best;
+      var st = { tower: pbest ? pbest.o.id : 0, cover: pk.cov, ok: false, reasons: [], powered: false, strength: 0, cap: 0, used: 0 };
+      if (!pbest) st.reasons.push('No tagging tower in range');
       else {
-        var td2 = RD.virtual.towers[clamp(best.o.lvl || 1, 1, 3) - 1];
-        st.strength = td2.strength; st.cap = td2.capacity; st.lvl = best.o.lvl || 1; st.powered = powered(best.o);
-        used[best.o.id] = (used[best.o.id] || 0) + z.animals.length;
-        st.used = used[best.o.id];
+        var td2 = RD.virtual.towers[clamp(pbest.o.lvl || 1, 1, 3) - 1];
+        st.strength = td2.strength; st.cap = td2.capacity; st.lvl = pbest.o.lvl || 1; st.powered = powered(pbest.o);
+        st.used = used[pbest.o.id] || 0;
         if (!st.powered) st.reasons.push('The tagging tower has no power: the geofence is down');
         if (st.cover < 0.999) st.reasons.push('The tower range does not cover the whole zone (' + Math.round((1 - st.cover) * 100) + '% outside)');
         if (st.used > td2.capacity) st.reasons.push('The tower can only tag ' + td2.capacity + ' animals');
         st.ok = st.powered && st.cover >= 0.999 && st.used <= td2.capacity;
       }
-      x.vstat[z.id] = st; z.minFence = st.ok ? st.strength : 0; z.down = !st.ok;
+      x.vstat[pz.id] = st; pz.minFence = st.ok ? st.strength : 0; pz.down = !st.ok; pz.vdown = !st.ok;
     }
   };
 
@@ -942,7 +956,11 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (!isFinite(d) || d < 0.8) { var ang = rng.next() * PI * 2, r = 8 + rng.next() * 12; a.tx = clamp(enc.cx + Math.cos(ang) * r, 2, N * TILE - 2); a.tz = clamp(enc.cz + Math.sin(ang) * r, 2, N * TILE - 2); return; }
     var nx = a.x + dx / d * spd * dt, nz = a.z + dz / d * spd * dt, nt = tileOf(nx, nz), cur = tileOf(a.x, a.z);
     var ne = s.tileEnc[nt];
-    if (nt !== cur && (RT().block[nt] || C.cliffT(nt) || s.terrain[nt] === wi() || (ne && ne !== enc.id) || s.ditch[nt])) { a.tx = undefined; a.speed = 0; return; }
+    var ci = cur % N, cj = (cur - ci) / N, ni = nt % N, nj = (nt - ni) / N;
+    var fenced = nt !== cur && ((ni !== ci && s.fenceZ[Math.max(ci, ni) + cj * (N + 1)]) ||
+                 (nj !== cj && s.fenceX[ci + Math.max(cj, nj) * N]) ||
+                 (ni !== ci && nj !== cj && (s.fenceZ[Math.max(ci, ni) + nj * (N + 1)] || s.fenceX[ni + Math.max(cj, nj) * N])));
+    if (nx < 0 || nz < 0 || nx >= N * TILE || nz >= N * TILE || (nt !== cur && (fenced || RT().block[nt] || C.cliffT(nt) || s.terrain[nt] === wi() || (ne && ne !== enc.id) || s.ditch[nt]))) { a.tx = undefined; a.speed = 0; return; }
     a.x = nx; a.z = nz; a.speed = spd; a.heading = C.turn(a.heading, Math.atan2(dx, dz), dt * 5); a.y = 0; a.state = 'walk'; a.tg = 'bolt';
   }
 

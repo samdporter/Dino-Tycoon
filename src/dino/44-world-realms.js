@@ -472,7 +472,7 @@
   function sig() { var s = S(), r = ''; if (s && s.enclosures) s.enclosures.forEach(function (e) { if (e.kind === 'virtual') r += (e.vdown ? 'd' : 'u'); if (e.kind === 'dome') r += RW.locked ? 'L' : 'o'; }); return r; }
   var lastCache = -1;
   function dirtyAll() { dirty = true; }
-  Z.bus.on('enclosures', function () { dirty = true; cacheDirty = true; }); Z.bus.on('terrain', function () { dirty = true; cacheDirty = true; }); Z.bus.on('reset', function () { dirty = true; cacheDirty = true; });
+  Z.bus.on('enclosures', function () { dirty = true; cacheDirty = true; }); Z.bus.on('terrain', function () { dirty = true; cacheDirty = true; }); Z.bus.on('reset', function () { rangeObj = 0; dirty = true; cacheDirty = true; });
   Z.bus.on('path', function () { dirty = true; cacheDirty = true; }); Z.bus.on('realms', function () { dirty = true; }); Z.bus.on('power', function () { dirty = true; });
   var cacheDirty = true, accT = 0;
   // tank/trench caches must be current BEFORE the terrain mesh is recomputed (the 'terrain' event fires first); refresh them lazily in vtx callers too

@@ -65,10 +65,10 @@
     // portal booms
     var ports = SA.portals(), pseen = {};
     ports.forEach(function (p) {
-      pseen[p.id] = 1; var m = PM[p.id]; if (!m) { m = PM[p.id] = SM.boom(); m.scale.z = 0.55; scene.add(m); }
-      var o = p.o, gs = SA.gateState('p' + p.id) || { out: 0 }, rot = (o.rot | 0) & 3, ang = rot * PI / 2, ox = -0.0, oz = -0.9;
+      pseen[p.id] = 1; var m = PM[p.id]; if (!m) { m = PM[p.id] = SM.boom(); m.scale.z = 0.85; scene.add(m); }
+      var o = p.o, gs = SA.gateState('p' + p.id) || { out: 0 }, rot = (o.rot | 0) & 3, ang = rot * PI / 2, ox = 1.6, oz = -0.65;
       var cs = Math.cos(ang), sn = Math.sin(ang), wx = p.x + cs * ox + sn * oz, wz = p.z - sn * ox + cs * oz;
-      m.position.set(wx, gy(p.x, p.z) + 1.0, wz); m.rotation.order = 'YXZ'; m.rotation.y = ang; m.rotation.x = -gs.out * PI * 0.48;
+      m.position.set(wx, gy(p.x, p.z) + 1.0, wz); m.rotation.order = 'YXZ'; m.rotation.y = ang - PI / 2; m.rotation.x = -gs.out * PI * 0.48;
     });
     for (var q in PM) if (!pseen[q]) { scene.remove(PM[q]); delete PM[q]; }
   }
@@ -121,6 +121,15 @@
       if (z.marker) { tile(z.marker.t, 0xff7a3a, 0.25, 0.16); if (Z.OvPat) Z.OvPat.mark(gb, z.marker.t, 'ring', 0.16 + gyAt(z.marker.t)); }
     });
     SA.gates().forEach(function (g) { if (g.inside >= 0) tile(g.inside, 0x3ab5e8, 0.3, 0.16); if (g.outside >= 0) tile(g.outside, 0x3ab5e8, 0.3, 0.16); });
+    SA.portals().forEach(function (p) {
+      var o = p.o, rot = (o.rot | 0) & 3, w = (rot & 1) ? 1 : 2, h = (rot & 1) ? 2 : 1;
+      var pw = !Z.Power || Z.Power.objPowered(o.id), col = pw ? 0x3ab5e8 : 0xe8a23a;
+      for (var dy = 0; dy < h; dy++) for (var dx = 0; dx < w; dx++) {
+        var pt = (o.i + dx) + (o.j + dy) * N;
+        tile(pt, col, 0.3, 0.16);
+        if (Z.OvPat && !pw) Z.OvPat.mark(gb, pt, 'dots', 0.16 + gyAt(pt));
+      }
+    });
     s.safari.routes.forEach(function (r) { var P = SA.route(r.id); r.tiles.forEach(function (t) { tile(t, P && P.ok ? 0x46e08a : 0xe0614a, 0.45, 0.14); if (Z.OvPat && !(P && P.ok)) Z.OvPat.mark(gb, t, 'x', 0.14 + gyAt(t)); }); });
     if (!gb.p.length) return;
     if (!_ovMat) _ovMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false });
@@ -171,7 +180,7 @@
     updateVehicles(dt); updateGates(); updateCamera();
   }
   function resetAll() { builtVer = -1; ovDirty = true; for (var id in VM) { scene && scene.remove(VM[id]); delete VM[id]; } for (var k in GM) { scene && scene.remove(GM[k]); delete GM[k]; } for (var q in PM) { scene && scene.remove(PM[q]); delete PM[q]; } SW.rideId = 0; SW.followId = 0; ghostSig = ''; }
-  Z.bus.on('reset', resetAll); Z.bus.on('safari', function () { ovDirty = true; }); Z.bus.on('enclosures', function () { ovDirty = true; }); Z.bus.on('fence', function () { ovDirty = true; });
+  Z.bus.on('reset', resetAll); Z.bus.on('safari', function () { ovDirty = true; }); Z.bus.on('enclosures', function () { ovDirty = true; }); Z.bus.on('fence', function () { ovDirty = true; }); Z.bus.on('power', function () { ovDirty = true; });
   if (Z.World && Z.World.frame) { var ofr = Z.World.frame; Z.World.frame = function (dt) { try { frame(dt); } catch (e) { if (!SW._err) { SW._err = 1; console.error('safari world', e); } } return ofr.apply(this, arguments); }; }
   if (Z.World && Z.World.pickEntity) {
     var opick = Z.World.pickEntity;
