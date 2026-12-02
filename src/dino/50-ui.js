@@ -565,6 +565,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   function renderCards(c) {
     var cards = el.cards, items = c.items(), S = Z.state; cards.innerHTML = ''; cards.className = '';
     cards.scrollLeft = 0;
+    var cardHost = cards;
     if (c.id === 'coasters') {
       var cSeg = h('div.seg.drawer-mode', { style: 'margin: 0 4px 6px 4px;' });
       var cMode = UI.coasterDrawerMode || 'all';
@@ -593,13 +594,16 @@ window.Z = window.Z || {}; var Z = window.Z;
       cards.appendChild(tpSeg);
       if (tpMode !== 'all') items = items.filter(function (it) { return it.tpCat === tpMode; });
     } else if (c.id === 'resort' && UI.Resort && UI.Resort.renderFilterBar) {
-      var rBar = h('div', { style: 'margin: 0 4px 6px 4px;' });
-      UI.Resort.renderFilterBar(rBar, function () { UI.refreshCards(); });
+      cards.className = 'has-fbar';
+      var rBar = h('div');
+      UI.Resort.renderFilterBar(rBar, function () { UI.refreshCards(true); });
       cards.appendChild(rBar);
+      cardHost = h('div.cards-track');
+      cards.appendChild(cardHost);
     }
     items.forEach(function (it) {
       var locked = it.star > S.unlocked.star || !!it.locked;
-      if (it.first) cards.appendChild(h('div.cgrp', { html: '<span>Sculpt</span>' }));
+      if (it.first) cardHost.appendChild(h('div.cgrp', { html: '<span>Sculpt</span>' }));
       var card = h('button.card' + (locked ? '.lock' : '') + (it.kind === 'animal' ? '.dino' : '') + (it.sculpt ? '.sculpt' : '') + (it.off ? '.off' : ''), { 'data-id': it.id, 'data-kind': it.kind, title: it.tip || (it.def && (it.kind === 'scenery' || it.kind === 'building') && UI.itemInfo(it.def)) || (it.def && it.def.effect) || it.name });
       var th = h('div.th'); card.appendChild(th);
       if (it.kind === 'animal') {
@@ -620,11 +624,20 @@ window.Z = window.Z || {}; var Z = window.Z;
       else if (it.kind === 'terrain' || it.kind === 'path' || it.kind === 'fence') th.appendChild(UI.swatch(it.kind, it.def));
       else lazyThumb(th, it.kind === 'animal' ? 'animal' : it.kind === 'staff' ? 'staff' : it.kind, it.id, it.emoji || '', 96);
       card.addEventListener('click', function () { UI.snd('click'); UI.onCard(it, locked); });
-      cards.appendChild(card);
+      cardHost.appendChild(card);
     });
     markSelected();
   }
-  UI.refreshCards = function () { var c = UI.cat && UI.byId(CATS, UI.cat); if (c && !c.tool && el.cards.className === '') { var sl = el.cards.scrollLeft; renderCards(c); el.cards.scrollLeft = sl; } };
+  UI.refreshCards = function (resetScroll) {
+    var c = UI.cat && UI.byId(CATS, UI.cat);
+    if (c && !c.tool && !el.cards.classList.contains('empty')) {
+      var tr = el.cards.querySelector('.cards-track') || el.cards;
+      var sl = resetScroll ? 0 : tr.scrollLeft;
+      renderCards(c);
+      var tr2 = el.cards.querySelector('.cards-track') || el.cards;
+      tr2.scrollLeft = sl;
+    }
+  };
   UI.onCard = function (it, locked) {
     if (it.kind === 'animal') { UI.Panel.species(it.id); return; }
     if (it.kind === 'sculpt' && !(Z.Sim && Z.Sim.terraform)) { UI.toast('Terrain sculpting is not available yet.', 'info'); return; }
@@ -633,12 +646,12 @@ window.Z = window.Z || {}; var Z = window.Z;
   };
   function markSelected() {
     var t = UI.tool;
-    Array.prototype.forEach.call(el.cards.children, function (c) { c.classList.toggle('sel', !!t && c.getAttribute('data-id') === t.id && c.getAttribute('data-kind') === t.kind); });
+    Array.prototype.forEach.call(el.cards.querySelectorAll('.card'), function (c) { c.classList.toggle('sel', !!t && c.getAttribute('data-id') === t.id && c.getAttribute('data-kind') === t.kind); });
   }
   UI.markSelected = markSelected;
   // affordability colouring, cheap
   function updateAfford() {
-    var m = Z.state.money; Array.prototype.forEach.call(el.cards.children, function (c) {
+    var m = Z.state.money; Array.prototype.forEach.call(el.cards.querySelectorAll('.card'), function (c) {
       var id = c.getAttribute('data-id'), k = c.getAttribute('data-kind'), cost = UI.costOf(k, id);
       c.classList.toggle('poor', cost > m);
     });
@@ -736,9 +749,9 @@ window.Z = window.Z || {}; var Z = window.Z;
   UI.init = function () {
     if (typeof document !== 'undefined' && document.head && !document.querySelector('style[data-resort]')) {
       var rst = document.createElement('style'); rst.setAttribute('data-resort', '1');
-      rst.textContent = '.tp-fbar{flex:0 0 auto;align-self:center;display:inline-flex;border-radius:10px;overflow:hidden;border:2px solid rgba(58,42,26,.4);background:var(--paper2);margin:0 4px 6px 4px}' +
-        '.tp-chip{min-height:36px;padding:0 10px;font:700 12.5px var(--sans);color:var(--ink2);display:flex;align-items:center;gap:4px;border-right:1px solid rgba(58,42,26,.2);white-space:nowrap}' +
-        '.tp-chip:last-child{border-right:0}.tp-chip.active{background:var(--moss);color:var(--paper)}' +
+      rst.textContent = '.tp-fbar{flex:0 0 auto;display:flex;flex-direction:row;flex-wrap:wrap;gap:5px;align-items:center;margin:0;padding:2px 0 3px}' +
+        '.tp-chip{flex:0 0 auto;padding:5px 10px;border-radius:999px;border:1.5px solid rgba(255,255,255,.28);background:rgba(255,255,255,.14);color:#eef6e8;font:700 11.5px/1.2 var(--sans);white-space:nowrap}' +
+        '.tp-chip.active{background:var(--paper);color:var(--moss3);border-color:#d4af37;box-shadow:0 2px 0 rgba(0,0,0,.22)}' +
         '.psec{display:flex;flex-direction:column;gap:4px;padding:7px 9px;border-radius:11px;background:rgba(240,179,50,.12);border:1px solid rgba(176,127,12,.35)}' +
         '.psec .flex.between{display:flex;justify-content:space-between;align-items:center;gap:6px}.psec .mb4{margin-bottom:2px}' +
         '.psec .mr{display:flex;justify-content:space-between;font-size:12.5px;gap:8px}.psec .mr b{font-variant-numeric:tabular-nums}' +

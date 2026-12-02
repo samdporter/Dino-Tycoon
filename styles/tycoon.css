@@ -132,16 +132,19 @@ svg.ic.fill{fill:currentColor;stroke:none}
 .tab.on{background:var(--paper);color:var(--moss3);border-color:#17331f;box-shadow:0 2px 0 rgba(0,0,0,.25)}
 .tab.hl,.hl{animation:hl 1.1s ease-in-out infinite;position:relative;z-index:3}
 @keyframes hl{0%,100%{box-shadow:0 0 0 0 rgba(240,179,50,.0),0 0 0 3px #f0b332}50%{box-shadow:0 0 0 7px rgba(240,179,50,.45),0 0 0 3px #f0b332}}
-#cards{display:flex;gap:7px;overflow-x:auto;padding:5px 8px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;position:relative;min-height:112px}
+#cards{display:flex;gap:7px;overflow-x:auto;padding:5px 8px 6px;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;position:relative;min-height:112px;align-items:stretch}
 #cards.empty{display:none}
-.card{flex:0 0 auto;width:86px;height:108px;border-radius:12px;background:var(--paper);border:2px solid rgba(23,51,31,.7);box-shadow:0 3px 0 rgba(0,0,0,.22);display:flex;flex-direction:column;align-items:center;padding:4px 3px 3px;position:relative;text-align:center;transition:transform .1s}
+#cards.has-fbar{display:flex;flex-direction:column;gap:5px;overflow-x:visible;padding:4px 8px 6px;min-height:0}
+#cards .cards-track{display:flex;gap:7px;overflow-x:auto;padding:2px 0 2px;scrollbar-width:none;-webkit-overflow-scrolling:touch;touch-action:pan-x;align-items:stretch}
+#cards .cards-track::-webkit-scrollbar{display:none}
+.card{flex:0 0 auto;width:96px;min-height:116px;height:auto;border-radius:12px;background:var(--paper);border:2px solid rgba(23,51,31,.7);box-shadow:0 3px 0 rgba(0,0,0,.22);display:flex;flex-direction:column;align-items:center;padding:5px 4px 5px;position:relative;text-align:center;transition:transform .1s}
 .card:active{transform:translateY(2px)}
 .card.sel{background:#fff6d2;border-color:var(--sun);box-shadow:0 0 0 3px var(--sun),0 3px 0 rgba(0,0,0,.22)}
-.card .th{width:54px;height:54px;border-radius:9px;background:radial-gradient(circle at 50% 35%,#fffdf2,var(--paper2));display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:28px}
+.card .th{width:52px;height:52px;flex:0 0 auto;border-radius:9px;background:radial-gradient(circle at 50% 35%,#fffdf2,var(--paper2));display:flex;align-items:center;justify-content:center;overflow:hidden;font-size:28px}
 .card .th img{width:100%;height:100%;object-fit:contain;display:block}
 .card .th canvas{width:100%;height:100%}
-.card .nm{font:700 11px/1.15 var(--sans);margin-top:3px;height:26px;display:flex;align-items:center;justify-content:center;overflow:hidden}
-.card .pr{font:700 12px var(--serif);color:var(--moss3);margin-top:1px}
+.card .nm{font:700 10.5px/1.18 var(--sans);margin-top:3px;min-height:26px;height:auto;width:100%;display:flex;align-items:center;justify-content:center;overflow:visible;overflow-wrap:break-word;word-break:break-word}
+.card .pr{font:700 11.5px/1.15 var(--serif);color:var(--moss3);margin-top:auto;padding-top:2px}
 .card.lock{filter:saturate(.35)}
 .card.lock .th,.card.lock .nm{opacity:.55}
 .card .lk{position:absolute;top:3px;right:3px;font:800 10px var(--sans);background:var(--ink);color:#ffd85a;border-radius:8px;padding:1px 5px;display:flex;align-items:center;gap:2px}
@@ -274,15 +277,18 @@ canvas.chart{width:100%;height:170px;display:block;background:#fffdf3;border-rad
   #panel{left:auto;right:8px;top:calc(60px + var(--sat));bottom:auto;width:350px;max-height:calc(100vh - 230px - var(--sat) - var(--sab));border-radius:18px}
   #side{right:372px}
   #side.nopanel{right:calc(8px + var(--sar))}
-  .card{width:98px;height:118px}.card .th{width:62px;height:62px}
-  #cards{min-height:124px}
+  #dock{max-width:min(98vw,1020px)}
+  #tabs{gap:3px}
+  .tab{min-width:52px;padding:0 5px}
+  .card{width:112px;min-height:128px;height:auto;padding:5px 5px 5px}.card .th{width:58px;height:58px}.card .nm{font:700 11px/1.2 var(--sans);min-height:28px}
+  #cards{min-height:132px}
   #mbox{margin:18px auto;max-height:calc(100% - 36px)}
   #modal{padding:0}
 }
 @media (max-height:520px){
   #panel{max-height:60vh}
-  .card{height:96px;width:78px}.card .th{width:44px;height:44px}
-  #cards{min-height:100px}
+  .card{min-height:102px;height:auto;width:88px}.card .th{width:42px;height:42px}
+  #cards{min-height:106px}
 }
 
 /* ---------- species sheet ---------- */

@@ -62,8 +62,8 @@ body.sv-on #timerpop{display:none!important}
 }
 
 /* ===== Luxury Resort UI ===== */
-.tp-fbar{flex:0 0 auto;display:flex;flex-direction:column;flex-wrap:wrap;gap:4px;max-height:108px;align-content:flex-start;margin:0 4px 0 0;padding:2px 4px}
-.tp-chip{flex:0 0 auto;padding:5px 9px;border-radius:9px;border:1.5px solid rgba(255,255,255,.25);background:rgba(255,255,255,.14);color:#eef6e8;font:700 11.5px/1.1 var(--sans);white-space:nowrap}
+.tp-fbar{flex:0 0 auto;display:flex;flex-direction:row;flex-wrap:wrap;gap:5px;align-items:center;margin:0;padding:2px 0 3px}
+.tp-chip{flex:0 0 auto;padding:5px 10px;border-radius:999px;border:1.5px solid rgba(255,255,255,.28);background:rgba(255,255,255,.14);color:#eef6e8;font:700 11.5px/1.2 var(--sans);white-space:nowrap}
 .tp-chip.active{background:var(--paper);color:var(--moss3);border-color:#d4af37;box-shadow:0 2px 0 rgba(0,0,0,.22)}
 .psec{display:flex;flex-direction:column;gap:5px;padding:8px 10px;border-radius:12px;background:rgba(240,179,50,.11);border:1.5px solid rgba(196,154,44,.4)}
 .psec .flex.between{display:flex;justify-content:space-between;align-items:center;gap:8px}

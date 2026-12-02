@@ -719,22 +719,43 @@ for (const zoo of [false, true]) {
 
     // Open Resort tab and test all 6 filter chips via DOM clicks
     z.UI.openCat('resort', true);
-    const chips = z.UI.el.cards.querySelectorAll('.tp-chip');
+    assert.equal(z.UI.el.cards.classList.contains('has-fbar'), true, `${label}: #cards should have .has-fbar`);
+    const fbar = z.UI.el.cards.querySelector('.tp-fbar');
+    const initialTrack = z.UI.el.cards.querySelector('.cards-track');
+    assert.ok(fbar, `${label}: .tp-fbar should exist`);
+    assert.ok(initialTrack, `${label}: .cards-track should exist`);
+    assert.equal(fbar.querySelectorAll('.card').length, 0, `${label}: .tp-fbar should stay separate from .card elements`);
+    assert.equal(initialTrack.querySelectorAll('.card').length, expectedAllIds.length, `${label}: .cards-track should contain resort .card elements`);
+
+    const chips = z.UI.el.cards.querySelectorAll('.tp-fbar .tp-chip');
     assert.equal(chips.length, 6, `${label}: expected 6 filter chips`);
 
     const chipOrder = ['all', 'stays', 'dining', 'enclosures', 'security', 'decor'];
     for (let idx = 0; idx < chipOrder.length; idx++) {
       const mode = chipOrder[idx];
+      const prevTrack = z.UI.el.cards.querySelector('.cards-track');
+      prevTrack.scrollLeft = 120;
       chips[idx].click();
       assert.equal(z.UI.Resort.drawerMode, mode);
-      const cards = z.UI.el.cards.querySelectorAll('.card');
+      const track = z.UI.el.cards.querySelector('.cards-track');
+      assert.ok(track, `${label}: .cards-track should exist after filter '${mode}'`);
+      assert.equal(track.scrollLeft, 0, `${label}: .cards-track.scrollLeft should reset to 0 on filter '${mode}'`);
+      const cards = track.querySelectorAll('.card');
       const renderedIds = cards.map(c => c.getAttribute('data-id')).sort();
       const expected = (mode === 'all' ? expectedAllIds : RESORT_TABS[mode]).slice().sort();
       assert.deepEqual(renderedIds, expected, `${label}: filter '${mode}' mismatch`);
     }
 
-    // Reset filter to all
+    // Reset filter to all and verify card selection marks .card inside .cards-track with .sel
     chips[0].click();
+    z.UI.tool = { kind: 'building', id: 'private_villa' };
+    z.UI.markSelected();
+    const selTrack = z.UI.el.cards.querySelector('.cards-track');
+    const villaCard = selTrack.querySelector('.card[data-id="private_villa"]');
+    assert.ok(villaCard && villaCard.classList.contains('sel'), `${label}: private_villa card in .cards-track should have .sel`);
+    assert.equal(selTrack.querySelectorAll('.card.sel').length, 1, `${label}: expected single selected card`);
+    z.UI.tool = null;
+    z.UI.markSelected();
 
     // Place a resort lodge and a luxury enclosure, then test objectBlock, enclosureBlock & Panel.open
     clearFlatArea(z, 10, 12, 36, 36);
@@ -779,6 +800,30 @@ for (const zoo of [false, true]) {
     assert.match(z.UI.el.panel.textContent, /Luxury Enclosure/);
   });
 }
+
+test('Resort UI CSS regression: .card .nm unclipped, #cards.has-fbar/.cards-track defined, .tp-fbar wraps horizontally', () => {
+  const tycoonCss = fs.readFileSync(path.join(root, 'styles/tycoon.css'), 'utf8');
+  const zooCss = fs.readFileSync(path.join(root, 'styles/zoo.css'), 'utf8');
+  const dinoUiJs = fs.readFileSync(path.join(root, 'src/dino/50-ui.js'), 'utf8');
+
+  const nmRules = [...tycoonCss.matchAll(/\.card\s+\.nm\{([^}]+)\}/g)].map(m => m[1]);
+  assert.ok(nmRules.length > 0, 'styles/tycoon.css should define .card .nm');
+  for (const rule of nmRules) {
+    assert.doesNotMatch(rule, /overflow\s*:\s*hidden/, '.card .nm must not clip with overflow:hidden');
+    assert.doesNotMatch(rule, /(?:^|;)\s*height\s*:\s*26px\b/, '.card .nm must not use fixed height:26px');
+  }
+  assert.match(tycoonCss, /#cards\.has-fbar\{/, 'styles/tycoon.css should define #cards.has-fbar');
+  assert.match(tycoonCss, /\.cards-track\{/, 'styles/tycoon.css should define .cards-track');
+
+  for (const [name, src] of [['styles/zoo.css', zooCss], ['src/dino/50-ui.js', dinoUiJs]]) {
+    const m = src.match(/\.tp-fbar\{([^}]+)\}/);
+    assert.ok(m, `${name} should define .tp-fbar`);
+    assert.match(m[1], /flex-direction\s*:\s*row/, `${name} .tp-fbar must set flex-direction:row`);
+    assert.match(m[1], /flex-wrap\s*:\s*wrap/, `${name} .tp-fbar must set flex-wrap:wrap`);
+    assert.doesNotMatch(m[1], /flex-direction\s*:\s*column/, `${name} .tp-fbar must not set flex-direction:column`);
+    assert.doesNotMatch(m[1], /overflow\s*:\s*hidden/, `${name} .tp-fbar must not set overflow:hidden`);
+  }
+});
 
 // ============================================================================
 // 6. Save/Load Round-Trip & Legacy Save Compatibility (Dino & Zoo)

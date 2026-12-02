@@ -587,6 +587,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   function renderCards(c) {
     var cards = el.cards, items = c.items(), S = Z.state; cards.innerHTML = ''; cards.className = '';
     cards.scrollLeft = 0;
+    var cardHost = cards;
     if (c.id === 'terrain') {
       var segMode = h('div.seg.drawer-mode', { style: 'margin: 0 4px 6px 4px;' });
       var tMode = UI.terrainDrawerMode || 'all';
@@ -627,9 +628,12 @@ window.Z = window.Z || {}; var Z = window.Z;
       cards.appendChild(cSeg);
       if (cMode !== 'all') items = items.filter(function (it) { return it.tpCat === cMode; });
     } else if (c.id === 'resort' && UI.Resort && UI.Resort.renderFilterBar) {
+      cards.className = 'has-fbar';
       var rBar = h('div');
-      UI.Resort.renderFilterBar(rBar, function () { UI.refreshCards(); });
+      UI.Resort.renderFilterBar(rBar, function () { UI.refreshCards(true); });
       cards.appendChild(rBar);
+      cardHost = h('div.cards-track');
+      cards.appendChild(cardHost);
     }
     items.forEach(function (it) {
       var locked = it.star > S.unlocked.star;
@@ -642,7 +646,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       var isOff = !!(it.off || breedOnly || ownedMax);
       var priceHtml = breedOnly ? '<small style="font:700 9.5px var(--sans);color:var(--ink2)">Breed only</small>' : ownedMax ? '<small style="font:700 9.5px var(--sans);color:var(--moss3)">Owned (Max ' + it.def.maxCount + ')</small>' : (it.priceHtml || itemPriceText(it));
       var cardTitle = breedOnly ? (it.name + ' — Breed Puss in Boots + Purple Dragon') : ownedMax ? (it.name + ' — Owned (Max ' + it.def.maxCount + ')') : (it.tip || (it.def && (it.def.info || it.def.effect)) || it.name);
-      if (it.first && (!UI.terrainDrawerMode || UI.terrainDrawerMode === 'all')) cards.appendChild(h('div.cgrp', { html: '<span>Sculpt</span>' }));
+      if (it.first && (!UI.terrainDrawerMode || UI.terrainDrawerMode === 'all')) cardHost.appendChild(h('div.cgrp', { html: '<span>Sculpt</span>' }));
       var card = h('button.card' + (locked ? '.lock' : '') + (it.sculpt ? '.sculpt' : '') + (isOff ? '.off' : ''), { 'data-id': it.id, 'data-kind': it.kind, title: cardTitle });
       var th = h('div.th'); card.appendChild(th);
       card.appendChild(h('div.nm', { text: it.name })); card.appendChild(h('div.pr', { html: priceHtml }));
@@ -653,12 +657,21 @@ window.Z = window.Z || {}; var Z = window.Z;
       else if (it.kind === 'terrain' || it.kind === 'path' || it.kind === 'fence') th.appendChild(UI.swatch(it.kind, it.def));
       else lazyThumb(th, it.kind === 'animal' ? 'animal' : it.kind === 'staff' ? 'staff' : it.kind, it.id, it.emoji || '', 96);
       card.addEventListener('click', function () { UI.snd('click'); UI.onCard(it, locked); });
-      cards.appendChild(card);
+      cardHost.appendChild(card);
     });
     markSelected();
   }
   UI.buildDrawer = function (cat) { UI.openCat(cat); };
-  UI.refreshCards = function () { var c = UI.cat && UI.byId(CATS, UI.cat); if (c && !c.tool && el.cards.className === '') { var sl = el.cards.scrollLeft; renderCards(c); el.cards.scrollLeft = sl; } };
+  UI.refreshCards = function (resetScroll) {
+    var c = UI.cat && UI.byId(CATS, UI.cat);
+    if (c && !c.tool && !el.cards.classList.contains('empty')) {
+      var tr = el.cards.querySelector('.cards-track') || el.cards;
+      var sl = resetScroll ? 0 : tr.scrollLeft;
+      renderCards(c);
+      var tr2 = el.cards.querySelector('.cards-track') || el.cards;
+      tr2.scrollLeft = sl;
+    }
+  };
   UI.onCard = function (it, locked) {
     if (it.kind === 'animal') { UI.Panel.species(it.id); return; }
     if (it.kind === 'sculpt' && !(Z.Sim && Z.Sim.terraform)) { UI.toast('Terrain sculpting is not available yet.', 'info'); return; }
@@ -667,12 +680,12 @@ window.Z = window.Z || {}; var Z = window.Z;
   };
   function markSelected() {
     var t = UI.tool;
-    Array.prototype.forEach.call(el.cards.children, function (c) { c.classList.toggle('sel', !!t && c.getAttribute('data-id') === t.id && c.getAttribute('data-kind') === t.kind); });
+    Array.prototype.forEach.call(el.cards.querySelectorAll('.card'), function (c) { c.classList.toggle('sel', !!t && c.getAttribute('data-id') === t.id && c.getAttribute('data-kind') === t.kind); });
   }
   UI.markSelected = markSelected;
   // affordability colouring, cheap
   function updateAfford() {
-    var m = Z.state.money; Array.prototype.forEach.call(el.cards.children, function (c) {
+    var m = Z.state.money; Array.prototype.forEach.call(el.cards.querySelectorAll('.card'), function (c) {
       var id = c.getAttribute('data-id'), k = c.getAttribute('data-kind'), cost = UI.costOf(k, id);
       c.classList.toggle('poor', !c.classList.contains('off') && cost > m);
     });
