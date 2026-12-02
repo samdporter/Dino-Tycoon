@@ -4,7 +4,7 @@ window.Z = window.Z || {}; var Z = window.Z;
    Makes sea and air real. Enclosure kinds (enc.kind; missing = ordinary fenced land paddock):
      'tank'    lagoon tank: dug basin on land with acrylic walls, depth level, needs salt water (sea intake or filtration plant)       realm 'sea'
      'pen'     sea pen: auto-detected water region closed by net fences (D.fences style 'net') and the shore                           realm 'sea'
-     'dome'    the Thunder Dome: geodesic mesh over a land/cliff/water footprint, height level, mesh strength                           realm 'air'
+     'dome'    the Aviary: tall clear-view geodesic dome over a land/cliff/water footprint, height level, mesh strength                realm 'air'
      'virtual' painted zone (land | sea | sky band) held by electronic tags + a powered Tagging control tower; no physical barrier   realm land|sea|air
    SAVED: S.realms {defs[] (tank/dome/virtual definitions: id (= enclosure id), kind, realm, tiles[], params), stats, forced, show}; enclosure fields kind/realm/... are stamped on the
    enclosure objects each recompute; per animal: a.tag (1 = tagged), a.er (escape info), a.wb (absolute water surface for sea animals). Walks (tunnel, mesh walk, pier, skywalk) are
@@ -57,7 +57,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     n.tagCost = Math.round((RD.virtual.tagBase + (sp.cost || 500) * RD.virtual.tagK) / 10) * 10;
     return (needCache[key] = n);
   };
-  var KIND_NAME = { tank: 'lagoon tank', pen: 'sea pen', dome: 'Thunder Dome', virtual: 'virtual zone' };
+  var KIND_NAME = { tank: 'lagoon tank', pen: 'sea pen', dome: 'aviary', virtual: 'virtual zone' };
   R.kindName = function (enc) { return enc.kind ? (enc.kind === 'virtual' ? (enc.realm === 'sea' ? 'virtual sea zone' : enc.realm === 'air' ? 'virtual sky zone' : 'virtual land zone') : KIND_NAME[enc.kind]) : 'paddock'; };
   function encIsRealm(enc) { return !!(enc && enc.kind); }
 
@@ -80,6 +80,13 @@ window.Z = window.Z || {}; var Z = window.Z;
   function walkAt(t) { var p = S().path[t]; return p ? (D.paths[p - 1].walk || null) : null; }
   R.walkAt = walkAt;
   function defById(id) { var d = RS().defs; for (var k = 0; k < d.length; k++) if (d[k].id === id) return d[k]; return null; }
+  // highest enclosure id still referenced by realm state: definitions and a running feeding show
+  R.maxEncId = function () {
+    var r = RS(), max = 0, k;
+    for (k = 0; k < r.defs.length; k++) if (r.defs[k] && r.defs[k].id > max) max = r.defs[k].id;
+    if (r.show && r.show.enc > max) max = r.show.enc;
+    return max;
+  };
   function isSea(t) { return !!C.seaMask()[t]; }
   function dist2(x0, z0, x1, z1) { var dx = x0 - x1, dz = z0 - z1; return dx * dx + dz * dz; }
 
@@ -121,7 +128,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     }
     return out;
   }
-  var NAMEC = { tank: 'Lagoon tank', dome: 'Thunder Dome', virtual: 'Virtual zone', pen: 'Sea pen' };
+  var NAMEC = { tank: 'Lagoon tank', dome: 'Aviary', virtual: 'Virtual zone', pen: 'Sea pen' };
   function nextName(kind, encs) {
     var base = NAMEC[kind], max = 0, re = new RegExp('^' + base + ' (\\d+)$');
     for (var k = 0; k < encs.length; k++) { var m = re.exec(encs[k].name || ''); if (m) max = Math.max(max, +m[1]); }
@@ -281,16 +288,17 @@ window.Z = window.Z || {}; var Z = window.Z;
       }
       e.supplied = !!(e.intake || (P && e.filter !== 'off') || (P && e.filter === 'off' && e.intake));
     }
-    // towers: pick one that covers every tile of each virtual zone; capacity counts animals across all shared zones
+    // towers: pick one that covers every tile of each virtual zone, or combine multiple overlapping towers for massive connected zones; capacity counts animals across all shared zones
     var used = {}, vz = encs.filter(function (e) { return e.kind === 'virtual'; }), picked = [];
     for (k = 0; k < vz.length; k++) {
-      var z = vz[k], best = null, bc = 0, bdist = 1e9, bpw = false, bfits = false, brem = false;
+      var z = vz[k], best = null, bc = 0, bdist = 1e9, bpw = false, bfits = false, brem = false, ov = [];
       for (q = 0; q < x.towers.length; q++) {
         var tw = x.towers[q], td = RD.virtual.towers[clamp(tw.o.lvl || 1, 1, 3) - 1], c = objCentre(tw.o), r2 = td.radius * td.radius * TILE * TILE, inn = 0;
         for (var u = 0; u < z.tiles.length; u++) { var tt = z.tiles[u]; if (dist2(C.cxOf(tt), C.czOf(tt), c.x, c.z) <= r2) inn++; }
         var cov = z.tiles.length ? inn / z.tiles.length : 0;
         if (cov <= 1e-6) continue;
         var dd = dist2(c.x, c.z, z.cx, z.cz), pw = powered(tw.o);
+        ov.push({ tw: tw, td: td, c: c, r2: r2, cov: cov, dd: dd, pw: pw });
         var u0 = used[tw.o.id] || 0, fits = u0 + Math.max(1, z.animals.length) <= td.capacity, rem = u0 < td.capacity;
         var better = !best || cov > bc + 1e-6;
         if (!better && Math.abs(cov - bc) <= 1e-6) {
@@ -301,14 +309,33 @@ window.Z = window.Z || {}; var Z = window.Z;
         }
         if (better) { bc = cov; bdist = dd; best = tw; bpw = pw; bfits = fits; brem = rem; }
       }
-      if (best) used[best.o.id] = (used[best.o.id] || 0) + z.animals.length;
-      picked.push({ z: z, best: best, cov: best ? bc : 0 });
+      if (!best || bc >= 0.999 || ov.length <= 1) {
+        if (best) used[best.o.id] = (used[best.o.id] || 0) + z.animals.length;
+        picked.push({ z: z, best: best, cov: best ? bc : 0, ov: ov, multi: null });
+      } else {
+        // Multi-tower union coverage for massive connected zones
+        var allInn = 0, pwrInn = 0, pwrOv = ov.filter(function (v) { return v.pw; });
+        for (var u2 = 0; u2 < z.tiles.length; u2++) {
+          var t2 = z.tiles[u2], tx = C.cxOf(t2), tz = C.czOf(t2), hitAll = false, hitPwr = false;
+          for (q = 0; q < ov.length; q++) {
+            if (dist2(tx, tz, ov[q].c.x, ov[q].c.z) <= ov[q].r2) { hitAll = true; if (ov[q].pw) { hitPwr = true; break; } }
+          }
+          if (hitAll) allInn++;
+          if (hitPwr) pwrInn++;
+        }
+        var allCov = z.tiles.length ? allInn / z.tiles.length : 0;
+        var pwrCov = z.tiles.length ? pwrInn / z.tiles.length : 0;
+        var active = (pwrCov >= 0.999 && pwrOv.length) ? pwrOv : ov;
+        var share = Math.ceil(z.animals.length / active.length);
+        for (q = 0; q < active.length; q++) used[active[q].tw.o.id] = (used[active[q].tw.o.id] || 0) + share;
+        picked.push({ z: z, best: best, cov: bc, ov: ov, multi: { active: active, allCov: allCov, pwrCov: pwrCov, pwrOv: pwrOv } });
+      }
     }
     for (k = 0; k < picked.length; k++) {
       var pk = picked[k], pz = pk.z, pbest = pk.best;
-      var st = { tower: pbest ? pbest.o.id : 0, cover: pk.cov, ok: false, reasons: [], powered: false, strength: 0, cap: 0, used: 0 };
+      var st = { tower: pbest ? pbest.o.id : 0, towers: pbest ? [pbest.o.id] : [], towerCount: pbest ? 1 : 0, cover: pk.cov, ok: false, reasons: [], powered: false, strength: 0, cap: 0, used: 0 };
       if (!pbest) st.reasons.push('No tagging tower in range');
-      else {
+      else if (!pk.multi) {
         var td2 = RD.virtual.towers[clamp(pbest.o.lvl || 1, 1, 3) - 1];
         st.strength = td2.strength; st.cap = td2.capacity; st.lvl = pbest.o.lvl || 1; st.powered = powered(pbest.o);
         st.used = used[pbest.o.id] || 0;
@@ -316,6 +343,29 @@ window.Z = window.Z || {}; var Z = window.Z;
         if (st.cover < 0.999) st.reasons.push('The tower range does not cover the whole zone (' + Math.round((1 - st.cover) * 100) + '% outside)');
         if (st.used > td2.capacity) st.reasons.push('The tower can only tag ' + td2.capacity + ' animals');
         st.ok = st.powered && st.cover >= 0.999 && st.used <= td2.capacity;
+      } else {
+        var m = pk.multi, active2 = m.active, minStr = 99, minLvl = 99, capSum = 0, usedSum = 0;
+        st.towers = [];
+        for (q = 0; q < active2.length; q++) {
+          var av = active2[q];
+          st.towers.push(av.tw.o.id);
+          if (av.td.strength < minStr) minStr = av.td.strength;
+          if ((av.tw.o.lvl || 1) < minLvl) minLvl = av.tw.o.lvl || 1;
+          capSum += av.td.capacity;
+          usedSum += used[av.tw.o.id] || 0;
+        }
+        st.tower = active2[0].tw.o.id;
+        st.towerCount = active2.length;
+        st.cover = m.allCov;
+        st.strength = minStr < 99 ? minStr : 0;
+        st.lvl = minLvl < 99 ? minLvl : 1;
+        st.cap = capSum;
+        st.used = usedSum;
+        st.powered = m.pwrOv.length > 0 && (m.pwrCov >= 0.999 || (m.allCov < 0.999 && m.pwrOv.length === pk.ov.length));
+        if (!st.powered) st.reasons.push('A tagging tower has no power: the geofence is down');
+        if (st.cover < 0.999) st.reasons.push('The tower range does not cover the whole zone (' + Math.round((1 - st.cover) * 100) + '% outside)');
+        if (st.used > st.cap) st.reasons.push('The towers can only tag ' + st.cap + ' animals');
+        st.ok = st.powered && m.pwrCov >= 0.999 && st.cover >= 0.999 && st.used <= st.cap;
       }
       x.vstat[pz.id] = st; pz.minFence = st.ok ? st.strength : 0; pz.down = !st.ok; pz.vdown = !st.ok;
     }
@@ -360,13 +410,13 @@ window.Z = window.Z || {}; var Z = window.Z;
     var nm = lc(sp.name), n = R.needs(sp);
     if (!kind) {
       if (rl === 'land') return undefined;
-      return rl === 'sea' ? 'Marine animals need a lagoon tank, a sea pen or a virtual sea zone (' + nm + ')' : 'Flying animals need the Thunder Dome or a virtual sky zone (' + nm + ')';
+      return rl === 'sea' ? 'Marine animals need a lagoon tank, a sea pen or a virtual sea zone (' + nm + ')' : 'Flying animals need an Aviary or a virtual sky zone (' + nm + ')';
     }
     if (rl === 'land') {
       if (kind === 'virtual' && enc.realm === 'land') { var m0 = virtualAdmit(enc, sp); return m0 || undefined; }
       return 'Land animals cannot live in a ' + R.kindName(enc) + '. Use a fenced paddock or a virtual land zone';
     }
-    if (rl !== enc.realm) return (rl === 'sea' ? 'Marine animals live in tanks, sea pens and virtual sea zones' : 'Flying animals live in the Thunder Dome and virtual sky zones') + ': a ' + R.kindName(enc) + ' is not right for ' + nm;
+    if (rl !== enc.realm) return (rl === 'sea' ? 'Marine animals live in tanks, sea pens and virtual sea zones' : 'Flying animals live in the Aviary and virtual sky zones') + ': a ' + R.kindName(enc) + ' is not right for ' + nm;
     var msg;
     if (kind === 'virtual') { msg = virtualAdmit(enc, sp); if (msg) return msg; }
     if (rl === 'sea') {
@@ -420,8 +470,22 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (!C.inMap(i, j)) return 'Outside your land';
     if (C.entranceTile(i, j) && (kind !== 'virtual' || realm === 'land')) return 'Keep the entrance plaza clear';
     if (s.path[t]) return 'Clear the path first';
-    if (rt.block[t] && kind !== 'dome') return 'Something is in the way';
-    var oid = s.tileObj[t]; if (oid) { var o = rt.oById.get(oid); if (o && (o.kind === 'building' || kind === 'tank' || (kind === 'virtual' && realm !== 'land'))) return 'Clear the ' + (o.kind === 'building' ? BD()[o.type].name.toLowerCase() : 'scenery') + ' first'; }
+    if (rt.block[t] && kind !== 'dome' && kind !== 'virtual') return 'Something is in the way';
+    var oid = s.tileObj[t];
+    if (oid) {
+      var o = rt.oById.get(oid);
+      if (o) {
+        if (o.kind === 'building') {
+          var bdef = BD()[o.type];
+          if (!(bdef && bdef.inEnclosure && (kind === 'virtual' || kind === 'dome'))) return 'Clear the ' + (bdef ? bdef.name.toLowerCase() : 'building') + ' first';
+        } else if (kind === 'tank') {
+          return 'Clear the scenery first';
+        } else {
+          var sdef = C.SC()[o.type];
+          if (sdef && sdef.inEnclosure === false) return 'Clear the ' + sdef.name.toLowerCase() + ' first';
+        }
+      }
+    }
     if (s.ditch[t]) return 'Fill the ditch in first';
     for (var d = 0; d < 4; d++) { if (netAt(i, j, d)) return 'Remove the fence along this tile first'; }
     if (s.tileEnc[t] && !(tset && tset[t])) return 'Already inside an enclosure';
@@ -430,7 +494,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (kind === 'virtual' && realm === 'sea' && !sea) return 'A sea zone must be painted on sea water';
     if (kind === 'virtual' && realm === 'land' && sea) return 'A land zone cannot be painted on the sea';
     if (kind === 'virtual' && realm === 'land' && C.cliffT(t) && false) return 'Too steep';
-    if (kind === 'dome' && sea) return 'The Thunder Dome stands on land or fresh water';
+    if (kind === 'dome' && sea) return 'The Aviary stands on land or fresh water';
     return null;
   }
   function paramsCost(kind, realm, p, n, edges) {
@@ -486,7 +550,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (merge.length) {
       def = merge[0]; for (k = 1; k < merge.length; k++) { def.tiles = def.tiles.concat(merge[k].tiles); def.paid += merge[k].paid; rs.defs.splice(rs.defs.indexOf(merge[k]), 1); }
       def.tiles = def.tiles.concat(fresh); def.paid += cost;
-    } else { def = { id: C.newId(), kind: kind, realm: realm, tiles: fresh.slice(), lvl: p.lvl, wall: p.wall || 0, mesh: p.mesh || 0, band: p.band || 0, paid: cost }; rs.defs.push(def); }
+    } else { def = { id: C.newEncId(), kind: kind, realm: realm, tiles: fresh.slice(), lvl: p.lvl, wall: p.wall || 0, mesh: p.mesh || 0, band: p.band || 0, paid: cost }; rs.defs.push(def); }
     for (k = 0; k < def.tiles.length; k++) { var tb = def.tiles[k], bi = tb % N, bj = (tb - bi) / N; box[0] = Math.min(box[0], bi); box[1] = Math.min(box[1], bj); box[2] = Math.max(box[2], bi); box[3] = Math.max(box[3], bj); }
     C.spend(cost, 'construction');
     var after = JSON.stringify(rs.defs);
@@ -523,7 +587,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   R.sceneryCheck = function (def, t) {
     var enc = C.encOfTile(t), onWater = S().terrain[t] === wi();
     if (def.aquatic) { if (!enc || enc.realm !== 'sea') return 'Kelp, reefs and feeders go inside a tank, sea pen or virtual sea zone'; return null; }
-    if (def.air) { if (!enc || enc.realm !== 'air') return 'This belongs in the Thunder Dome or a virtual sky zone'; return null; }
+    if (def.air) { if (!enc || enc.realm !== 'air') return 'This belongs in an Aviary or a virtual sky zone'; return null; }
     return undefined;
   };
 
@@ -564,7 +628,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       var enc = C.encOfTile(t); if (enc && enc.kind) inEnc++;
       if (s.path[t] !== pid) { newT.push(t); cost += def.cost; }
     }
-    if (!inEnc) return fail(w === 'tunnel' ? 'A tunnel must run through a lagoon tank, sea pen or virtual sea zone' : w === 'mesh' ? 'A mesh walk must run through a Thunder Dome or sky zone' : w === 'pier' ? 'A pier must cross a sea pen' : 'A skywalk must run through a virtual zone');
+    if (!inEnc) return fail(w === 'tunnel' ? 'A tunnel must run through a lagoon tank, sea pen or virtual sea zone' : w === 'mesh' ? 'A mesh walk must run through an Aviary or sky zone' : w === 'pier' ? 'A pier must cross a sea pen' : 'A skywalk must run through a virtual zone');
     if (!newT.length) return fail('Already built');
     if (s.money < cost) return fail('Not enough money (' + fmt(cost) + ' needed)');
     // connection hint: does the run touch an ordinary path at an end?
@@ -607,7 +671,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   R.towerInfo = function (objId) {
     var o = RT().oById.get(objId); if (!o || o.type !== 'tagging_tower') return null;
     var lvl = o.lvl || 1, td = RD.virtual.towers[lvl - 1], next = lvl < 3 ? RD.virtual.towers[lvl] : null, zones = [], used = 0;
-    S().enclosures.forEach(function (e) { if (e.kind === 'virtual') { var vs = X().vstat[e.id]; if (vs && vs.tower === objId) { zones.push({ id: e.id, name: e.name, animals: e.animals.length, ok: vs.ok }); used += e.animals.length; } } });
+    S().enclosures.forEach(function (e) { if (e.kind === 'virtual') { var vs = X().vstat[e.id]; if (vs && (vs.tower === objId || (vs.towers && vs.towers.indexOf(objId) >= 0))) { zones.push({ id: e.id, name: e.name, animals: e.animals.length, ok: vs.ok }); used += e.animals.length; } } });
     return { lvl: lvl, radius: td.radius, capacity: td.capacity, strength: td.strength, used: used, powered: powered(o), zones: zones, next: next ? { cost: next.upgrade, radius: next.radius, capacity: next.capacity, strength: next.strength } : null };
   };
   R.plantInfo = function (objId) {
@@ -770,13 +834,17 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (loZ > hiZ) { var mz = (loZ + hiZ) * 0.5; loZ = hiZ = mz; }
     a.tx = cx + rng.range(loX, hiX); a.tz = cz + rng.range(loZ, hiZ);
   }
-  function steer(a, dt, spd, enc, free, turnK) {
+  function steer(a, dt, spd, enc, free, turnK, arriveD) {
     if (!isFinite(a.tx) || !isFinite(a.tz)) { a.speed = 0; return 1; }
     var dx = a.tx - a.x, dz = a.tz - a.z, d = Math.sqrt(dx * dx + dz * dz);
-    if (!isFinite(d) || d < 0.35) { a.speed = 0; return 1; }
+    if (!isFinite(d) || d < (arriveD || 0.35)) { a.speed = 0; return 1; }
     a.heading = C.turn(a.heading, Math.atan2(dx, dz), dt * (turnK || 3));
     var step = Math.min(spd * dt, d), nx = a.x + dx / d * step, nz = a.z + dz / d * step;
-    if (!free && S().tileEnc[tileOf(nx, nz)] !== enc.id) { a.speed = 0; return 2; }
+    if (!free && S().tileEnc[tileOf(nx, nz)] !== enc.id) {
+      if (S().tileEnc[tileOf(nx, a.z)] === enc.id && Math.abs(nx - a.x) > 1e-4) { a.x = nx; a.speed = spd; return 0; }
+      if (S().tileEnc[tileOf(a.x, nz)] === enc.id && Math.abs(nz - a.z) > 1e-4) { a.z = nz; a.speed = spd; return 0; }
+      a.speed = 0; return 2;
+    }
     a.x = nx; a.z = nz; a.speed = spd; return 0;
   }
   function settleY(a, dt, vy) { var d = (a.ty === undefined ? a.y : a.ty) - a.y, m = vy * dt; a.y += d > m ? m : d < -m ? -m : d; }
@@ -797,7 +865,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (a.sick) { a.state = 'sick'; a.speed = 0; a.ty = -0.15; settleY(a, dt, 0.5); return; }
     if (a.bp > 0) {   // breaching: an arc through the surface
       a.bp += dt / 1.9;
-      var u = Math.min(1, a.bp), fs = spd0 * 1.5;
+      var u = Math.min(1, a.bp), fs = spd0 * 2.2;
       a.ty = a.y = -0.7 + 2.0 * Math.sin(PI * u);
       var nx = a.x + Math.sin(a.heading) * fs * dt, nz = a.z + Math.cos(a.heading) * fs * dt;
       if (inEnc(enc, nx, nz)) { a.x = nx; a.z = nz; a.speed = fs; } else a.bp = 1;
@@ -812,7 +880,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       case 'drink': a.state = 'idle'; a.st = 1; break;
       case 'idle': a.speed = 0; a.st -= dt; if (a.st <= 0) decideSea(a, enc, E, sp, n, dep, low); break;
       case 'swim': case 'walk': case 'run': {
-        var r = steer(a, dt, spd0 * (a.tg === 'eat' || a.show > 0 ? 1.0 : 0.75), enc, false, 2.4);
+        var r = steer(a, dt, spd0 * (a.tg === 'eat' || a.show > 0 ? 1.7 : 1.4), enc, false, 2.4);
         if (r) {
           if (a.tg === 'eat') { a.state = 'eat'; a.st = rng.range(3.5, 6); a.speed = 0; }
           else { a.state = 'idle'; a.st = rng.chance(0.4) ? 0 : rng.range(0.5, 3); a.speed = 0; }
@@ -847,7 +915,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (!(a.btx !== undefined) || rng.chance(dt * 0.1)) { var o = outsideSea(enc, a); if (o) { a.btx = o.x; a.btz = o.z; } }
     a.tx = a.btx !== undefined ? a.btx : a.x + 4; a.tz = a.btz !== undefined ? a.btz : a.z;
     a.state = 'swim'; a.ty = -0.35;
-    if (steer(a, dt, spd0 * 0.9, enc, true, 2.4)) { a.btx = undefined; }
+    if (steer(a, dt, spd0 * 1.8, enc, true, 2.4)) { a.btx = undefined; }
     settleY(a, dt, 0.5);
   }
   function outsideSea(enc, a) {
@@ -866,66 +934,95 @@ window.Z = window.Z || {}; var Z = window.Z;
 
   function perchY(E, t) { return E.rl && E.rl.perch && E.rl.perch.indexOf(t) >= 0 ? 0.45 : 0; }
   function walkableTile(t) { var s = S(); return !RT().block[t] && s.terrain[t] !== wi(); }
+  function finishAirTarget(a) {
+    if (a.tg === 'eat') { a.state = 'eat'; a.st = rng.range(3.5, 6); }
+    else if (a.tg === 'drink') { a.state = 'drink'; a.st = rng.range(2.5, 4.5); }
+    else if (a.tg === 'sleep') { a.state = 'sleep'; a.tg = ''; }
+    else { a.state = 'idle'; a.st = rng.range(3, 11); a.tg = ''; }
+    a.speed = 0; a.stuck = 0;
+  }
   function airMove(a, dt, enc, E, sp) {
     var n = R.needs(sp), rl = E.rl || {}, s = S(), t = tileOf(a.x, a.z);
     a.wb = undefined; a.er = null;
     var ceil = Math.max(1.6, (enc.H || 6) - 0.9), spd0 = sp.speed * C.fxOf(a).speed * (a.baby ? 0.8 : 1);
     if (a.ty === undefined || isNaN(a.ty)) a.ty = a.y;
-    if (!a.bolt && s.tileEnc[t] !== enc.id) { var rt = pickTile(enc, a, 0); a.x = C.cxOf(rt); a.z = C.czOf(rt); a.state = 'idle'; a.st = 0.5; a.y = 0; t = rt; }
+    if (!a.bolt && s.tileEnc[t] !== enc.id) { var rt = pickTile(enc, a, 0); a.x = C.cxOf(rt); a.z = C.czOf(rt); a.state = 'idle'; a.st = 0.5; a.y = 0; a.stuck = 0; t = rt; }
     if (a.bolt) { airBolt(a, dt, enc, spd0); return; }
-    var flying = a.y > 0.6;
-    if (a.sick) { a.state = 'sick'; a.speed = 0; a.ty = 0; settleY(a, dt, 2.4); return; }
+    if (a.sick) { a.state = 'sick'; a.speed = 0; a.ty = 0; a.stuck = 0; settleY(a, dt, 2.4); return; }
     switch (a.state) {
-      case 'sick': if (!a.sick) { a.state = 'idle'; a.st = 1; } a.speed = 0; a.ty = 0; break;
-      case 'sleep': a.speed = 0; a.ty = perchY(E, t); if (!C.isNight() && a.energy >= 60) { a.state = 'idle'; a.st = rng.range(0.5, 3); } break;
-      case 'eat': a.speed = 0; a.ty = 0; a.st -= dt; if (a.st <= 0) { a.hunger = Math.max(0, a.hunger - 65); enc.foodLevel = Math.max(0, enc.foodLevel - (sp.predator ? 0.15 : 0.1)); a.state = 'idle'; a.st = rng.range(1, 3); } break;
-      case 'drink': a.speed = 0; a.ty = 0; a.st -= dt; if (a.st <= 0) { a.thirst = 0; if (!rl.waterN) enc.waterLevel = Math.max(0, enc.waterLevel - 0.08); a.state = 'idle'; a.st = rng.range(1, 3); } break;
-      case 'idle': a.speed = 0; a.ty = perchY(E, t); a.st -= dt; if (a.st <= 0) decideAir(a, enc, E, sp, n, ceil); break;
+      case 'sick': if (!a.sick) { a.state = 'idle'; a.st = 1; } a.speed = 0; a.ty = 0; a.stuck = 0; break;
+      case 'sleep': a.speed = 0; a.ty = perchY(E, t); a.stuck = 0; if (!C.isNight() && a.energy >= 60) { a.state = 'idle'; a.st = rng.range(0.5, 3); } break;
+      case 'eat': a.speed = 0; a.ty = 0; a.stuck = 0; a.st -= dt; if (a.st <= 0) { a.hunger = Math.max(0, a.hunger - 65); enc.foodLevel = Math.max(0, enc.foodLevel - (sp.predator ? 0.15 : 0.1)); a.tg = ''; a.state = 'idle'; a.st = rng.range(1, 3); } break;
+      case 'drink': a.speed = 0; a.ty = 0; a.stuck = 0; a.st -= dt; if (a.st <= 0) { a.thirst = 0; if (!rl.waterN) enc.waterLevel = Math.max(0, enc.waterLevel - 0.08); a.tg = ''; a.state = 'idle'; a.st = rng.range(1, 3); } break;
+      case 'idle': a.speed = 0; a.ty = perchY(E, t); a.stuck = 0; if (C.cliffT(t)) { decideAir(a, enc, E, sp, n, ceil); break; } a.st -= dt; if (a.st <= 0) decideAir(a, enc, E, sp, n, ceil); break;
       case 'walk': case 'fly': case 'run': {
-        var fly = a.state === 'fly' || a.ty > 0.6 || a.y > 0.6, sp2 = fly ? spd0 * 2.0 : spd0 * 0.55;
+        var overCliff = C.cliffT(t);
+        if (overCliff && !a.baby) { a.state = 'fly'; a.ty = a.cruise = a.cruise || 2.5; }
+        var fly = a.state === 'fly' || a.ty > 0.6 || a.y > 0.6, sp2 = fly ? spd0 * 2.8 : spd0 * 1.1;
         var land = a.tg !== 'tour';
-        if (land && fly) { var dl = Math.sqrt(dist2(a.tx, a.tz, a.x, a.z)); a.ty = dl < 5.5 ? 0 : (a.cruise || 2.5); }
-        var r = steer(a, dt, sp2, enc, false, fly ? 2.6 : 5);
+        if (land && fly) { var dl = Math.sqrt(dist2(a.tx, a.tz, a.x, a.z)); a.ty = (dl < 5.5 && !overCliff) ? 0 : (a.cruise || 2.5); }
+        var tgtT = isFinite(a.tx) && isFinite(a.tz) ? tileOf(a.tx, a.tz) : -1;
+        var arriveD = (a.tg === 'eat' || a.tg === 'drink') && tgtT >= 0 && !walkableTile(tgtT) ? 1.25 : 0.35;
+        var px0 = a.x, pz0 = a.z;
+        var r = steer(a, dt, sp2, enc, false, fly ? 2.6 : 5, arriveD);
         if (r === 2) {   // hit the boundary: turn back to the middle
-          setTarget(a, pickTile(enc, a, 0), 0.5);
+          a.stuck = (a.stuck || 0) + dt;
+          if (a.tg !== 'eat' && a.tg !== 'drink') setTarget(a, pickTile(enc, a, 0), 0.5);
+          else if (a.stuck > 1.5) { a.state = 'idle'; a.st = 0.5; a.tg = ''; a.stuck = 0; }
         } else if (r === 1) {
+          a.stuck = 0;
           if (a.tg === 'tour') {
             a.ft -= 1;
             if (a.ft > 0) { setTarget(a, pickTile(enc, a, 0), 0.8); a.ty = a.cruise = rng.range(Math.min(1.8, ceil * 0.5), ceil); }
             else { a.tg = 'land'; var lt = landTile(enc, E); setTarget(a, lt, 0.3); a.ty = a.cruise; }
           } else if (a.y > 0.55) { a.speed = 0; a.ty = perchY(E, tileOf(a.x, a.z)); }   // hover down onto the spot
           else {
-            if (a.tg === 'eat') { a.state = 'eat'; a.st = rng.range(3.5, 6); }
-            else if (a.tg === 'drink') { a.state = 'drink'; a.st = rng.range(2.5, 4.5); }
-            else if (a.tg === 'sleep') { a.state = 'sleep'; a.tg = ''; }
-            else { a.state = 'idle'; a.st = rng.range(3, 11); }
-            a.speed = 0; if (a.state === 'idle' || a.state === 'sleep') a.tg = '';
+            finishAirTarget(a);
+          }
+        } else {
+          var moved = Math.sqrt(dist2(a.x, a.z, px0, pz0));
+          if (moved < Math.max(0.02, sp2 * 0.15) * dt) a.stuck = (a.stuck || 0) + dt;
+          else a.stuck = Math.max(0, (a.stuck || 0) - dt * 0.5);
+          if (a.stuck > 1.5) {
+            var dRem = Math.sqrt(dist2(a.tx, a.tz, a.x, a.z));
+            if ((a.tg === 'eat' || a.tg === 'drink' || a.tg === 'sleep') && dRem < TILE * 1.5) {
+              if (a.y > 0.55) { a.speed = 0; a.ty = perchY(E, tileOf(a.x, a.z)); }
+              else finishAirTarget(a);
+            } else if (!a.baby && !fly) {
+              // caught on a cliff edge or obstacle while walking: take off and fly over it
+              a.state = 'fly'; a.cruise = a.cruise || 2.5; a.ty = a.cruise; a.stuck = 0;
+            } else if (a.stuck > 2.5) {
+              a.state = 'idle'; a.st = rng.range(0.5, 2); a.tg = ''; a.speed = 0; a.stuck = 0;
+            }
           }
         }
         break;
       }
-      default: a.state = 'idle'; a.st = 0.5; break;
+      default: a.state = 'idle'; a.st = 0.5; a.stuck = 0; break;
     }
     settleY(a, dt, a.ty > a.y ? 1.7 : 2.2);
     if (a.y > 0.6 && (a.state === 'walk' || a.state === 'idle')) { if (a.state === 'walk' || a.speed > 0.1) a.state = 'fly'; }
     if (a.y <= 0.6 && a.state === 'fly' && a.speed > 0.05 && a.ty < 0.6) a.state = 'walk';
-    if (a.state === 'fly' && a.y < 0.02 && a.ty === 0 && a.speed < 0.05) { a.state = 'idle'; a.st = rng.range(2, 6); }
+    if (a.state === 'fly' && a.y < 0.02 && a.ty === 0 && a.speed < 0.05) { finishAirTarget(a); }
     C.pushFromWalls(a, enc, C.animalMetrics(sp, a), dt);
   }
   function landTile(enc, E) {
     var rl = E.rl, k; if (rl.perch.length && rng.chance(0.6)) return rl.perch[Math.floor(rng.next() * rl.perch.length)];
     for (k = 0; k < 8; k++) { var t = rl.ground.length ? rl.ground[Math.floor(rng.next() * rl.ground.length)] : enc.tiles[Math.floor(rng.next() * enc.tiles.length)]; if (walkableTile(t)) return t; }
-    return E.feed;
+    return E.feed >= 0 ? E.feed : enc.tiles[0];
   }
   function decideAir(a, enc, E, sp, n, ceil) {
     var rl = E.rl || {}, t;
+    a.stuck = 0;
     if (C.isNight() || a.energy < 18) { a.tg = 'sleep'; t = landTile(enc, E); setTarget(a, t, 0.3); goTo(a, t, ceil); return; }
     if (a.hunger > 55 && enc.foodLevel > 0.02) {
       a.tg = 'eat'; t = rl.pools && rl.pools.length ? rl.pools[Math.floor(rng.next() * rl.pools.length)] : E.water.length ? E.water[Math.floor(rng.next() * E.water.length)] : E.feed;
+      if (!(t >= 0)) t = landTile(enc, E);
       setTarget(a, t, 0.4); goTo(a, t, ceil); return;
     }
     if (a.thirst > 55 && (sp.needsWater || a.thirst > 80)) {
       a.tg = 'drink'; t = rl.pools && rl.pools.length ? rl.pools[Math.floor(rng.next() * rl.pools.length)] : E.drink.length ? E.drink[Math.floor(rng.next() * E.drink.length)] : E.feed;
+      if (!(t >= 0)) t = landTile(enc, E);
       setTarget(a, t, 0.4); goTo(a, t, ceil); return;
     }
     if (!a.baby && rng.chance(0.55)) {
@@ -935,21 +1032,21 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   function goTo(a, t, ceil) {
     var d = Math.sqrt(dist2(a.tx, a.tz, a.x, a.z));
-    if (a.baby || d < 6.5 || !walkableTile(t)) { a.state = 'walk'; a.ty = 0; }
+    if (a.baby || d < 6.5) { a.state = 'walk'; a.ty = 0; }
     else { a.state = 'fly'; a.cruise = a.cruise || rng.range(Math.min(1.8, ceil * 0.5), ceil); a.ty = a.cruise; }
-    if (!walkableTile(t)) { a.state = 'fly'; a.cruise = a.cruise || 2.2; a.ty = a.cruise; a.tg = a.tg === 'sleep' ? a.tg : 'land'; }
+    if (!a.baby && !walkableTile(t)) { a.state = 'fly'; a.cruise = a.cruise || 2.2; a.ty = a.cruise; }
   }
   // a downed geofence: climb and leave the zone
   function airBolt(a, dt, enc, spd0) {
     if (a.btx === undefined || rng.chance(dt * 0.08)) { var ang = rng.next() * PI * 2, r = 18 + rng.next() * 14; a.btx = clamp(enc.cx + Math.cos(ang) * r, 2, N * TILE - 2); a.btz = clamp(enc.cz + Math.sin(ang) * r, 2, N * TILE - 2); }
     a.tx = a.btx; a.tz = a.btz; a.state = 'fly'; a.ty = rng.range(3, 6);
-    if (steer(a, dt, spd0 * 2.0, enc, true, 2.6)) a.btx = undefined;
+    if (steer(a, dt, spd0 * 2.8, enc, true, 2.6)) a.btx = undefined;
     settleY(a, dt, 1.7);
   }
 
   // a land animal in a zone whose geofence is down walks out of it
   function landBolt(a, dt, enc, sp) {
-    var s = S(), spd = sp.speed * C.fxOf(a).speed * 0.9;
+    var s = S(), spd = sp.speed * C.fxOf(a).speed * 1.8;
     if (a.state === 'sleep' || a.state === 'eat' || a.state === 'drink' || a.state === 'idle' || a.state === 'sick' || a.state === 'play') a.state = 'walk';
     if (!isFinite(a.tx) || !isFinite(a.tz)) { var ang0 = rng.next() * PI * 2, r0 = 8 + rng.next() * 12; a.tx = clamp(enc.cx + Math.cos(ang0) * r0, 2, N * TILE - 2); a.tz = clamp(enc.cz + Math.sin(ang0) * r0, 2, N * TILE - 2); return; }
     var dx = a.tx - a.x, dz = a.tz - a.z, d = Math.sqrt(dx * dx + dz * dz);
@@ -1029,7 +1126,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     a.esc = (a.esc || 0) + dt; a.hunger = Math.min(100, a.hunger + 0.1 * dt);
     if (a.held) { a.speed = 0; return true; }
     if (a.hurtT > 0) a.hurtT -= dt;
-    var ad = C.aDanger(a), staff = rt.secCount > 0 || rt.keeperCount > 0, lim, spd = sp.speed * C.fxOf(a).speed * 1.05;
+    var ad = C.aDanger(a), staff = rt.secCount > 0 || rt.keeperCount > 0, lim, spd = sp.speed * C.fxOf(a).speed * 1.8;
     if (er.realm === 'sea') {
       if (er.where === 'land') {
         a.speed = 0; a.state = 'idle'; a.y = 0; a.wb = undefined; a.health -= 0.3 * dt; lim = staff ? 70 : 150;
@@ -1059,7 +1156,7 @@ window.Z = window.Z || {}; var Z = window.Z;
         a.lk = 1.5; var g2 = ad >= 1 ? nearestGuest(a, 36) : null;
         if (g2) { a.tx = g2.x; a.tz = g2.z; a.lg = g2.id; a.cruise = 1.2; } else { a.lg = 0; a.tx = rng.range(6, W - 6); a.tz = rng.range(6, W - 6); a.cruise = rng.range(3, 7); }
       }
-      var dx2 = a.tx - a.x, dz2 = a.tz - a.z, d2 = Math.sqrt(dx2 * dx2 + dz2 * dz2), sp3 = spd * 2.1 * (a.lg ? 1.3 : 1);
+      var dx2 = a.tx - a.x, dz2 = a.tz - a.z, d2 = Math.sqrt(dx2 * dx2 + dz2 * dz2), sp3 = sp.speed * C.fxOf(a).speed * 2.8 * (a.lg ? 1.3 : 1);
       a.state = 'fly'; a.ty = a.cruise || 4; a.y += clamp(a.ty - a.y, -2 * dt, 2 * dt);
       if (d2 > 0.5) { a.x += dx2 / d2 * sp3 * dt; a.z += dz2 / d2 * sp3 * dt; a.speed = sp3; a.heading = C.turn(a.heading, Math.atan2(dx2, dz2), dt * 2.5); } else { a.speed = 0; a.lk = 0; }
       if (ad >= 1 && a.lg && a.hurtT <= 0) { var g3 = rt.gById.get(a.lg); if (g3 && dist2(g3.x, g3.z, a.x, a.z) < 7 && rng.chance(0.3 * dt * 2)) { C.hurtGuest(g3, a); a.hurtT = 6; } }
@@ -1163,7 +1260,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (!quick) for (k = 0; k < s.animals.length; k++) {
       a = s.animals[k]; if (!a.enc || legacyWarned[a.id]) continue;
       var en = rt.eMap[a.enc]; if (!en) continue; var spx = C.SP()[a.species];
-      if (realmOf(spx) !== 'land' && !en.kind) { legacyWarned[a.id] = 1; C.msg(a.name + ' the ' + lc(spx.name) + ' lives in a paddock. ' + (realmOf(spx) === 'sea' ? 'Marine animals belong in a lagoon tank or sea pen.' : 'Flying animals belong in the Thunder Dome.') + ' Move it soon.', 'bad', false); }
+      if (realmOf(spx) !== 'land' && !en.kind) { legacyWarned[a.id] = 1; C.msg(a.name + ' the ' + lc(spx.name) + ' lives in a paddock. ' + (realmOf(spx) === 'sea' ? 'Marine animals belong in a lagoon tank or sea pen.' : 'Flying animals belong in an Aviary.') + ' Move it soon.', 'bad', false); }
     }
     if (quick) return;
     // guests inside walks: counted once, happy
@@ -1254,7 +1351,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (enc.kind === 'dome') { rep.height = RD.dome.heights[clamp(enc.lvl, 1, 3) - 1]; rep.mesh = RD.dome.meshes[clamp(enc.mesh || 1, 1, 3) - 1]; rep.H = enc.H; }
     if (enc.kind === 'pen') { rep.salt = enc.salt; }
     if (enc.kind === 'virtual') {
-      var vs = x.vstat[enc.id] || {}; rep.zone = { tower: vs.tower, lvl: vs.lvl, cover: vs.cover, cap: vs.cap, used: vs.used, powered: vs.powered, band: enc.realm === 'air' ? RD.virtual.bands[clamp(enc.band || 1, 1, 3) - 1] : null, hold: enc.hold || 0 };
+      var vs = x.vstat[enc.id] || {}; rep.zone = { tower: vs.tower, towerCount: vs.towerCount || (vs.tower ? 1 : 0), lvl: vs.lvl, cover: vs.cover, cap: vs.cap, used: vs.used, powered: vs.powered, band: enc.realm === 'air' ? RD.virtual.bands[clamp(enc.band || 1, 1, 3) - 1] : null, hold: enc.hold || 0 };
       rep.tags = enc.animals.map(function (id) { var a = RT().aById.get(id); return a ? { id: a.id, name: a.name, species: a.species, tag: !!a.tag } : null; }).filter(Boolean);
     }
     if (issues && !st.ok) st.reasons.forEach(function (r) { issues.unshift(r); });
@@ -1271,7 +1368,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       out.push('Extras: ' + (sp.predator || sp.diet === 'piscivore' ? 'fish feeder, ' : '') + 'kelp or reef' + (n.breach ? ' (breaches: keep it deep)' : ''));
       out.push(n.live ? 'Gives birth to live young (gestation pool, no egg)' : 'Lays eggs');
     } else if (rl === 'air') {
-      out.push('Home: Thunder Dome or virtual sky zone');
+      out.push('Home: Aviary or virtual sky zone');
       out.push('Air: at least ' + metres(n.needH) + ' m of height, ' + sp.space + ' tiles each');
       out.push('Barrier: mesh strength ' + n.minStr + '+');
       out.push('Extras: perches (crags, poles, trees)' + (sp.needsWater ? ', a fish pool' : '') + (sp.needsShelter ? ', a wind shelter' : '') + (sp.needsRocks ? ', rocks' : ''));

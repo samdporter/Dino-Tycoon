@@ -50,7 +50,8 @@ window.Z = window.Z || {}; var Z = window.Z;
   // ------------------------------------------------------------------ power
   function mainsOK() {
     if (!Z.Power) return true;
-    var p = Z.Power.status(); return !!(p.supply > 0 || p.onBattery || p.backup === true && !p.outage);
+    var p = Z.Power.status();
+    return !!(p.supply > 0 || p.onBattery || (p.stored > 0 && p.capacity > 0) || p.backup === 'running' || p.backup === 'idle');
   }
   function gateKeyOf(axis, i, j) { return (axis === 'x' ? 'x' : 'z') + i + ',' + j; }
   function portalCanOpen(o, gs) { return gs.manual > 0 || !Z.Power || Z.Power.objPowered(o.id); }
@@ -94,9 +95,10 @@ window.Z = window.Z || {}; var Z = window.Z;
       pOut: { x: cx - ux * half, z: cz - uz * half }, pIn: { x: cx + ux * half, z: cz + uz * half }, ang: Math.atan2(ux, uz), f: f };
   }
   function scanPortals() {
-    var s = S(), out = [];
-    s.objects.forEach(function (o) { var d = defOf(o); if (d && d.safariPortal) { var c = C.objCentre(o); out.push({ id: o.id, o: o, x: c.x, z: c.z, i: o.i, j: o.j }); } });
+    var s = S(), out = [], pBy = {};
+    s.objects.forEach(function (o) { var d = defOf(o); if (d && d.safariPortal) { var c = C.objCentre(o); out.push({ id: o.id, o: o, x: c.x, z: c.z, i: o.i, j: o.j }); pBy['p' + o.id] = 1; } });
     X.portals = out;
+    for (var k in GS) if (k.charAt(0) === 'p' && !pBy[k]) delete GS[k];
   }
   function portalNear(x, z, r) {
     var best = null, bd = r * TILE, k, p, d;
@@ -116,43 +118,86 @@ window.Z = window.Z || {}; var Z = window.Z;
     return null;
   }
 
-  // ------------------------------------------------------------------ derive: routes
+  // ------------------------------------------------------------------ derive: routes & depot orientation
   function depotOf(r) { var o = objById(r.depot), d = o && defOf(o); return o && d && d.safari === r.kind ? o : null; }
   function adjacent(a, b) { var d = Math.abs(a - b); return d === N || (d === 1 && tj(a) === tj(b)); }
   function realmOfEnc(enc) { return enc ? (enc.realm || 'land') : 'land'; }
-  // validate a tile list for a kind; returns {why, gates:[{k, key}], inside:{encId:count}}
-  function checkTiles(kind, tiles, depotObj) {
-    var s = S(), res = { why: '', cross: [], inside: {}, loop: false }, k, t;
-    if (!tiles || tiles.length < 4) { res.why = 'The route needs at least 4 tiles'; return res; }
+  // Front (+z at rot=0) is the guest path entrance; Back (-z at rot=0) is where safari vehicles launch & return.
+  function depotEnds(o) {
+    if (!o) return null;
+    var fp = C.objFootprint(o), rot = (o.rot | 0) & 3;
+    var fd = rot === 0 ? [0, 1] : rot === 1 ? [1, 0] : rot === 2 ? [0, -1] : [-1, 0];
+    var bd = [-fd[0], -fd[1]];
+    var backTiles = [], backRow = [], frontRow = [], k, x, y;
+    if (rot === 0) {
+      for (k = 0; k < fp.w; k++) { x = fp.i0 + k; y = fp.j0 - 1; if (x >= 0 && x < N && y >= 0 && y < N) backTiles.push(x + y * N); backRow.push(x + fp.j0 * N); y = fp.j0 + fp.h; if (x >= 0 && x < N && y >= 0 && y < N) frontRow.push(x + y * N); }
+    } else if (rot === 1) {
+      for (k = 0; k < fp.h; k++) { x = fp.i0 - 1; y = fp.j0 + k; if (x >= 0 && x < N && y >= 0 && y < N) backTiles.push(x + y * N); backRow.push(fp.i0 + y * N); x = fp.i0 + fp.w; if (x >= 0 && x < N && y >= 0 && y < N) frontRow.push(x + y * N); }
+    } else if (rot === 2) {
+      for (k = 0; k < fp.w; k++) { x = fp.i0 + k; y = fp.j0 + fp.h; if (x >= 0 && x < N && y >= 0 && y < N) backTiles.push(x + y * N); backRow.push(x + (fp.j0 + fp.h - 1) * N); y = fp.j0 - 1; if (x >= 0 && x < N && y >= 0 && y < N) frontRow.push(x + y * N); }
+    } else {
+      for (k = 0; k < fp.h; k++) { x = fp.i0 + fp.w; y = fp.j0 + k; if (x >= 0 && x < N && y >= 0 && y < N) backTiles.push(x + y * N); backRow.push((fp.i0 + fp.w - 1) + y * N); x = fp.i0 - 1; if (x >= 0 && x < N && y >= 0 && y < N) frontRow.push(x + y * N); }
+    }
+    var mid = Math.floor(backTiles.length / 2);
+    return { fp: fp, rot: rot, frontDir: fd, backDir: bd, backTiles: backTiles, backRow: backRow, frontTiles: frontRow, backCenter: backTiles.length ? backTiles[mid] : -1 };
+  }
+  A.depotEnds = function (idOrObj) { var o = typeof idOrObj === 'object' ? idOrObj : objById(idOrObj); return o ? depotEnds(o) : null; };
+  function isBackAnchor(o, t) {
+    var de = depotEnds(o); if (!de) return false;
+    return de.backTiles.indexOf(t) >= 0 || de.backRow.indexOf(t) >= 0;
+  }
+  function isFrontTile(o, t) {
+    var de = depotEnds(o); if (!de) return false;
+    return de.frontTiles.indexOf(t) >= 0;
+  }
+  // validate a tile list for a kind; opts: { partial, mode: 'loop'|'outback'|null }
+  function checkTiles(kind, tiles, depotObj, opts) {
+    var s = S(), partial = !!(opts && opts.partial), mode = opts && opts.mode || null;
+    var res = { why: '', partialWhy: '', cross: [], inside: {}, loop: false, canLoop: false, hardErr: false }, k, t;
+    if (!tiles || tiles.length < (partial ? 1 : 4)) { res.why = 'The route needs at least 4 tiles'; return res; }
     var seen = {};
     for (k = 0; k < tiles.length; k++) {
-      t = tiles[k]; if (seen[t]) { res.why = 'The route crosses itself'; return res; } seen[t] = 1;
-      if (k && !adjacent(tiles[k - 1], t)) { res.why = 'The route has a gap'; return res; }
+      t = tiles[k]; if (seen[t]) { res.why = 'The route crosses itself'; res.hardErr = true; return res; } seen[t] = 1;
+      if (k && !adjacent(tiles[k - 1], t)) { res.why = 'The route has a gap'; res.hardErr = true; return res; }
     }
     if (depotObj) {
       var fp = C.objFootprint(depotObj), a = tiles[0], ai = ti(a), aj = tj(a);
       var reach = kind === 'sea' ? 2 : 1;
-      if (ai < fp.i0 - reach || ai > fp.i0 + fp.w - 1 + reach || aj < fp.j0 - reach || aj > fp.j0 + fp.h - 1 + reach) { res.why = 'The route must start at the bay of the ' + (kind === 'land' ? 'depot' : kind === 'sea' ? 'harbour' : 'pad'); return res; }
+      if (ai < fp.i0 - reach || ai > fp.i0 + fp.w - 1 + reach || aj < fp.j0 - reach || aj > fp.j0 + fp.h - 1 + reach) {
+        res.why = 'Start the route at the rear bay of the ' + (kind === 'land' ? 'depot' : kind === 'sea' ? 'harbour' : 'pad'); res.hardErr = true; return res;
+      }
+      // For land depots, ensure the route leads out the BACK (not across the front guest path), while preserving legacy routes whose tile[1] enters the depot
+      if (kind === 'land' && isFrontTile(depotObj, a) && !(tiles.length > 1 && s.tileObj[tiles[1]] === depotObj.id)) {
+        res.why = 'Start the safari track from the rear bay (behind the depot), not across the front path'; res.hardErr = true; return res;
+      }
     }
-    res.loop = adjacent(tiles[tiles.length - 1], tiles[0]) && tiles.length >= 6;
+    var last = tiles[tiles.length - 1], adjClose = adjacent(last, tiles[0]) && tiles.length >= 6;
+    res.canLoop = tiles.length >= 6 && (adjacent(last, tiles[0]) || (!!depotObj && isBackAnchor(depotObj, last) && last !== tiles[0]));
+    res.loop = mode === 'outback' ? false : mode === 'loop' ? res.canLoop : res.canLoop;
     function checkEdge(p, t2, kEdge) {
+      if (kind === 'air') return '';
       var e0 = s.tileEnc[p] || 0, e1 = s.tileEnc[t2] || 0;
-      if (e0 === e1) return '';
       var ed = edgeBetween(p, t2), f = ed && fenceDef(ed.v);
-      if (f && f.safariGate) {
-        if (f.safariGate !== kind) return kind === 'sea' ? 'Boats need a boat lock gate' : 'Trucks need an airlock gate';
-        res.cross.push({ k: kEdge, key: gateKeyOf(ed.axis, ed.i, ed.j), ent: e1 !== 0 });
-      } else if (f) return 'A fence is in the way: use a safari gate there';
-      else {
-        var en0 = e0 ? RT().eMap[e0] : null, en1 = e1 ? RT().eMap[e1] : null, virt = (en0 && en0.kind === 'virtual') || (en1 && en1.kind === 'virtual');
-        if (kind === 'air') { /* balloons fly over everything */ }
-        else if (virt && kind === 'land') {
-          var pm = (tcx(p) + tcx(t2)) / 2, pz = (tcz(p) + tcz(t2)) / 2, por = portalNear(pm, pz, 4);
-          if (!por) return 'A zone edge needs a geofence portal within 4 tiles';
-          res.cross.push({ k: kEdge, key: 'p' + por.id, portal: por.id, ent: e1 !== 0 });
-        } else if (virt && kind === 'sea') { res.cross.push({ k: kEdge, key: 'v', ent: e1 !== 0, virt: true }); }
-        else if (e0 && e1) return 'The route crosses between two zones without a gate';
-        else return 'The route crosses a barrier without a gate';
+      if (e0 !== e1) {
+        if (f && f.safariGate) {
+          if (f.safariGate !== kind) return kind === 'sea' ? 'Boats need a boat lock gate' : 'Trucks need an airlock gate';
+          res.cross.push({ k: kEdge, key: gateKeyOf(ed.axis, ed.i, ed.j), ent: e1 !== 0 });
+        } else if (f) return 'A fence is in the way: use a safari gate there';
+        else {
+          var en0 = e0 ? RT().eMap[e0] : null, en1 = e1 ? RT().eMap[e1] : null, virt = (en0 && en0.kind === 'virtual') || (en1 && en1.kind === 'virtual');
+          if (virt && kind === 'land') {
+            var pm = (tcx(p) + tcx(t2)) / 2, pz = (tcz(p) + tcz(t2)) / 2, por = portalNear(pm, pz, 4);
+            if (!por) return 'A zone edge needs a geofence portal within 4 tiles';
+            res.cross.push({ k: kEdge, key: 'p' + por.id, portal: por.id, ent: e1 !== 0 });
+          } else if (virt && kind === 'sea') { res.cross.push({ k: kEdge, key: 'v', ent: e1 !== 0, virt: true }); }
+          else if (e0 && e1) return 'The route crosses between two zones without a gate';
+          else return 'The route crosses a barrier without a gate';
+        }
+      } else if (f) {
+        if (f.safariGate) {
+          if (f.safariGate !== kind) return kind === 'sea' ? 'Boats need a boat lock gate' : 'Trucks need an airlock gate';
+          res.cross.push({ k: kEdge, key: gateKeyOf(ed.axis, ed.i, ed.j), ent: true });
+        } else return 'A fence is in the way: use a safari gate there';
       }
       return '';
     }
@@ -161,44 +206,63 @@ window.Z = window.Z || {}; var Z = window.Z;
       var own = s.tileObj[t] === (depotObj && depotObj.id);
       var enc = s.tileEnc[t] ? RT().eMap[s.tileEnc[t]] : null;
       if (kind === 'land') {
-        if (isWater(t)) { res.why = 'A truck cannot drive through water'; return res; }
-        if (C.cliffT(t)) { res.why = 'Too steep for a truck'; return res; }
-        if (s.ditch[t]) { res.why = 'A ditch is in the way'; return res; }
+        if (isWater(t)) { res.why = 'A truck cannot drive through water'; res.hardErr = true; return res; }
+        if (C.cliffT(t)) { res.why = 'Too steep for a truck'; res.hardErr = true; return res; }
+        if (s.ditch[t]) { res.why = 'A ditch is in the way'; res.hardErr = true; return res; }
+        if (s.path[t] && !(k === 0 && tiles.length > 1 && depotObj && s.tileObj[tiles[1]] === depotObj.id)) { res.why = 'Safari track cannot cross a guest path — lead it out the back of the depot'; res.hardErr = true; return res; }
         var tob = !own && s.tileObj[t] ? objById(s.tileObj[t]) : null, tdef = tob && defOf(tob);
-        if (tdef && !tdef.safariPortal) { res.why = 'A building is in the way'; return res; }
-        if (enc && enc.realm === 'sea') { res.why = 'That is a sea enclosure'; return res; }
-        if (enc && enc.kind === 'tank') { res.why = 'Trucks cannot enter a tank'; return res; }
+        if (tdef && !tdef.safariPortal) { res.why = 'A building is in the way'; res.hardErr = true; return res; }
+        if (enc && enc.realm === 'sea') { res.why = 'That is a sea enclosure'; res.hardErr = true; return res; }
+        if (enc && enc.kind === 'tank') { res.why = 'Trucks cannot enter a tank'; res.hardErr = true; return res; }
       } else if (kind === 'sea') {
-        if (!isWater(t) && !(k < 2 && depotObj && !S().tileEnc[t])) { res.why = 'Boats stay on the water'; return res; }
-        if (enc && enc.realm !== 'sea') { res.why = 'That is a land enclosure'; return res; }
-        if (enc && enc.kind === 'tank') { res.why = 'Boats cannot enter a tank'; return res; }
+        if (!isWater(t) && !(k < 2 && depotObj && !S().tileEnc[t])) { res.why = 'Boats stay on the water'; res.hardErr = true; return res; }
+        if (!isWater(t)) {
+          if (C.cliffT(t)) { res.why = 'Too steep for a harbour launch'; res.hardErr = true; return res; }
+          if (s.ditch[t]) { res.why = 'A ditch is in the way'; res.hardErr = true; return res; }
+          if (s.path[t]) { res.why = 'Safari route cannot cross a guest path'; res.hardErr = true; return res; }
+          if (!own && s.tileObj[t]) { res.why = 'A building is in the way'; res.hardErr = true; return res; }
+        }
+        if (enc && enc.realm !== 'sea') { res.why = 'That is a land enclosure'; res.hardErr = true; return res; }
+        if (enc && enc.kind === 'tank') { res.why = 'Boats cannot enter a tank'; res.hardErr = true; return res; }
       } else {
-        if (!own && s.tileObj[t] && (BD()[(objById(s.tileObj[t]) || {}).type] || {}).type === 'science') { res.why = 'Keep the flight path clear of the lab'; return res; }
+        if (!own && s.tileObj[t] && (BD()[(objById(s.tileObj[t]) || {}).type] || {}).type === 'science') { res.why = 'Keep the flight path clear of the lab'; res.hardErr = true; return res; }
       }
       if (enc) res.inside[enc.id] = (res.inside[enc.id] || 0) + 1;
       if (k) {
         var edgeWhy = checkEdge(tiles[k - 1], t, k - 1);
-        if (edgeWhy) { res.why = edgeWhy; return res; }
+        if (edgeWhy) { res.why = edgeWhy; res.hardErr = true; return res; }
       }
     }
-    if (res.loop) {
-      var closeWhy = checkEdge(tiles[tiles.length - 1], tiles[0], tiles.length - 1);
-      if (closeWhy) { res.why = closeWhy; return res; }
+    if (res.loop && adjClose) {
+      var closeWhy = checkEdge(last, tiles[0], tiles.length - 1);
+      if (closeWhy) { res.why = closeWhy; res.hardErr = true; return res; }
     }
     // gate approaches must be straight (two tiles either side)
     var nT = tiles.length;
     for (k = 0; k < res.cross.length; k++) {
       var c = res.cross[k]; if (c.virt || c.portal) continue;
-      var a0 = res.loop ? tiles[(c.k - 1 + nT) % nT] : tiles[c.k - 1], a1 = tiles[c.k], a2 = res.loop ? tiles[(c.k + 1) % nT] : tiles[c.k + 1], a3 = res.loop ? tiles[(c.k + 2) % nT] : tiles[c.k + 2];
-      if (a0 === undefined || a3 === undefined || (a1 - a0) !== (a2 - a1) || (a3 - a2) !== (a2 - a1)) { res.why = 'Keep the track straight for two tiles either side of a gate'; return res; }
+      var wrap = res.loop && adjClose;
+      var a0 = wrap ? tiles[(c.k - 1 + nT) % nT] : tiles[c.k - 1], a1 = tiles[c.k], a2 = wrap ? tiles[(c.k + 1) % nT] : tiles[c.k + 1], a3 = wrap ? tiles[(c.k + 2) % nT] : tiles[c.k + 2];
+      // while laying partial track right through a gate, allow a3 to be undefined until extended
+      if (partial && !wrap && a3 === undefined && a0 !== undefined && (a1 - a0) === (a2 - a1)) continue;
+      if (a0 === undefined || a3 === undefined || (a1 - a0) !== (a2 - a1) || (a3 - a2) !== (a2 - a1)) { res.why = 'Keep the track straight for two tiles either side of a gate'; res.hardErr = true; return res; }
     }
     var nIn = 0, ea = null; for (var id in res.inside) { if (res.inside[id] > nIn) { nIn = res.inside[id]; ea = +id; } }
-    if (!ea || nIn < SD.minInside) { res.why = 'Drive at least ' + SD.minInside + ' tiles through a zone'; return res; }
+    if (!ea || nIn < SD.minInside) {
+      res.why = 'Extend into a dinosaur zone (' + nIn + '/' + SD.minInside + ' tiles inside)';
+      if (partial) { res.partialWhy = res.why; res.why = ''; }
+      return res;
+    }
     var encM = RT().eMap[ea];
     if (kind !== 'air' && encM && encM.area < SD.minZone) { res.why = 'That zone is too small for a safari (needs ' + SD.minZone + ' tiles)'; return res; }
     if (kind === 'land' && encM && encM.realm === 'air') { res.why = 'Use a balloon for sky zones'; return res; }
     if (kind === 'air' && encM && encM.realm === 'sea') { res.why = 'Balloons fly over land or sky zones'; return res; }
     res.main = ea;
+    if (mode === 'loop' && !res.canLoop) {
+      res.why = 'Bring the track back to the depot rear bay to close the Round Trip loop (or switch to Out & Back)';
+      if (partial) { res.partialWhy = res.why; res.why = ''; }
+      return res;
+    }
     return res;
   }
   function chaikin(pts, closed, n) {
@@ -216,8 +280,15 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   function buildPath(r, chk, depotObj) {
     var tiles = r.tiles, cyc, loop = chk.loop, k;
-    if (loop) cyc = tiles.slice();
-    else { cyc = tiles.slice(); for (k = tiles.length - 2; k >= 1; k--) cyc.push(tiles[k]); }
+    if (loop) {
+      cyc = tiles.slice();
+      // If the loop closes across the rear bay (e.g. left bay to right bay, 2 tiles apart), bridge via the middle rear tile
+      var first = tiles[0], last = tiles[tiles.length - 1];
+      if (!adjacent(last, first) && depotObj) {
+        var de = depotEnds(depotObj);
+        if (de && de.backTiles.length >= 3 && de.backCenter >= 0 && cyc.indexOf(de.backCenter) < 0 && adjacent(last, de.backCenter) && adjacent(de.backCenter, first)) cyc.push(de.backCenter);
+      }
+    } else { cyc = tiles.slice(); for (k = tiles.length - 2; k >= 1; k--) cyc.push(tiles[k]); }
     var raw = cyc.map(function (t) { return { x: tcx(t), z: tcz(t) }; });
     var pts = chaikin(raw, true, 2);
     if (!loop) {            // drive on the right: shift the out-and-back lanes apart
@@ -230,7 +301,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     }
     var cum = [0], m2 = pts.length;
     for (k = 1; k <= m2; k++) { var a = pts[k - 1], b = pts[k % m2]; cum.push(cum[k - 1] + dist(a.x, a.z, b.x, b.z)); }
-    var P = { id: r.id, kind: r.kind, ok: true, why: '', loop: loop, pts: pts, cum: cum, len: cum[m2], tiles: tiles, cyc: cyc, depot: depotObj, gates: [], inside: chk.inside, main: chk.main, zones: Object.keys(chk.inside).map(Number) };
+    var P = { id: r.id, kind: r.kind, mode: r.mode || (loop ? 'loop' : 'outback'), ok: true, why: '', loop: loop, pts: pts, cum: cum, len: cum[m2], tiles: tiles, cyc: cyc, depot: depotObj, gates: [], inside: chk.inside, main: chk.main, zones: Object.keys(chk.inside).map(Number), appeal: 0, excitement: 0, speciesCount: 0, animalCount: 0 };
     // start: the point nearest to the first tile (the depot bay)
     var best = 0, bd = 1e9;
     for (k = 0; k < m2; k++) { var dd = dist(pts[k].x, pts[k].z, tcx(tiles[0]), tcz(tiles[0])); if (dd < bd) { bd = dd; best = k; } }
@@ -239,42 +310,82 @@ window.Z = window.Z || {}; var Z = window.Z;
     P.cum = cum; P.len = cum[m2];
     // gates on the cyclic path: every crossing of the tile list (and, for out-and-back, the return pass)
     var nCyc = cyc.length;
-    for (var q = 0; q < nCyc; q++) {
+    if (r.kind !== 'air') for (var q = 0; q < nCyc; q++) {
       var ta = cyc[q], tb = cyc[(q + 1) % nCyc]; if (!adjacent(ta, tb)) continue;
-      var e0 = S().tileEnc[ta] || 0, e1 = S().tileEnc[tb] || 0; if (e0 === e1) continue;
+      var e0 = S().tileEnc[ta] || 0, e1 = S().tileEnc[tb] || 0;
       var ed = edgeBetween(ta, tb), f = ed && fenceDef(ed.v), key = null, kindG = null;
       if (f && f.safariGate) { key = gateKeyOf(ed.axis, ed.i, ed.j); kindG = f.safariGate; }
-      else {
+      else if (e0 !== e1) {
         var en0 = e0 ? RT().eMap[e0] : null, en1 = e1 ? RT().eMap[e1] : null;
         if ((en0 && en0.kind === 'virtual') || (en1 && en1.kind === 'virtual')) { var pm = (tcx(ta) + tcx(tb)) / 2, pz = (tcz(ta) + tcz(tb)) / 2, por = portalNear(pm, pz, 4); if (por && r.kind === 'land') { key = 'p' + por.id; kindG = 'portal'; } }
       }
       if (!key) continue;
       var mx = (tcx(ta) + tcx(tb)) / 2, mz = (tcz(ta) + tcz(tb)) / 2, bi = 0, bdist = 1e9;
       for (k = 0; k < P.pts.length; k++) { var dd2 = dist(P.pts[k].x, P.pts[k].z, mx, mz); if (dd2 < bdist) { bdist = dd2; bi = k; } }
-      // out-and-back paths pass each crossing twice: take the occurrence nearest to the right index
-      var idx = Math.round(q * P.pts.length / nCyc); if (!loop || true) { var cand = -1, cd = 1e9; for (k = 0; k < P.pts.length; k++) { var d3 = dist(P.pts[k].x, P.pts[k].z, mx, mz); if (d3 < 1.6) { var dd4 = Math.min(Math.abs(k - idx), P.pts.length - Math.abs(k - idx)); if (dd4 < cd) { cd = dd4; cand = k; } } } if (cand >= 0) bi = cand; }
-      var fg = X.gates[key], ent = fg ? (tb === fg.inside) : (e1 !== 0);
+      // out-and-back paths pass each crossing twice: pick the point nearest to (mx,mz) within the exact edge's Chaikin window
+      var rawIdx = Math.round(((q + 0.5) * P.pts.length / nCyc) - best);
+      var idx = ((rawIdx % P.pts.length) + P.pts.length) % P.pts.length;
+      var win = Math.max(2, Math.round(P.pts.length / nCyc));
+      var cand = -1, cd = 1e9;
+      for (k = 0; k < P.pts.length; k++) {
+        var dd4 = Math.min(Math.abs(k - idx), P.pts.length - Math.abs(k - idx));
+        if (dd4 > win) continue;
+        var d3 = dist(P.pts[k].x, P.pts[k].z, mx, mz);
+        if (d3 < cd) { cd = d3; cand = k; }
+      }
+      if (cand >= 0) bi = cand;
+      var gObj = X.gates[key];
+      var ent = gObj ? (tb === gObj.inside) : (e1 !== 0);
       P.gates.push({ key: key, kind: kindG, sg: P.cum[bi], sA: P.cum[bi] - 2.0, sB: P.cum[bi] + 2.0, ent: ent, e: e1 || e0 });
     }
     P.gates.sort(function (a, b) { return a.sg - b.sg; });
+    scoreRoute(P);
     return P;
+  }
+  function scoreRoute(P) {
+    if (!P || !P.zones || !P.zones.length) { if (P) { P.appeal = 0; P.excitement = 0; P.speciesCount = 0; P.animalCount = 0; } return; }
+    var s = S(), spSet = {}, nAn = 0, appSum = 0, dangerMax = 0, zSet = {};
+    P.zones.forEach(function (zid) { zSet[zid] = 1; });
+    for (var k = 0; k < s.animals.length; k++) {
+      var a = s.animals[k]; if (!zSet[a.enc] || a.state === 'escaped') continue;
+      var sp = SP()[a.species]; if (!sp) continue;
+      nAn++;
+      var baseA = sp.appeal || 10;
+      if (!spSet[a.species]) { spSet[a.species] = 1; appSum += baseA * 1.4; }
+      else appSum += baseA * 0.25;
+      var d = C.aDanger(a); if (d > dangerMax) dangerMax = d;
+    }
+    var nSp = Object.keys(spSet).length;
+    var kindBonus = P.kind === 'air' ? 14 : P.kind === 'sea' ? 12 : 10;
+    var lenBonus = Math.min(18, P.tiles.length * 0.55) + (P.loop ? 6 : 0) + Math.min(12, (P.zones.length - 1) * 6);
+    var exc = nAn ? clamp(Math.round(28 + kindBonus + lenBonus + Math.min(34, appSum * 0.35) + dangerMax * 5 + Math.min(12, nSp * 3)), 0, 100) : Math.min(25, Math.round(10 + lenBonus * 0.5));
+    P.speciesCount = nSp; P.animalCount = nAn; P.appeal = appSum; P.excitement = exc;
+  }
+  function buildPartialPts(tiles) {
+    if (!tiles || tiles.length < 2) return [];
+    var raw = tiles.map(function (t) { return { x: tcx(t), z: tcz(t) }; });
+    return chaikin(raw, false, 1);
   }
   function deriveRoutes() {
     var o = ST(), out = {}, safe = [];
     o.routes.forEach(function (r) {
       var dep = depotOf(r), chk;
-      if (!dep) { out[r.id] = { id: r.id, kind: r.kind, ok: false, why: 'The ' + (r.kind === 'sea' ? 'harbour' : r.kind === 'air' ? 'pad' : 'depot') + ' is gone', tiles: r.tiles, gates: [], zones: [], inside: {}, pts: [], len: 0, cum: [0] }; return; }
-      chk = checkTiles(r.kind, r.tiles, dep);
-      if (chk.why) { out[r.id] = { id: r.id, kind: r.kind, ok: false, why: chk.why, tiles: r.tiles, gates: [], zones: [], inside: {}, pts: [], len: 0, cum: [0], depot: dep }; return; }
+      if (!dep) { out[r.id] = { id: r.id, kind: r.kind, mode: r.mode || 'outback', ok: false, why: 'The ' + (r.kind === 'sea' ? 'harbour' : r.kind === 'air' ? 'pad' : 'depot') + ' is gone', tiles: r.tiles, gates: [], zones: [], inside: {}, pts: [], len: 0, cum: [0], appeal: 0, excitement: 0, speciesCount: 0, animalCount: 0 }; return; }
+      chk = checkTiles(r.kind, r.tiles, dep, { mode: r.mode || null });
+      if (chk.why) {
+        var ppts = buildPartialPts(r.tiles);
+        out[r.id] = { id: r.id, kind: r.kind, mode: r.mode || (chk.canLoop ? 'loop' : 'outback'), ok: false, partial: !chk.hardErr, why: chk.why, tiles: r.tiles, gates: [], zones: Object.keys(chk.inside || {}).map(Number), inside: chk.inside || {}, pts: ppts, len: r.tiles.length * TILE, cum: [0], depot: dep, loop: false, appeal: 0, excitement: 0, speciesCount: 0, animalCount: 0 };
+        return;
+      }
       var P = buildPath(r, chk, dep); out[r.id] = P;
       for (var k = 0; k < P.gates.length; k++) { var g = P.gates[k]; if (g.key.charAt(0) !== 'p' && g.key !== 'v' && !X.gates[g.key]) { P.ok = false; P.why = 'A gate is missing'; } }
-      if (r.kind === 'land' && P.ok) r.tiles.forEach(function (t) { if (S().tileEnc[t] || true) safe.push(t); });
+      if (r.kind === 'land' && P.ok) r.tiles.forEach(function (t) { safe.push(t); });
     });
     X.routes = out;
     if (Z.Realms && Z.Realms.markSafe) { var cur = A._safeSig, sig = safe.length + ':' + (safe[0] || 0) + ':' + (safe[safe.length - 1] || 0); if (cur !== sig) { A._safeSig = sig; Z.Realms.markSafe('safari', safe); } }
   }
   A.route = function (id) { return X.routes[id] || null; };
-  A.routes = function () { return ST().routes.map(function (r) { var P = X.routes[r.id]; return { id: r.id, kind: r.kind, depot: r.depot, ok: !!(P && P.ok), why: P ? P.why : '', len: P ? Math.round(P.len / TILE) : 0, tiles: r.tiles.length, zones: P ? P.zones : [], loop: !!(P && P.loop) }; }); };
+  A.routes = function () { return ST().routes.map(function (r) { var P = X.routes[r.id]; return { id: r.id, kind: r.kind, mode: r.mode || (P && P.loop ? 'loop' : 'outback'), depot: r.depot, ok: !!(P && P.ok), partial: !!(P && P.partial), why: P ? P.why : '', len: P ? Math.round(P.len / TILE) : 0, tiles: r.tiles.length, zones: P ? P.zones : [], loop: !!(P && P.loop), excitement: P ? P.excitement : 0, speciesCount: P ? P.speciesCount : 0, animalCount: P ? P.animalCount : 0 }; }); };
 
   // ------------------------------------------------------------------ derive: zones (safari status, connection, corridor markers, deterrents), walking field to the causeway
   function zoneCfg(id) { var o = ST(); return o.zones[id] || (o.zones[id] = { corr: 1 }); }
@@ -345,13 +456,9 @@ window.Z = window.Z || {}; var Z = window.Z;
   function fd(from, to, L) { return (((to - from) % L) + L) % L; }
   function sd(from, to, L) { var d = fd(from, to, L); return d > L / 2 ? d - L : d; }
   function vrt(v) { return VR[v.id] || (VR[v.id] = { pax: [], x: 0, z: 0, y: 0, h: 0, ov: [], ovT: 0, blkT: 0, blk: 0, stuckT: 0, rescueT: 0, nudgeT: 0, bT: 0, aT: 0, seq: 0, tilt: 0 }); }
-  function rankVehicles(o) {
-    var byR = {}, k, v;
-    for (k = 0; k < o.veh.length; k++) { v = o.veh[k]; (byR[v.route] = byR[v.route] || []).push(v); }
-    for (var rid in byR) {
-      var n = 0, arr = byR[rid];
-      for (k = 0; k < arr.length; k++) arr[k].rank = arr[k].st === 'idle' ? n++ : 0;
-    }
+  function refreshRanks(o) {
+    var byR = {}; o.veh.forEach(function (v) { (byR[v.route] = byR[v.route] || []).push(v); });
+    for (var rid in byR) { var n = 0; byR[rid].forEach(function (v) { v.rank = v.st === 'idle' ? n++ : 0; }); }
   }
   function fixVehicles() {
     var o = ST(), keep = [];
@@ -359,10 +466,10 @@ window.Z = window.Z || {}; var Z = window.Z;
       var P = X.routes[v.route], r = o.routes.filter(function (q) { return q.id === v.route; })[0];
       if (!r || !depotOf(r)) { var rt = VR[v.id]; if (rt) ejectAll(v, true); delete VR[v.id]; var ref = Math.round((v.paid || 0) * SD.refundVeh); if (ref) { C.earn(ref, 'construction'); C.msg('A safari vehicle was sold off with its depot (' + C.fmt(ref) + ' recovered).', 'info', false); } return; }
       keep.push(v); vrt(v);
-      if (!P || !P.ok) { if (v.st === 'run' || v.st === 'wait' || v.st === 'stuck') { /* keep driving on the old line until it ends: finish by idling at the depot */ } }
+      if (P && P.ok && P.len > 0 && v.s >= P.len) v.s = Math.max(0, P.len - 0.5);
     });
     o.veh = keep;
-    rankVehicles(o);
+    refreshRanks(o);
   }
 
   // ------------------------------------------------------------------ gate controller
@@ -431,45 +538,62 @@ window.Z = window.Z || {}; var Z = window.Z;
     }
     return hit;
   }
+  function bayBusy(o, routeId, exceptId) {
+    for (var k = 0; k < o.veh.length; k++) {
+      var w = o.veh[k];
+      if (w.route !== routeId || w.id === exceptId || w.st === 'idle') continue;
+      if (w.st === 'board' || w.s < 5.4) return true;
+    }
+    return false;
+  }
   function stepVehicles(dt) {
     var o = ST(); if (!o.veh.length) return;
-    rankVehicles(o);
     var open = C.openNow(), L, k;
+    refreshRanks(o);
     for (var vi = 0; vi < o.veh.length; vi++) {
       var v = o.veh[vi], P = X.routes[v.route], rt = vrt(v);
-      if (!P || !P.ok) { if (v.st !== 'idle') ejectAll(v); v.st = 'idle'; v.v = 0; poseOf(v, P, rt); continue; }
+      if (!P || !P.ok) { if (v.st !== 'idle') ejectAll(v); v.st = 'idle'; v.v = 0; v.s = 0; v.al = 0; poseOf(v, P, rt); continue; }
       L = P.len;
-      var q = RT().bq[P.depot.id], qn = q ? q.q.length : 0;
+      var q = RT().bq[P.depot.id], qn = pendingQ(P);
+      if ((!open || o.lockdown || !routeGo(P)) && q && q.q.length) {
+        while (q.q.length) {
+          var qg = guestById(q.q.shift());
+          if (qg && qg.state === 'queue') { qg.state = 'walk'; qg.glide = 0; qg.gt = ''; qg.dk = ''; qg.ni = -1; }
+        }
+        qn = 0;
+      }
       if (v.st === 'idle') {
-        v.v = 0; v.s = 0;
-        var boarding = false;
-        for (k = 0; k < o.veh.length; k++) { if (o.veh[k] !== v && o.veh[k].route === v.route && o.veh[k].st === 'board') { boarding = true; break; } }
-        if (v.rank === 0 && !boarding && open && !o.lockdown && qn > 0 && routeGo(P)) { v.st = 'board'; v.dw = 0; rt.aT = 0; rt.bT = 0; }
+        v.v = 0; v.s = 0; v.al = 0;
+        if (v.rank === 0 && open && !o.lockdown && qn > 0 && routeGo(P) && !bayBusy(o, v.route, v.id)) {
+          v.st = 'board'; v.dw = 0; rt.aT = 0; rt.bT = 0; rt.alight = false; v.al = 0;
+          refreshRanks(o);
+        }
       } else if (v.st === 'board') {
         v.v = 0; v.s = 0; v.dw += dt; rt.bT -= dt;
+        var canRun = open && !o.lockdown && routeGo(P);
+        if (!canRun && rt.pax.length && !rt.alight) { rt.alight = true; v.al = 1; rt.aT = 0; }
         if (rt.pax.length && rt.alight) { rt.aT -= dt; if (rt.aT <= 0) { rt.aT = 0.35; alightOne(v, P); } }
         else {
-          rt.alight = false;
-          if (rt.bT <= 0 && open && !o.lockdown && routeGo(P) && rt.pax.length < SD.capacity[v.kind] && boardOne(v, P)) rt.bT = 0.4;
+          rt.alight = false; v.al = 0;
+          if (canRun && rt.bT <= 0 && rt.pax.length < SD.capacity[v.kind] && boardOne(v, P)) rt.bT = 0.4;
           var full = rt.pax.length >= SD.capacity[v.kind], pend = pendingQ(P);
-          if (rt.pax.length && (!routeGo(P) || o.lockdown) && v.dw >= SD.dwell + 6) {
-            rt.alight = true;
-          } else if (rt.pax.length && v.dw >= SD.dwell && (full || pend === 0 || v.dw >= SD.dwell + 14) && routeGo(P)) {
+          if (rt.pax.length && canRun && v.dw >= SD.dwell && (full || pend === 0 || v.dw >= SD.dwell + 5)) {
             v.st = 'run'; v.v = 0.2; v.why = ''; rt.nudged = false; rt.nudgeT = 0;
           }
-          else if (!rt.pax.length && (v.dw >= SD.dwell + 6 && pend === 0 || !open || o.lockdown || !routeGo(P))) { v.st = 'idle'; }
+          else if (!rt.pax.length && ((v.dw >= SD.dwell + 5 && pend === 0) || !canRun)) { v.st = 'idle'; v.al = 0; refreshRanks(o); }
         }
       } else if (v.st === 'broken') {
         v.v = 0; v.brk -= dt; rt.stuckT += dt; if (v.brk <= 0) { v.st = 'run'; v.why = ''; rt.stuckT = 0; C.msg('The ' + vName(v) + ' is moving again.', 'good', false); }
       } else {
         // ---- running
         var tgtV = cruise(v), trafficLimit = Infinity, lim = Infinity, why = '', stuck = false;
-        // vehicles ahead
+        // vehicles ahead (cyclic along the route, including vehicles boarding/stopped at the bay)
         for (k = 0; k < o.veh.length; k++) {
           var w = o.veh[k]; if (w === v || w.route !== v.route || w.st === 'idle') continue;
-          // At a gated depot, incoming and outgoing traffic can be waiting for the same lock.
+          // At a gated out-and-back depot, incoming and outgoing traffic can be waiting for the same lock.
           var dd = (P.gates.length && !P.loop) ? w.s - v.s : fd(v.s, w.s, L);
-          if (w.st === 'board' && w.s === 0) dd = L - v.s;
+          if (w.st === 'board' && w.s === 0 && v.s > 0) dd = L - v.s;
+          if (dd === 0 && (w.st === 'board' || k < vi)) { trafficLimit = Math.min(trafficLimit, v.s); continue; }
           if (dd > 0) trafficLimit = Math.min(trafficLimit, v.s + dd - 5.4);
         }
         if (trafficLimit < v.s + 12 - 5.4) { lim = trafficLimit; why = 'Queuing behind another vehicle'; }
@@ -482,9 +606,9 @@ window.Z = window.Z || {}; var Z = window.Z;
           var blocker = blockers(v, P);
           if (blocker !== rt.blk) { rt.blk = blocker; rt.blkWait = 0; rt.blkSide = 0; }
         }
-        if (rt.nudgeT > 0) { rt.nudgeT -= dt; tgtV = 0; why = 'A ' + C.lc(SP()[rt.nudgeSp || 'trex'] ? SP()[rt.nudgeSp].name : 'animal') + ' is investigating the vehicle'; }
+        if (rt.nudgeT > 0) { rt.nudgeT -= dt; tgtV = 0; if (!stuck) why = 'A ' + C.lc(SP()[rt.nudgeSp || 'trex'] ? SP()[rt.nudgeSp].name : 'animal') + ' is investigating the vehicle'; }
         else if (rt.blk) {
-          tgtV = 0; why = 'Waiting for ' + (rt.blk.name || 'a wild animal') + ' to cross'; rt.blkWait = (rt.blkWait || 0) + dt;
+          tgtV = 0; if (!stuck) why = 'Waiting for ' + (rt.blk.name || 'a wild animal') + ' to cross'; rt.blkWait = (rt.blkWait || 0) + dt;
           if (rt.blkWait > 1.5) pushAside(rt.blk, rt, dt, P, v);
           if (rt.blkWait > 12) { shoo(rt.blk, P, v); rt.blkWait = 6; }
         } else rt.blkWait = 0;
@@ -500,8 +624,8 @@ window.Z = window.Z || {}; var Z = window.Z;
         v.st = (v.v < 0.05 && (why || rt.blk)) ? (stuck ? 'stuck' : 'wait') : 'run'; v.why = v.st === 'run' ? '' : why;
         if (v.st === 'stuck') { rt.stuckT += dt; if (rt.stuckT > 40 && !rt.stranded) strand(v, rt); stuckTick(v, P, rt, dt); } else if (v.st === 'wait' && why.indexOf('Waiting') < 0) { rt.stuckT = Math.max(0, rt.stuckT - dt); } else if (v.st === 'run') { rt.stuckT = 0; rt.stranded = false; rt.rescueT = 0; }
         // back at the start: arrive
-        if (v.s >= L) { v.s = 0; v.st = 'board'; v.v = 0; v.dw = 0; rt.aT = 0; rt.bT = 0.8; rt.alight = rt.pax.length > 0; }
-        if (v.s < s0 - L / 2) { v.s = 0; v.st = 'board'; v.v = 0; v.dw = 0; rt.aT = 0; rt.bT = 0.8; rt.alight = rt.pax.length > 0; }
+        if (v.s >= L) { v.s = 0; v.st = 'board'; v.v = 0; v.dw = 0; rt.aT = 0; rt.bT = 0.8; rt.alight = rt.pax.length > 0; v.al = rt.alight ? 1 : 0; }
+        if (v.s < s0 - L / 2) { v.s = 0; v.st = 'board'; v.v = 0; v.dw = 0; rt.aT = 0; rt.bT = 0.8; rt.alight = rt.pax.length > 0; v.al = rt.alight ? 1 : 0; }
         // breakdowns (a game hour is DAY_SECONDS/24 s)
         if (rng.next() < SD.breakdownPerHour * dt / (C.DAY_SECONDS / 24) && v.st === 'run') { v.st = 'broken'; v.brk = rng.range(SD.fixTime[0], SD.fixTime[1]); v.why = 'Broken down: engineers on the way'; rt.stuckT = 0; }
         rt.nudgeChk = (rt.nudgeChk || 0) - dt;
@@ -518,9 +642,10 @@ window.Z = window.Z || {}; var Z = window.Z;
   function routeGo(P) {
     for (var k = 0; k < P.gates.length; k++) {
       var g = P.gates[k];
+      if (g.key === 'v') continue;
       if (g.key.charAt(0) === 'p') {
-        var po = objById(+g.key.slice(1)), pgs = GS[g.key] || {};
-        if (po && !portalCanOpen(po, pgs)) return false;
+        var po = objById(+g.key.slice(1));
+        if (po && !portalCanOpen(po, GS[g.key] || {})) return false;
         continue;
       }
       var G = X.gates[g.key]; if (G && !gatePowered(G)) return false;
@@ -535,6 +660,16 @@ window.Z = window.Z || {}; var Z = window.Z;
       sample(P, v.s, tmp);
       if (v.st === 'idle') { var r = v.rank || 0, sd2 = (r % 2 ? 1 : -1) * (1 + Math.floor(r / 2) * 1.0) * 2.6; tmp.x += Math.cos(tmp.h) * sd2; tmp.z += -Math.sin(tmp.h) * sd2; }
       rt.x = tmp.x; rt.z = tmp.z; rt.h = tmp.h;
+    } else {
+      var dep = P && P.depot;
+      if (!dep) { var rr = ST().routes.filter(function (q) { return q.id === v.route; })[0]; dep = rr && depotOf(rr); }
+      if (dep) {
+        var de = depotEnds(dep), bt = de && de.backCenter >= 0 ? de.backCenter : -1;
+        var cx = bt >= 0 ? tcx(bt) : C.objCentre(dep).x, cz = bt >= 0 ? tcz(bt) : C.objCentre(dep).z;
+        var h0 = de ? Math.atan2(de.backDir[0], de.backDir[1]) : 0;
+        var r2 = v.rank || 0, sd3 = (r2 % 2 ? 1 : -1) * (1 + Math.floor(r2 / 2) * 1.0) * 2.6;
+        rt.x = cx + Math.cos(h0) * sd3; rt.z = cz - Math.sin(h0) * sd3; rt.h = h0;
+      }
     }
     var gy = C.heightAt(rt.x, rt.z);
     rt.y = v.kind === 'sea' ? SEA_Y + 0.05 * Math.sin(now() * 900 + v.id) : v.kind === 'air' ? gy + 7.5 + 1.2 * Math.sin(now() * 300 + v.id) : gy;
@@ -577,7 +712,18 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   function shoo(an, P, v) {
     var rt = vrt(v), dx = an.x - rt.x, dz = an.z - rt.z, l = Math.sqrt(dx * dx + dz * dz) || 1;
-    an.tx = an.x + dx / l * 7; an.tz = an.z + dz / l * 7; if (an.wild) { an.state = 'run'; an.fleeT = 2.5; } else { an.tg = 'wander'; an.state = v.kind === 'sea' ? 'swim' : 'walk'; }
+    an.tx = an.x + dx / l * 7; an.tz = an.z + dz / l * 7; if (an.wild) { an.state = v.kind === 'sea' ? 'swim' : 'run'; an.fleeT = 2.5; } else { an.tg = 'wander'; an.state = v.kind === 'sea' ? 'swim' : 'walk'; }
+  }
+  function gateOccupied(P, key, excludeId) {
+    var veh = ST().veh;
+    for (var j = 0; j < P.gates.length; j++) {
+      var og = P.gates[j]; if (og.key !== key) continue;
+      for (var m = 0; m < veh.length; m++) {
+        var ov = veh[m]; if (ov.id === excludeId || ov.route !== P.id || ov.st === 'idle' || ov.st === 'board') continue;
+        if (Math.abs(ov.s - og.sg) < 3.6) return true;
+      }
+    }
+    return false;
   }
   // gate logic for a vehicle: returns {lim (route position the vehicle may not pass), why, stuck}
   function gateLimit(v, P, trafficLimit) {
@@ -585,14 +731,15 @@ window.Z = window.Z || {}; var Z = window.Z;
     for (var k = 0; k < P.gates.length; k++) {
       var g = P.gates[k], key = g.key; if (key === 'v') continue;
       var gs = GS[key]; if (!gs) { if (key.charAt(0) === 'p') gs = GS[key] = { out: 0, 'in': 0, owner: 0, phase: 0, manual: 0, t: 0 }; else continue; }
-      var single = key.charAt(0) === 'p', hold = g.sA - 2.2, d = hold - v.s;
+      var single = key.charAt(0) === 'p', hold = Math.max(0.1, g.sA - 2.2), d = hold - v.s;
+      var clearS = g.sB + 1.2;
       // An out-and-back route uses the same controller for two distinct crossings.
       var ownsCrossing = gs.owner === v.id && gs.crossing === g.sg;
       if (gs.owner === v.id && !ownsCrossing && (g.sg < gs.crossing || gs.phase !== 6)) continue;
       if (!ownsCrossing && (d > 16 || v.s >= g.sB)) continue;
       var pw = single ? portalCanOpen(objById(+key.slice(1)) || {}, gs) : gatePowered(X.gates[key]);
       if (!ownsCrossing) {
-        if (!gs.owner && pw && d < 12 && trafficLimit >= g.sg) {
+        if (!gs.owner && pw && d < 12 && trafficLimit >= clearS && !gateOccupied(P, key, v.id)) {
           gs.owner = v.id;
           gs.crossing = g.sg;
           gs.first = single ? 'out' : (g.ent ? 'out' : 'in');
@@ -612,7 +759,7 @@ window.Z = window.Z || {}; var Z = window.Z;
         if (ph <= 1) { lim = hold; why = pw ? 'Waiting for the airlock' : 'Gates locked: no power'; stk = !pw; }
         else if (ph === 2) { lim = gs[first] >= 0.9 ? g.sg : hold; if (gs[first] < 0.9) { why = 'Gates locked: no power'; stk = !pw; } if (g.sg - v.s <= 0.25 && v.v < 0.35) gs.phase = 3; }
         else if (ph === 3 || ph === 4) { lim = g.sg; why = 'Airlock cycling'; }
-        else if (ph === 5) { lim = gs[second] >= 0.9 ? Infinity : g.sg; if (gs[second] < 0.9) { why = pw ? 'Airlock cycling' : 'Gates locked: no power'; stk = !pw; } if (v.s >= g.sB + 2.4) gs.phase = 6; }
+        else if (ph === 5) { lim = gs[second] >= 0.9 ? Infinity : g.sg; if (gs[second] < 0.9) { why = pw ? 'Airlock cycling' : 'Gates locked: no power'; stk = !pw; } if (v.s >= clearS) gs.phase = 6; }
         else { lim = Infinity; }
         if (ph >= 1 && ph <= 5 && !pw) { why = 'Gates locked: no power'; stk = true; if (lim === Infinity) lim = g.sg; }
       }
@@ -635,39 +782,48 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   function routesOfDepot(o) { return Object.keys(X.routes).map(function (k) { return X.routes[k]; }).filter(function (P) { return P.depot && P.depot.id === o.id && P.ok; }); }
   function serving(o) { var P = routesOfDepot(o)[0]; return P && ST().veh.some(function (v) { return v.route === P.id; }) && routeGo(P); }
-  A.queueLimit = function (g) { var o = RT().oById.get(g.gid); return o && (BD()[o.type] || {}).safari ? 90 : 0; };
+  A.queueLimit = function (g) { var o = RT().oById.get(g.gid); return o && (BD()[o.type] || {}).safari ? 110 : 0; };
   A.arrive = function (g, o) {
     var q = RT().bq[o.id] || (RT().bq[o.id] = { use: 0, q: [] });
-    if (!serving(o) || ST().lockdown) { g.gt = ''; g.dk = ''; return; }
-    if (q.q.length >= 24) { g.gt = ''; g.dk = ''; C.say(g, 'crowded'); g.mood -= 1; return; }
+    if (!serving(o) || ST().lockdown || !C.openNow()) { g.gt = ''; g.dk = ''; return; }
+    if (q.q.length >= 32) { g.gt = ''; g.dk = ''; C.say(g, 'crowded'); g.mood -= 1; return; }
     g.state = 'queue'; g.wt = 0; q.q.push(g.id); g.speed = 0; C.gxPlace(g, false);
     var c = C.objCentre(o); g.hd = Math.atan2(c.x - g.x, c.z - g.z);
-    if (q.q.length > 5 && rng.chance(0.2)) C.say(g, 'safariQueue');
+    if (q.q.length > 8 && rng.chance(0.2)) C.say(g, 'safariQueue');
   };
   A.choose = function (g) {
     var o = ST(); if (!o || !o.veh.length || g.state !== 'walk' || o.lockdown) return false;
-    if (g.rn && now() < g.rn) return false;
-    if (!C.openNow() || g.stay < C.gxHr() * 1.2) return false;
-    var p = 0.16 + (g.thrill ? 0.08 : 0) + (g.happiness > 70 ? 0.04 : 0) - (g.hunger > 70 || g.thirst > 75 || g.bladder > 70 ? 0.08 : 0);
-    if (rng.next() > p * (g.sfr ? 0.3 : 1)) return false;
-    var best = null, bs = 1e9, WX = C.WX();
+    // Own safari cooldown (g.sfCd) so Monorail shortcuts/rides never lock guests out of the Safari!
+    if (g.sfCd && now() < g.sfCd) return false;
+    if (!C.openNow() || g.stay < C.gxHr() * 0.9) return false;
+    var best = null, bs = 1e9, bestExc = 0, WX = C.WX();
     S().objects.forEach(function (ob) {
       var d = BD()[ob.type]; if (!d || !d.safari) return;
       var fare = fareOf(ob);
-      if (fare > 0 && (fare > g.money * 0.7 || fare > SD.fareRef * g.tol * clamp(WX.spend, 0.5, 1.6) * 1.25)) return;
+      if (fare > 0 && (fare > g.money * 0.75 || fare > SD.fareRef * g.tol * clamp(WX.spend, 0.5, 1.6) * 1.45)) return;
       if (!serving(ob) || !depotConnected(ob)) return;
-      var f = C.getField('b' + ob.id); if (!f || !(f[g.ti] < INF) || f[g.ti] > 80) return;
-      var q = RT().bq[ob.id]; if (q && q.q.length > 14) return;
-      var P = routesOfDepot(ob)[0], seen = 0; if (P) seen = P.zones.length;
-      var sc = f[g.ti] * 1.5 + rng.next() * 10 - seen * 3 - (g.seen && g.seen.__sf ? 0 : 6);
-      if (sc < bs) { bs = sc; best = ob; }
+      var f = C.getField('b' + ob.id); if (!f || !(f[g.ti] < INF) || f[g.ti] > 160) return;
+      var q = RT().bq[ob.id];
+      var P = routesOfDepot(ob)[0]; if (!P) return;
+      var exc = P.excitement || 35;
+      if (q && q.q.length > (exc >= 75 ? 28 : 22)) return;
+      var qPen = q ? q.q.length * 1.2 : 0;
+      var farePen = fare > 0 ? (fare / Math.max(1, SD.fareRef)) * 5 : -8;
+      var sc = f[g.ti] * 0.8 + qPen + farePen + rng.next() * 10 - exc * 0.8 - (P.speciesCount || 0) * 6 - (g.seen && g.seen.__sf ? 0 : 22);
+      if (sc < bs) { bs = sc; best = ob; bestExc = exc; }
     });
     if (!best) return false;
-    g.gt = 'bld'; g.gid = best.id; g.dk = 'b' + best.id; g.ni = -1; g.wt = 0; g.gAge = 0; g.pk = 'ride'; g.rn = now() + 0.6; g.sfr = (g.sfr || 0) + 1;
+    // Safari is the star attraction of the park: guests go crazy for a great dinosaur-packed safari!
+    var needPen = (g.hunger > 75 || g.thirst > 78 || g.bladder > 75 ? 0.14 : 0);
+    var excBoost = clamp(bestExc / 100, 0.15, 1) * 0.40 + (bestExc >= 75 ? 0.10 : 0);
+    var p = 0.36 + excBoost + (g.thrill ? 0.12 : 0.04) + (g.vip ? 0.10 : 0) - needPen;
+    var repMul = g.sfr ? (bestExc >= 75 ? 0.55 : 0.40) : 1;
+    if (rng.next() > clamp(p * repMul, 0.05, 0.94)) return false;
+    g.gt = 'bld'; g.gid = best.id; g.dk = 'b' + best.id; g.ni = -1; g.wt = 0; g.gAge = 0; g.pk = 'ride'; g.sfCd = now() + 0.08; g.sfr = (g.sfr || 0) + 1;
     return true;
   };
   A._why = function (g) {   // diagnostics for tests: why does this guest not choose a ride?
-    var out = [], o = ST(); if (!o.veh.length) out.push('no vehicles'); if (g.state !== 'walk') out.push('state ' + g.state); if (!C.openNow()) out.push('closed'); if (g.stay < C.gxHr() * 1.2) out.push('stay ' + g.stay + ' < ' + C.gxHr() * 1.2);
+    var out = [], o = ST(); if (!o.veh.length) out.push('no vehicles'); if (g.state !== 'walk') out.push('state ' + g.state); if (!C.openNow()) out.push('closed'); if (g.stay < C.gxHr() * 0.9) out.push('stay ' + g.stay + ' < ' + C.gxHr() * 0.9);
     S().objects.forEach(function (ob) { var d = BD()[ob.type]; if (!d || !d.safari) return; var f = C.getField('b' + ob.id); out.push('depot ' + ob.id + ' serving ' + serving(ob) + ' conn ' + depotConnected(ob) + ' field ' + (f ? f[g.ti] : 'none') + ' fare ' + fareOf(ob) + ' money ' + g.money + ' tol ' + g.tol); });
     return out;
   };
@@ -679,12 +835,12 @@ window.Z = window.Z || {}; var Z = window.Z;
       if (!g || g.state !== 'queue') { q.q.splice(k, 1); k--; continue; }
       var fare = fareOf(o), WX = C.WX();
       q.q.splice(k, 1);
-      if (fare > 0 && (fare > g.money * 0.85 || fare > SD.fareRef * g.tol * clamp(WX.spend, 0.5, 1.6) * 1.4)) { g.state = 'walk'; g.glide = 0; g.gt = ''; g.dk = ''; g.ni = -1; g.mood -= 1.5; g.rn = now() + 0.5; C.say(g, 'expensive'); return true; }
+      if (fare > 0 && (fare > g.money * 0.88 || fare > SD.fareRef * g.tol * clamp(WX.spend, 0.5, 1.6) * 1.55)) { g.state = 'walk'; g.glide = 0; g.gt = ''; g.dk = ''; g.ni = -1; g.mood -= 1.5; g.sfCd = now() + 0.12; C.say(g, 'expensive'); return true; }
       if (fare > 0) { g.money -= fare; g.spent = (g.spent || 0) + fare; C.earn(fare, 'shops', g.x, g.z); o.minc = (o.minc || 0) + fare; ST().stats.income += fare; }
       o.mrides = (o.mrides || 0) + 1; o.mtoday = (o.mtoday || 0) + 1;
       var used = {}, z, seat = 0; for (z = 0; z < rt.pax.length; z++) used[rt.pax[z].sfs] = 1; while (used[seat]) seat++;
       g.state = 'ride'; g.sfv = v.id; g.sfs = seat; g.speed = 0; g.glide = 0; g.gt = ''; g.dk = ''; g.ni = -1; g.wt = 0; g.sft = now(); g.sfn = 0; g.sfd = {}; g.sfw = {};
-      g.mood += 2; C.say(g, 'safari'); rt.pax.push(g);
+      g.mood += 3; C.say(g, 'safari'); rt.pax.push(g);
       var stt = ST().stats; stt.riders++; if (v.kind === 'sea') stt.sea++; else if (v.kind === 'air') stt.air++;
       placeRider(v, rt, g);
       return true;
@@ -700,10 +856,15 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (t < 0) { var fp = C.objFootprint(o), s = S(); outer: for (var r = 1; r <= 6; r++) for (var dj = -r; dj <= fp.h + r; dj++) for (var di = -r; di <= fp.w + r; di++) { var x = fp.i0 + di, y = fp.j0 + dj; if (x >= 0 && y >= 0 && x < N && y < N && s.path[x + y * N]) { t = x + y * N; break outer; } } }
     if (t < 0) { C.removeGuest(g); return; }
     g.x = tcx(t) + rng.range(-0.5, 0.5); g.z = tcz(t) + rng.range(-0.5, 0.5); g.y = 0; g.ti = t; g.ni = -1; g.state = 'walk'; g.glide = 0; g.speed = 0; g.gt = ''; g.dk = ''; g.gAge = 0; g.idle = 0; g.pv = 0;
-    g.heading = rng.range(-PI, PI); g.mood += 3; g.rn = now() + 0.5; g.sfv = 0; g.sfd = null; g.sfw = null;
+    g.heading = rng.range(-PI, PI);
+    var sawAny = (g.sfn || 0) > 0;
+    g.mood += sawAny ? 8 : 3;
+    g.happiness = Math.min(100, g.happiness + (sawAny ? 9 : 2));
+    g.sfCd = now() + 0.14; g.sfv = 0; g.sfd = null; g.sfw = null;
     g.seen.__sf = 1;
-    o.msat = o.msat === undefined ? g.happiness : o.msat + (g.happiness - o.msat) * 0.1;
-    if (rng.chance(0.4) && !g.thoughtT) C.say(g, 'safari');
+    var rideSat = clamp(g.happiness * 0.45 + (g.fun || 50) * 0.4 + Math.min(20, (g.sfn || 0) * 6), 0, 100);
+    o.msat = o.msat === undefined ? rideSat : o.msat + (rideSat - o.msat) * 0.2;
+    if (rng.chance(0.55) && !g.thoughtT) C.say(g, 'safari');
   }
   function ejectAll(v, quiet) {
     var rt = VR[v.id]; if (!rt) return; var pax = rt.pax.slice(); rt.pax.length = 0;
@@ -731,28 +892,70 @@ window.Z = window.Z || {}; var Z = window.Z;
     var v = vehById(g.sfv), rt = v && VR[v.id];
     if (!v || !rt || rt.pax.indexOf(g) < 0) { var dep = nearestDepot(g); if (dep) stepOff(g, dep); else C.removeGuest(g); return; }
     var st = ST().stats, list = rt.ov, closeR = SD.closeR, nsp = 0, seenHere = {}, danger = 0, dsp = '', k;
-    g.energy = Math.min(100, g.energy + 0.4 * a); g.mood += 0.2 * a; g.happiness = Math.min(100, g.happiness + 0.7 * a);
+    g.energy = Math.min(100, g.energy + 0.55 * a); g.mood += 0.35 * a; g.happiness = Math.min(100, g.happiness + 1.15 * a);
     if (v.st === 'stuck' || v.st === 'broken') { g.mood -= 0.9 * a; if (rng.chance(0.12)) C.say(g, 'safariStuck', list.length ? list[0].sp : undefined); }
     for (k = 0; k < list.length; k++) {
       var it = list[k]; if (!seenHere[it.sp]) { seenHere[it.sp] = 1; nsp++; }
-      if (!g.seen[it.sp]) { g.seen[it.sp] = 1; g.nsp = (g.nsp || 0) + 1; g.mood += 3; }
+      // Credit enclosure sighting (g.seenEnc / g.nSeen) just like Monorail so safari boosts guest happiness target & stay!
+      if (!it.wild && it.e && it.e.enc && g.seenEnc && !g.seenEnc[it.e.enc]) { g.seenEnc[it.e.enc] = 1; g.nSeen = (g.nSeen || 0) + 1; }
+      if (!g.seen[it.sp]) { g.seen[it.sp] = 1; g.nsp = (g.nsp || 0) + 1; g.sfn = (g.sfn || 0) + 1; g.mood += 4.5; }
       if (it.d < closeR && it.danger >= 2 && it.danger > danger) { danger = it.danger; dsp = it.sp; }
-      if (it.wild && !g.sfw[it.e.id]) { g.sfw[it.e.id] = 1; st.wildSeen++; if (rng.chance(0.5)) C.say(g, 'safariWild', it.sp); }
+      if (it.wild && !g.sfw[it.e.id]) { g.sfw[it.e.id] = 1; g.sfn = (g.sfn || 0) + 1; st.wildSeen++; if (rng.chance(0.5)) C.say(g, 'safariWild', it.sp); }
     }
-    var q = nsp ? clamp(0.45 + 0.2 * nsp + (danger >= 2 ? 0.55 : 0), 0, 2.4) : 0.12;
+    var q = nsp ? clamp(0.6 + 0.25 * nsp + (danger >= 2 ? 0.65 : 0), 0, 2.8) : 0.16;
     var crowdedItem = list.find(function (it) { return !it.wild && it.e.enc && C.enclosureCrowded(it.e.enc); });
     if (crowdedItem) { q *= 0.65; g.mood -= 0.8 * a; C.say(g, 'enclosureCrowded', crowdedItem.sp); }
-    g.fun = Math.min(100, g.fun + 6 * a * q); g.mood += 1.8 * a * q;
+    var P = v && X.routes[v.route], excMul = P && P.excitement >= 75 ? 1.25 : 1.0;
+    g.fun = Math.min(100, g.fun + 9 * a * q * excMul); g.mood += 2.4 * a * q * excMul;
     if (danger >= 2) {
-      var okA = !(v.st === 'stuck' && rt.stuckT > 30); g.mood += (okA ? 1.5 : -0.5) * danger * a;
-      var key = dsp; if (!g.sfd[key] && rng.chance(0.25 * a + 0.04)) { g.sfd[key] = 1; C.say(g, 'safariDanger', dsp); st.close++; }
+      var okA = !(v.st === 'stuck' && rt.stuckT > 30); g.mood += (okA ? 1.8 : -0.5) * danger * a;
+      var key = dsp; if (!g.sfd[key] && rng.chance(0.28 * a + 0.05)) { g.sfd[key] = 1; C.say(g, 'safariDanger', dsp); st.close++; }
     } else {
-      for (k = 0; k < list.length; k++) { var it2 = list[k]; if (it2.d < closeR && !it2.pred && it2.danger <= 1 && !g.sfd['f' + it2.sp] && rng.chance(0.06 * a)) { g.sfd['f' + it2.sp] = 1; g.mood += 4; C.say(g, 'safariFeed', it2.sp); st.fed++; if (g.money > 1) { var amt = Math.min(g.money, 1 + Math.floor(rng.next() * 3)); g.money -= amt; C.earn(amt, 'donations', g.x, g.z); S().stats.donations += amt; } break; } }
+      for (k = 0; k < list.length; k++) { var it2 = list[k]; if (it2.d < closeR && !it2.pred && it2.danger <= 1 && !g.sfd['f' + it2.sp] && rng.chance(0.08 * a)) { g.sfd['f' + it2.sp] = 1; g.mood += 5; C.say(g, 'safariFeed', it2.sp); st.fed++; if (g.money > 1) { var amt = Math.min(g.money, 2 + Math.floor(rng.next() * 4)); g.money -= amt; C.earn(amt, 'donations', g.x, g.z); S().stats.donations += amt; } break; } }
       if (!list.length && rng.chance(0.01)) C.say(g, 'safari');
     }
     if (g.stay <= 0) g.stay = 0;
   };
-  function nearestDepot(g) { var best = null; S().objects.forEach(function (o) { var d = BD()[o.type]; if (d && d.safari && !best) best = o; }); return best; }
+  function nearestDepot(g) {
+    var best = null, bd = 1e18;
+    S().objects.forEach(function (o) {
+      var d = BD()[o.type]; if (!d || !d.safari) return;
+      var c = C.objCentre(o), dd = (c.x - g.x) * (c.x - g.x) + (c.z - g.z) * (c.z - g.z);
+      if (dd < bd) { bd = dd; best = o; }
+    });
+    return best;
+  }
+  // Park rating, fun service, and guest arrival hooks (called from 20-sim.js)
+  A.funCount = function () {
+    var o = ST(); if (!o || o.lockdown) return 0;
+    var sum = 0;
+    o.routes.forEach(function (r) {
+      var P = X.routes[r.id]; if (!P || !P.ok || !P.depot || !serving(P.depot)) return;
+      sum += 1.2 + clamp((P.excitement || 30) / 50, 0.3, 1.8);
+    });
+    return sum;
+  };
+  A.arrivalBonus = function () {
+    var o = ST(); if (!o || o.lockdown) return 0;
+    var sum = 0;
+    o.routes.forEach(function (r) {
+      var P = X.routes[r.id]; if (!P || !P.ok || !P.depot || !serving(P.depot)) return;
+      sum += 14 + (P.excitement || 0) * 0.42 + Math.min(16, (P.speciesCount || 0) * 4);
+    });
+    return sum;
+  };
+  A.ratingBonus = function () {
+    var o = ST(); if (!o || o.lockdown) return 0;
+    var best = 0;
+    o.routes.forEach(function (r) {
+      var P = X.routes[r.id]; if (!P || !P.ok || !P.depot || !serving(P.depot)) return;
+      var rides = (P.depot.mrides || 0) + (P.depot.mtoday || 0);
+      if (rides < 1) return;
+      var score = Math.min(0.45, 0.15 + (P.excitement || 0) * 0.0025 + Math.min(0.12, rides * 0.004));
+      if (score > best) best = score;
+    });
+    return best;
+  };
 
   // ------------------------------------------------------------------ nudges, strandings, injuries
   function nudgeCheck(rt) {
@@ -794,9 +997,17 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   function zoneAt(x, z) { var t = C.tileOf(x, z), id = S().tileEnc[t]; return id ? RT().eMap[id] : null; }
   function manualCycle(v, P) {
-    // rangers open the lock by hand for this vehicle
+    // rangers open the lock by hand for this vehicle (and break ownership cycles if another stuck vehicle holds the gate)
     for (var k = 0; k < P.gates.length; k++) { var g = P.gates[k], gs = GS[g.key]; if (gs && gs.owner === v.id) gs.manual = 1; }
-    for (k = 0; k < P.gates.length; k++) { g = P.gates[k]; gs = GS[g.key]; if (gs && gs.owner === 0 && Math.abs(sd(v.s, g.sA, P.len)) < 20) gs.manual = 1; }
+    for (k = 0; k < P.gates.length; k++) {
+      g = P.gates[k]; gs = GS[g.key];
+      if (!gs || Math.abs(sd(v.s, g.sA, P.len)) >= 20) continue;
+      if (gs.owner === 0) gs.manual = 1;
+      else if (gs.owner !== v.id) {
+        var ov = vehById(gs.owner);
+        if (!ov || ov.st === 'idle' || ov.st === 'board' || Math.abs(ov.s - gs.crossing) > 3.6) { gs.phase = 6; gs.manual = 1; }
+      }
+    }
     v.why = ''; ST().stats.rescued = (ST().stats.rescued || 0) + 1;
   }
   A.callRescue = function (vid) { var v = vehById(vid), rt = v && VR[v.id]; if (!v) return fail('No such vehicle'); if (v.st !== 'stuck' && v.st !== 'wait') return fail('That vehicle is not stuck'); if (S().money < 150) return fail('Not enough money'); C.spend(150, 'other'); rt.manualCall = true; rt.rescueT = Math.max(rt.rescueT, 1); return okr(150); };
@@ -813,8 +1024,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     return false;
   }
   A.placeCheck = function (type, fp) {
-    var d = BD()[type], s = S(); if (!d || !d.safari) return null;
-    if (!adjPath(fp)) return { msg: 'A ' + d.name.toLowerCase() + ' needs a path touching its entrance' };
+    var d = BD()[type]; if (!d || !d.safari) return null;
     if (d.safari === 'sea') {
       var near = false; for (var a = -2; a <= fp.w + 1 && !near; a++) for (var b = -2; b <= fp.h + 1; b++) { var x = fp.i0 + a, y = fp.j0 + b; if (x >= 0 && y >= 0 && x < N && y < N && isWater(x + y * N)) { near = true; break; } }
       if (!near) return { msg: 'The harbour must be on the shore, within two tiles of open water' };
@@ -822,40 +1032,244 @@ window.Z = window.Z || {}; var Z = window.Z;
     return null;
   };
   function dedupe(tiles) { var out = []; for (var k = 0; k < tiles.length; k++) { if (out.length && out[out.length - 1] === tiles[k]) continue; out.push(tiles[k]); } return out; }
-  function routeCostOf(kind, n) { return Math.round(n * (kind === 'sea' ? SD.waterTrackCost : kind === 'air' ? 3 : SD.trackCost)); }
+  function routeCostOf(kind, n) { return Math.round(n * (kind === 'sea' ? SD.waterTrackCost : kind === 'air' ? (SD.airTrackCost || 3) : SD.trackCost)); }
+  function orthoBridge(a, b) {
+    var out = [], ai = ti(a), aj = tj(a), bi = ti(b), bj = tj(b);
+    while (ai !== bi) { ai += Math.sign(bi - ai); out.push(ai + aj * N); }
+    while (aj !== bj) { aj += Math.sign(bj - aj); out.push(ai + aj * N); }
+    return out;
+  }
   A.routeOfDepot = function (depotId) { var r = ST().routes.filter(function (q) { return q.depot === depotId; })[0]; return r || null; };
-  A.planRoute = function (depotId, tiles) {
+  A.setRouteMode = function (depotId, mode) {
+    if (mode !== 'loop' && mode !== 'outback') return fail('Invalid route mode');
+    var o = objById(depotId), r = A.routeOfDepot(depotId);
+    if (!o) return fail('No depot');
+    o.sfMode = mode;
+    if (r) { r.mode = mode; A.update(); }
+    else bus.emit('safari');
+    return okr(0);
+  };
+  A.routeModeOf = function (depotId) {
+    var r = A.routeOfDepot(depotId), o = objById(depotId);
+    if (r && (r.mode === 'loop' || r.mode === 'outback')) return r.mode;
+    if (o && (o.sfMode === 'loop' || o.sfMode === 'outback')) return o.sfMode;
+    if (r) { var P = X.routes[r.id]; if (P && P.loop) return 'loop'; }
+    return 'outback';
+  };
+  A.planRoute = function (depotId, tiles, opts) {
     var o = objById(depotId), d = o && defOf(o), r = { ok: false, cost: 0, n: 0, msg: '', ghost: { tiles: [], bad: {} } };
     if (!d || !d.safari) { r.msg = 'Pick a depot, harbour or pad first'; return r; }
     tiles = dedupe(tiles || []); r.ghost.tiles = tiles;
-    if (tiles.length < 2) { r.msg = 'Click along the route, starting at the bay'; return r; }
-    var chk = checkTiles(d.safari, tiles, o);
+    if (tiles.length < 2) { r.msg = 'Drag from the rear bay of the ' + (d.safari === 'sea' ? 'harbour' : d.safari === 'air' ? 'pad' : 'depot'); return r; }
+    var mode = (opts && opts.mode) || (o.sfMode || null);
+    var chk = checkTiles(d.safari, tiles, o, { mode: mode });
     r.n = tiles.length; r.cost = routeCostOf(d.safari, tiles.length);
     var old = A.routeOfDepot(depotId); if (old) r.cost -= Math.round(routeCostOf(old.kind, old.tiles.length) * SD.refund);
-    if (chk.why) { r.msg = chk.why; r.partial = true; return r; }
+    if (chk.why) { r.msg = chk.why; r.partial = !chk.hardErr; return r; }
     if (S().money < r.cost) { r.msg = 'Not enough money'; return r; }
-    r.ok = true; r.loop = chk.loop; r.inside = chk.inside;
+    r.ok = true; r.loop = chk.loop; r.mode = mode || (chk.loop ? 'loop' : 'outback'); r.inside = chk.inside;
     return r;
   };
   A.buildRoute = function (depotId, tiles, opts) {
-    var dry = !!(opts && opts.dry), r = A.planRoute(depotId, tiles);
+    var dry = !!(opts && opts.dry), r = A.planRoute(depotId, tiles, opts);
     if (!r.ok) return r; if (dry) return r;
-    var o = ST(), dep = objById(depotId), kind = defOf(dep).safari, old = A.routeOfDepot(depotId), oldTiles = old ? old.tiles.slice() : null, oldId = old ? old.id : 0;
+    var o = ST(), dep = objById(depotId), kind = defOf(dep).safari, old = A.routeOfDepot(depotId), oldTiles = old ? old.tiles.slice() : null, oldMode = old ? old.mode : null, oldId = old ? old.id : 0;
     if (old) o.routes.splice(o.routes.indexOf(old), 1);
-    var rt = { id: oldId || o.nextRoute++, kind: kind, depot: depotId, tiles: dedupe(tiles) }; o.routes.push(rt);
+    var mode = (opts && opts.mode) || dep.sfMode || (r.loop ? 'loop' : 'outback');
+    var rt = { id: oldId || o.nextRoute++, kind: kind, mode: mode, depot: depotId, tiles: dedupe(tiles) }; o.routes.push(rt);
     C.spend(Math.max(0, r.cost), 'construction'); if (r.cost < 0) C.earn(-r.cost, 'construction');
     C.jBegin('Safari route');
-    C.jOp({ k: 'x', net: r.cost, chk: function () { return null; }, ap: function () { var q = ST(); q.routes = q.routes.filter(function (z) { return z.id !== rt.id; }); if (oldTiles) q.routes.push({ id: rt.id, kind: kind, depot: depotId, tiles: oldTiles }); A.update(); } });
+    C.jOp({ k: 'x', net: r.cost, chk: function () { return null; }, ap: function () { var q = ST(); q.routes = q.routes.filter(function (z) { return z.id !== rt.id; }); if (oldTiles) q.routes.push({ id: rt.id, kind: kind, mode: oldMode, depot: depotId, tiles: oldTiles }); A.update(); } });
     C.jEnd();
     A.update();
     return r;
   };
+  // Piece-by-piece route builder: merges a new drag segment onto the depot's existing route (or starts one snapped to the rear bay)
+  A.planSegment = function (depotId, segTiles, opts) {
+    var o = objById(depotId), d = o && defOf(o), res = { ok: false, complete: false, partial: false, cost: 0, n: 0, msg: '', mode: 'outback', loop: false, mergedTiles: [], newTiles: [], ghost: { tiles: [], bad: {} } };
+    if (!d || !d.safari) { res.msg = 'Pick a depot, harbour or pad first'; return res; }
+    var kind = d.safari, seg = dedupe(segTiles || []);
+    if (!seg.length) { res.msg = 'Drag from the rear bay or end of the track'; return res; }
+    var old = A.routeOfDepot(depotId), mode = (opts && opts.mode) || A.routeModeOf(depotId);
+    res.mode = mode;
+    var merged = null, de = depotEnds(o);
+    if (!old || !old.tiles || !old.tiles.length) {
+      // Starting a brand-new route: snap to rear bay if user starts on/near depot
+      var first = seg[0];
+      if (de && de.backTiles.length) {
+        var onBack = de.backTiles.indexOf(first) >= 0;
+        var inDepot = S().tileObj[first] === o.id;
+        if (!onBack) {
+          // Pick closest rear-bay tile to seg[0] (or backCenter)
+          var bestB = de.backCenter >= 0 ? de.backCenter : de.backTiles[0], bd = 1e9;
+          de.backTiles.forEach(function (bt) { var dd = dist(tcx(bt), tcz(bt), tcx(first), tcz(first)); if (dd < bd) { bd = dd; bestB = bt; } });
+          if (inDepot) {
+            // Strip any leading tiles inside the depot and anchor cleanly at the rear bay
+            var k0 = 0; while (k0 < seg.length && S().tileObj[seg[k0]] === o.id) k0++;
+            var rest = seg.slice(k0);
+            if (!rest.length) merged = [bestB];
+            else if (rest[0] === bestB) merged = rest;
+            else if (adjacent(bestB, rest[0])) merged = [bestB].concat(rest);
+            else merged = [bestB].concat(orthoBridge(bestB, rest[0])).concat(rest.slice(1));
+          } else if (Math.abs(ti(first) - ti(bestB)) + Math.abs(tj(first) - tj(bestB)) <= 2) {
+            merged = [bestB].concat(orthoBridge(bestB, first)).concat(seg.slice(1));
+          } else {
+            merged = seg.slice();
+          }
+        } else merged = seg.slice();
+      } else merged = seg.slice();
+    } else {
+      var base = old.tiles.slice(), tail = base[base.length - 1];
+      // Check if drag starts at or adjacent to the current tail (extending!)
+      var atIdx = base.indexOf(seg[0]);
+      if (seg[0] === tail) {
+        merged = base.concat(seg.slice(1));
+      } else if (adjacent(tail, seg[0])) {
+        merged = base.concat(seg);
+      } else if (atIdx >= 0) {
+        // Branch/re-route cleanly from an existing tile along the track
+        merged = base.slice(0, atIdx + 1).concat(seg.slice(1));
+      } else if (Math.abs(ti(tail) - ti(seg[0])) + Math.abs(tj(tail) - tj(seg[0])) <= 2) {
+        // Close to tail: smoothly bridge 1-2 tiles from tail
+        merged = base.concat(orthoBridge(tail, seg[0])).concat(seg.slice(1));
+      } else {
+        res.msg = 'Start dragging from the end of the track (or any existing track tile) to extend it';
+        res.ghost.tiles = seg;
+        return res;
+      }
+      // If dragging back onto tiles[0] to close a Round Trip loop, stop on the tile just before tiles[0] (so it's adjacent to tiles[0] without self-crossing!)
+      if (merged.length >= 7 && merged[merged.length - 1] === merged[0]) {
+        merged.pop();
+        if (mode !== 'outback') mode = 'loop';
+      }
+      // Trim any accidental overlap with existing tiles except closing onto rear bay
+      var seen = {}, clean = [];
+      for (var k = 0; k < merged.length; k++) {
+        var t = merged[k];
+        if (seen[t]) {
+          // If closing back onto tile 0 with >= 6 tiles, stop before tile 0 to form a clean loop
+          if (t === clean[0] && clean.length >= 6) break;
+          // Otherwise reject self-crossing
+          res.msg = 'The route crosses itself'; res.ghost.tiles = merged.slice(0, k + 1); return res;
+        }
+        seen[t] = 1; clean.push(t);
+      }
+      merged = clean;
+    }
+    if (merged.length >= 7 && merged[merged.length - 1] === merged[0]) {
+      merged.pop();
+      if (mode !== 'outback') mode = 'loop';
+    }
+    merged = dedupe(merged);
+    // Validate with partial=true so players can build bit by bit!
+    var chkP = checkTiles(kind, merged, o, { partial: true, mode: mode });
+    var chkFull = checkTiles(kind, merged, o, { partial: false, mode: mode });
+    res.mergedTiles = merged;
+    var oldSet = {}; if (old) old.tiles.forEach(function (t) { oldSet[t] = 1; });
+    var newTiles = merged.filter(function (t) { return !oldSet[t]; });
+    var removedCount = old ? old.tiles.filter(function (t) { return merged.indexOf(t) < 0; }).length : 0;
+    res.newTiles = newTiles;
+    res.n = newTiles.length || merged.length;
+    res.cost = routeCostOf(kind, newTiles.length) - Math.round(routeCostOf(kind, removedCount) * SD.refund);
+    res.ghost.tiles = newTiles.length ? newTiles : merged;
+    if (chkP.why) {
+      res.msg = chkP.why;
+      res.ok = false;
+      res.partial = false;
+      return res;
+    }
+    if (S().money < res.cost) { res.msg = 'Not enough money'; return res; }
+    res.ok = true;
+    res.complete = !chkFull.why;
+    res.partial = !res.complete;
+    res.loop = chkFull.loop;
+    res.inside = chkFull.inside;
+    res.msg = res.complete ? '' : (chkFull.why || chkP.partialWhy || 'Keep extending the route');
+    return res;
+  };
+  A.addSegment = function (depotId, segTiles, opts) {
+    var dry = !!(opts && opts.dry), r = A.planSegment(depotId, segTiles, opts);
+    if (!r.ok) return r; if (dry) return r;
+    var o = ST(), dep = objById(depotId), kind = defOf(dep).safari, old = A.routeOfDepot(depotId);
+    var oldTiles = old ? old.tiles.slice() : null, oldMode = old ? old.mode : null, oldId = old ? old.id : 0;
+    var mode = (opts && opts.mode) || r.mode || A.routeModeOf(depotId);
+    dep.sfMode = mode;
+    if (old) o.routes.splice(o.routes.indexOf(old), 1);
+    var rt = { id: oldId || o.nextRoute++, kind: kind, mode: mode, depot: depotId, tiles: r.mergedTiles.slice() };
+    o.routes.push(rt);
+    if (r.cost > 0) C.spend(r.cost, 'construction'); else if (r.cost < 0) C.earn(-r.cost, 'construction');
+    C.jBegin('Safari track');
+    C.jOp({ k: 'x', net: r.cost, chk: function () { return null; }, ap: function () {
+      var q = ST(); q.routes = q.routes.filter(function (z) { return z.id !== rt.id; });
+      if (oldTiles) q.routes.push({ id: rt.id, kind: kind, mode: oldMode, depot: depotId, tiles: oldTiles });
+      A.update();
+    } });
+    C.jEnd();
+    A.update();
+    return r;
+  };
+  // Piece-by-piece tile removal: trims the route from the earliest erased tile back to the end (or removes all if tile 0 is hit)
+  A.planRemoveTiles = function (rmTiles) {
+    var set = {}; (rmTiles || []).forEach(function (t) { set[t] = 1; });
+    var hit = null, firstIdx = -1;
+    ST().routes.forEach(function (r) {
+      if (hit) return;
+      for (var k = 0; k < r.tiles.length; k++) {
+        if (set[r.tiles[k]]) { hit = r; firstIdx = k; break; }
+      }
+    });
+    if (!hit) return { ok: false, cost: 0, n: 0, msg: 'No safari track here', depot: 0, removed: [], keep: [] };
+    var removed = hit.tiles.slice(firstIdx), keep = hit.tiles.slice(0, firstIdx);
+    var refund = Math.round(routeCostOf(hit.kind, removed.length) * SD.refund);
+    return { ok: true, cost: -refund, n: removed.length, depot: hit.depot, routeId: hit.id, removed: removed, keep: keep, ghost: { tiles: removed } };
+  };
+  A.removeTiles = function (rmTiles, opts) {
+    var plan = A.planRemoveTiles(rmTiles);
+    if (!plan.ok) return fail(plan.msg);
+    var o = ST(), r = A.routeOfDepot(plan.depot); if (!r) return fail('No route');
+    var vehSnaps = !plan.keep.length ? o.veh.filter(function (v) { return v.route === r.id; }).map(function (v) { return { id: v.id, route: v.route, kind: v.kind, s: 0, v: 0, st: 'idle', dw: 0, brk: -1, why: '', paid: v.paid, rank: v.rank || 0 }; }) : [];
+    var vehRef = vehSnaps.reduce(function (acc, v) { return acc + Math.round((v.paid || 0) * SD.refundVeh); }, 0);
+    if (opts && opts.dry) return Object.assign({}, plan, { cost: plan.cost - vehRef });
+    var oldTiles = r.tiles.slice(), oldMode = r.mode, rid = r.id, kind = r.kind, depId = r.depot;
+    if (!plan.keep.length) {
+      o.veh.filter(function (v) { return v.route === r.id; }).forEach(function (v) { ejectAll(v); delete VR[v.id]; });
+      o.veh = o.veh.filter(function (v) { return v.route !== r.id; });
+      o.routes.splice(o.routes.indexOf(r), 1);
+    } else {
+      r.tiles = plan.keep.slice();
+    }
+    var refund = -plan.cost + vehRef;
+    if (refund > 0) C.earn(refund, 'construction');
+    C.jBegin('Remove safari track');
+    C.jOp({ k: 'x', net: -refund, chk: function () { return null; }, ap: function () {
+      var q = ST(); q.routes = q.routes.filter(function (z) { return z.id !== rid; });
+      q.routes.push({ id: rid, kind: kind, mode: oldMode, depot: depId, tiles: oldTiles });
+      vehSnaps.forEach(function (sn) { if (!vehById(sn.id)) { q.veh.push(Object.assign({}, sn)); vrt(sn); } });
+      A.update();
+    } });
+    C.jEnd();
+    A.update();
+    return Object.assign({}, plan, { cost: -refund });
+  };
   A.removeRoute = function (depotId, opts) {
     var o = ST(), r = A.routeOfDepot(depotId); if (!r) return fail('No route to remove');
-    var refund = Math.round(routeCostOf(r.kind, r.tiles.length) * SD.refund);
+    var vehSnaps = o.veh.filter(function (v) { return v.route === r.id; }).map(function (v) { return { id: v.id, route: v.route, kind: v.kind, s: 0, v: 0, st: 'idle', dw: 0, brk: -1, why: '', paid: v.paid, rank: v.rank || 0 }; });
+    var vehRef = vehSnaps.reduce(function (acc, v) { return acc + Math.round((v.paid || 0) * SD.refundVeh); }, 0);
+    var refund = Math.round(routeCostOf(r.kind, r.tiles.length) * SD.refund) + vehRef;
     if (opts && opts.dry) return okr(-refund);
-    o.veh.filter(function (v) { return v.route === r.id; }).forEach(function (v) { ejectAll(v); v.st = 'idle'; });
-    o.routes.splice(o.routes.indexOf(r), 1); C.earn(refund, 'construction'); A.update();
+    var oldTiles = r.tiles.slice(), oldMode = r.mode, rid = r.id, kind = r.kind;
+    o.veh.filter(function (v) { return v.route === r.id; }).forEach(function (v) { ejectAll(v); delete VR[v.id]; });
+    o.veh = o.veh.filter(function (v) { return v.route !== r.id; });
+    o.routes.splice(o.routes.indexOf(r), 1); C.earn(refund, 'construction');
+    C.jBegin('Remove safari route');
+    C.jOp({ k: 'x', net: -refund, chk: function () { return null; }, ap: function () {
+      var q = ST(); q.routes = q.routes.filter(function (z) { return z.id !== rid; });
+      q.routes.push({ id: rid, kind: kind, mode: oldMode, depot: depotId, tiles: oldTiles });
+      vehSnaps.forEach(function (sn) { if (!vehById(sn.id)) { q.veh.push(Object.assign({}, sn)); vrt(sn); } });
+      A.update();
+    } });
+    C.jEnd();
+    A.update();
     return okr(-refund);
   };
   A.vehicleCost = function (kind) { return kind === 'sea' ? SD.boatCost : kind === 'air' ? SD.balloonCost : SD.truckCost; };
@@ -876,7 +1290,12 @@ window.Z = window.Z || {}; var Z = window.Z;
   A.sellVehicle = function (id, opts) {
     var v = vehById(id); if (!v) return fail('No such vehicle');
     var refund = Math.round((v.paid || A.vehicleCost(v.kind)) * SD.refundVeh); if (opts && opts.dry) return okr(-refund);
-    sellNow(id); C.earn(refund, 'construction'); return okr(-refund);
+    var snap = { id: v.id, route: v.route, kind: v.kind, s: 0, v: 0, st: 'idle', dw: 0, brk: -1, why: '', paid: v.paid, rank: v.rank || 0 };
+    sellNow(id); C.earn(refund, 'construction');
+    C.jBegin('Sell safari vehicle');
+    C.jOp({ k: 'x', net: -refund, chk: function () { return null; }, ap: function () { var q = ST(); if (!vehById(snap.id)) { q.veh.push(snap); vrt(snap); fixVehicles(); bus.emit('safari'); } } });
+    C.jEnd();
+    return okr(-refund);
   };
   A.setFare = function (depotId, fare) { var o = objById(depotId); if (!o) return fail('No depot'); o.fare = clamp(Math.round((+fare || 0) * 2) / 2, 0, SD.fareMax); return okr(0); };
   A.setFree = function (depotId, on) { var o = objById(depotId); if (!o) return fail('No depot'); o.mfree = on ? 1 : 0; return okr(0); };
@@ -884,11 +1303,12 @@ window.Z = window.Z || {}; var Z = window.Z;
   A.depotInfo = function (id) {
     var o = objById(id), d = o && defOf(o); if (!o || !d || !d.safari) return null;
     var r = A.routeOfDepot(id), P = r && X.routes[r.id], q = RT().bq[id], veh = A.vehiclesOf(id);
+    if (P && P.ok) scoreRoute(P);
     var gates = P ? P.gates.filter(function (g, k, arr) { return arr.findIndex(function (z) { return z.key === g.key; }) === k; }) : [];
-    return { id: id, name: d.name, kind: d.safari, fare: fareOf(o), free: !!o.mfree, queue: q ? q.q.length : 0, today: o.mtoday || 0, yesterday: o.mday || 0, rides: o.mrides || 0, income: Math.round(o.minc || 0), sat: o.msat === undefined ? null : Math.round(o.msat),
-      route: r ? { id: r.id, ok: !!(P && P.ok), why: P ? P.why : '', length: P ? Math.round(P.len / TILE) : 0, tiles: r.tiles.length, loop: !!(P && P.loop), zones: P ? P.zones : [], gates: gates.length, powered: P ? routeGo(P) : true } : null,
+    return { id: id, name: d.name, kind: d.safari, mode: A.routeModeOf(id), fare: fareOf(o), free: !!o.mfree, queue: q ? q.q.length : 0, today: o.mtoday || 0, yesterday: o.mday || 0, rides: o.mrides || 0, income: Math.round(o.minc || 0), sat: o.msat === undefined ? null : Math.round(o.msat),
+      route: r ? { id: r.id, ok: !!(P && P.ok), partial: !!(P && P.partial), mode: r.mode || (P && P.loop ? 'loop' : 'outback'), why: P ? P.why : '', length: P ? Math.round(P.len / TILE) : 0, tiles: r.tiles.length, loop: !!(P && P.loop), zones: P ? P.zones : [], gates: gates.length, powered: P ? routeGo(P) : true, excitement: P ? (P.excitement || 0) : 0, speciesCount: P ? (P.speciesCount || 0) : 0, animalCount: P ? (P.animalCount || 0) : 0 } : null,
       vehicles: veh.map(function (v) { var rt = VR[v.id] || {}; return { id: v.id, st: v.st, why: v.why, pax: rt.pax ? rt.pax.length : 0, cap: SD.capacity[v.kind], sell: Math.round((v.paid || 0) * SD.refundVeh), brk: Math.max(0, Math.round(v.brk)), kind: v.kind, stuck: rt.stuckT || 0 }; }),
-      canBuy: !!(P && P.ok) && veh.length < SD.maxVeh, maxVeh: SD.maxVeh, cost: A.vehicleCost(d.safari), conn: depotConnected(o) };
+      canBuy: !!(P && P.ok) && veh.length < SD.maxVeh, maxVeh: SD.maxVeh, cost: A.vehicleCost(d.safari), conn: depotConnected(o), open: C.openNow(), lockdown: !!ST().lockdown };
   };
 
   // ------------------------------------------------------------------ lockdown
@@ -1145,6 +1565,19 @@ window.Z = window.Z || {}; var Z = window.Z;
     bus.emit('mainlandSighting', { animal: a, species: a.species, how: how, fine: fine });
     bus.emit('safari');
   }
+  // highest enclosure id still referenced by safari state: zone configs and mainland ("away") animals
+  A.maxEncId = function () {
+    var o = ST(), max = 0, k, e;
+    if (!o) return 0;
+    if (o.zones) for (var zid in o.zones) if (+zid > max) max = +zid;
+    if (o.away) for (k = 0; k < o.away.length; k++) {
+      e = o.away[k]; if (!e) continue;
+      if (e.home > max) max = e.home;
+      if (e.animal && e.animal.enc > max) max = e.animal.enc;
+      if (e.animal && e.animal.home > max) max = e.animal.home;
+    }
+    return max;
+  };
   A.awayList = function () { return ST().away.map(function (e) { return { id: e.id, species: e.species, name: e.name, day: e.day, state: e.state, until: e.until, lostDay: e.lostDay, danger: e.danger, how: e.how }; }); };
   A.sendExpedition = function (id, opts) {
     var o = ST(), e = o.away.filter(function (q) { return q.id === id; })[0]; if (!e || e.state !== 'missing') return fail('No missing animal to search for');
@@ -1172,6 +1605,112 @@ window.Z = window.Z || {}; var Z = window.Z;
     o.away = keep;
   }
 
+  // ------------------------------------------------------------------ Game Reserve Tent Camp & Bodyguards
+  var CAMP_GUARD_COST = 1200, CAMP_GUARD_UPKEEP = 90, CAMP_MAX_GUARDS = 4;
+  function campGuardsOf(o) { return o.campGuards === undefined ? 1 : clamp(o.campGuards | 0, 0, CAMP_MAX_GUARDS); }
+  function campNearRoute(o) {
+    var c = C.objCentre(o), rMax = 6.5 * TILE, routes = ST().routes;
+    for (var k = 0; k < routes.length; k++) {
+      var P = X.routes[routes[k].id]; if (!P || !P.ok || !P.depot || !serving(P.depot)) continue;
+      for (var j = 0; j < P.tiles.length; j++) {
+        if (dist(tcx(P.tiles[j]), tcz(P.tiles[j]), c.x, c.z) <= rMax) return P;
+      }
+    }
+    return null;
+  }
+  function campScanWildlife(o) {
+    var s = S(), c = C.objCentre(o), fp = C.objFootprint(o);
+    var campEnc = s.tileEnc[fp.i0 + fp.j0 * N] || 0;
+    var rScan = 14 * TILE, dinos = 0, preds = 0, spSet = {}, appSum = 0, topSp = '';
+    for (var k = 0; k < s.animals.length; k++) {
+      var a = s.animals[k]; if (a.state === 'escaped') continue;
+      var inSame = campEnc && a.enc === campEnc;
+      var d = dist(a.x, a.z, c.x, c.z);
+      if (!inSame && d > rScan) continue;
+      var sp = SP()[a.species]; if (!sp) continue;
+      dinos++;
+      if (!spSet[a.species]) { spSet[a.species] = 1; appSum += (sp.appeal || 10) * 1.3; }
+      else appSum += (sp.appeal || 10) * 0.2;
+      if (sp.predator) { preds++; if (!topSp) topSp = a.species; }
+      else if (!topSp) topSp = a.species;
+    }
+    var nSp = Object.keys(spSet).length;
+    var rangerNear = X.rangers.some(function (r) { return dist(r.x, r.z, c.x, c.z) <= 16 * TILE; });
+    var guards = campGuardsOf(o) + (rangerNear ? 1 : 0);
+    var needed = preds >= 3 ? 3 : preds >= 1 ? 2 : 1;
+    var bonusPct = clamp(Math.round(Math.min(100, appSum * 0.65 + nSp * 8 + preds * 12 + (campEnc ? 15 : 0))), 0, 100);
+    return { encId: campEnc, dinos: dinos, species: nSp, predators: preds, topSp: topSp, guards: campGuardsOf(o), totalGuards: guards, neededGuards: needed, rangerNear: rangerNear, safe: guards >= needed || (guards > 0 && preds === 0), bonusPct: bonusPct };
+  }
+  A.campConnected = function (o) {
+    if (!o) return false;
+    var d = defOf(o); if (!d || !d.safariReserve) return false;
+    if (depotConnected(o)) return true;
+    return !!campNearRoute(o);
+  };
+  A.campPrice = function (o) {
+    var d = defOf(o); if (!d) return 550;
+    var base = o.price != null ? o.price : (d.price || 550);
+    var w = campScanWildlife(o);
+    return Math.round(base * (1 + w.bonusPct / 100) / 10) * 10;
+  };
+  A.campInfo = function (id) {
+    var o = objById(id), d = o && defOf(o); if (!o || !d || !d.safariReserve) return null;
+    var w = campScanWildlife(o), viaPath = depotConnected(o), viaSafari = !!campNearRoute(o);
+    var campers = 0; S().guests.forEach(function (g) { if (g.resortLodging === o.id) campers++; });
+    return {
+      id: id, name: d.name, connected: viaPath || viaSafari, viaPath: viaPath, viaSafari: viaSafari,
+      basePrice: o.price != null ? o.price : (d.price || 550), nightlyPrice: A.campPrice(o),
+      capacity: d.capacity || 6, campers: campers, nightsSold: o.nightsSold || 0, income: Math.round(o.income || 0),
+      guards: w.guards, maxGuards: CAMP_MAX_GUARDS, neededGuards: w.neededGuards, rangerNear: w.rangerNear, safe: w.safe,
+      guardCost: CAMP_GUARD_COST, guardUpkeep: CAMP_GUARD_UPKEEP,
+      dinos: w.dinos, species: w.species, predators: w.predators, bonusPct: w.bonusPct, inReserve: !!w.encId
+    };
+  };
+  A.hireCampGuard = function (id) {
+    var o = objById(id), d = o && defOf(o); if (!o || !d || !d.safariReserve) return fail('No reserve camp');
+    var cur = campGuardsOf(o); if (cur >= CAMP_MAX_GUARDS) return fail('Maximum bodyguards already stationed');
+    if (S().money < CAMP_GUARD_COST) return fail('Not enough money');
+    C.spend(CAMP_GUARD_COST, 'staff'); o.campGuards = cur + 1;
+    C.msg('Bodyguard assigned to ' + d.name + ' (' + o.campGuards + ' on duty).', 'good', false);
+    bus.emit('safari'); return okr(CAMP_GUARD_COST);
+  };
+  A.dismissCampGuard = function (id) {
+    var o = objById(id), d = o && defOf(o); if (!o || !d || !d.safariReserve) return fail('No reserve camp');
+    var cur = campGuardsOf(o); if (cur <= 0) return fail('No bodyguards to dismiss');
+    o.campGuards = cur - 1; bus.emit('safari'); return okr(0);
+  };
+  function stepCamps() {
+    var s = S(), objs = s.objects;
+    for (var k = 0; k < objs.length; k++) {
+      var o = objs[k], d = defOf(o); if (!d || !d.safariReserve) continue;
+      var c = C.objCentre(o), w = campScanWildlife(o), guards = w.totalGuards;
+      // Bodyguards calmly deter dinosaurs that wander too close to the tent perimeter
+      if (guards > 0 && w.dinos > 0) {
+        var rPerim = 6.2;
+        for (var j = 0; j < s.animals.length; j++) {
+          var a = s.animals[j]; if (a.state === 'escaped') continue;
+          var dx = a.x - c.x, dz = a.z - c.z, dd = Math.sqrt(dx * dx + dz * dz);
+          if (dd > 0.1 && dd < rPerim && (C.aDanger(a) >= 2 || dd < 4.4)) {
+            a.tx = c.x + (dx / dd) * (rPerim + 4); a.tz = c.z + (dz / dd) * (rPerim + 4);
+            if (a.state === 'idle' || a.state === 'walk') { a.tg = 'wander'; a.state = 'walk'; }
+          }
+        }
+      }
+      // Reward or warn campers staying at this reserve camp
+      for (var gi = 0; gi < s.guests.length; gi++) {
+        var g = s.guests[gi]; if (g.resortLodging !== o.id) continue;
+        if (w.safe && w.dinos > 0) {
+          g.mood = Math.min(100, (g.mood || 50) + 0.35);
+          g.happiness = Math.min(100, (g.happiness || 50) + 0.25);
+          if (rng.chance(0.015) && w.topSp) C.say(g, 'safariCamp', w.topSp);
+        } else if (!w.safe && w.predators > 0) {
+          g.mood = Math.max(0, (g.mood || 50) - 0.9);
+          if (rng.chance(0.04) && w.topSp) C.say(g, 'safariCampDanger', w.topSp);
+        }
+      }
+    }
+  }
+
   // ------------------------------------------------------------------ per-step / per-second / per-day
   A.step = function (dt) {
     var o = ST(); if (!o) return;
@@ -1182,6 +1721,8 @@ window.Z = window.Z || {}; var Z = window.Z;
   };
   A.secondly = function () {
     var o = ensure(); if (!o) return;
+    for (var rid in X.routes) { var pr = X.routes[rid]; if (pr && pr.ok) scoreRoute(pr); }
+    stepCamps();
     if (X.zones && Object.keys(X.zones).length) { spawnTick(); leakTick(); }
     else for (var q in SH) delete SH[q];
     for (var k = W.list.length - 1; k >= 0; k--) { var w = W.list[k]; if (!X.zones[w.zone]) removeWild(w, 'gone'); }
@@ -1197,6 +1738,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   A.newDay = function () {
     var o = ensure(); if (!o) return;
     var up = 0; o.veh.forEach(function (v) { up += SD.upkeep[v.kind] || 20; });
+    S().objects.forEach(function (ob) { var d = defOf(ob); if (d && d.safariReserve) { var eg = Math.max(0, campGuardsOf(ob) - 1); up += eg * CAMP_GUARD_UPKEEP; } });
     if (up) C.spend(Math.round(up), 'upkeep');
     if (o.lockdown) C.spend(150, 'upkeep');
     S().objects.forEach(function (ob) { if (ob.mtoday !== undefined && (BD()[ob.type] || {}).safari) { ob.mday = ob.mtoday; ob.mtoday = 0; } });
@@ -1218,7 +1760,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       if (v && P && P.ok && rt && v.st !== 'idle') { rt.pax.push(g); g.sfd = {}; g.sfw = {}; }
       else { var dep = P && P.depot || nearestDepot(g); if (dep) stepOff(g, dep); else { g.state = 'walk'; g.y = 0; g.gt = ''; g.dk = ''; g.sfv = 0; } }
     }
-    o.veh.forEach(function (v) { var P = X.routes[v.route], rt = VR[v.id]; if (P && P.ok) { poseOf(v, P, rt); rt.pax.forEach(function (g) { placeRider(v, rt, g); }); } });
+    o.veh.forEach(function (v) { var P = X.routes[v.route], rt = VR[v.id]; if (P && P.ok) { if (v.st === 'board' && rt.pax.length) rt.alight = !!v.al; poseOf(v, P, rt); rt.pax.forEach(function (g) { placeRider(v, rt, g); }); } });
   };
 
   // ------------------------------------------------------------------ goals and queries for the UI

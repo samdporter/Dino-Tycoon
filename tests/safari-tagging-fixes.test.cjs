@@ -611,7 +611,7 @@ test('UI fixes: sky zones over sea, loop drawing, gate line mode, depot selectio
   const d2 = z.Sim.placeObject('safari_depot', 19, 14, 2);
   assert.equal(d1.ok && d2.ok, true);
   z.UI.Panel.open('object', d2.id);
-  const drawBtn = Array.from(z.UI.el.panel.querySelectorAll('button')).find(b => b.textContent.includes('Draw route'));
+  const drawBtn = Array.from(z.UI.el.panel.querySelectorAll('button')).find(b => b.textContent.includes('Build / Extend route') || b.textContent.includes('Draw route'));
   assert.ok(drawBtn);
   drawBtn.click();
   assert.equal(z.UI.tool.kind, 'sfroute');
@@ -619,8 +619,9 @@ test('UI fixes: sky zones over sea, loop drawing, gate line mode, depot selectio
   z.UI.Tools.cancel();
 
   // Switch back to d1 and drag a closed loop back to out[0]
-  z.UI.Tools.start({ kind: 'sfroute', id: 'route', name: 'Draw route' });
+  z.UI.Tools.start({ kind: 'sfroute', id: 'route', name: 'Draw route', depot: d1.id, sfMode: 'loop' });
   z.UI.tool.depot = d1.id;
+  z.UI.tool.sfMode = 'loop';
   const pts = [];
   for (let j = 16; j <= 22; j++) pts.push({ i: 13, j });
   for (let i = 14; i <= 17; i++) pts.push({ i, j: 22 });
@@ -628,7 +629,9 @@ test('UI fixes: sky zones over sea, loop drawing, gate line mode, depot selectio
   for (let i = 16; i >= 13; i--) pts.push({ i, j: 16 }); // ends back on out[0] = (13, 16)
   const loopPlan = z.UI.Tools.PLAN.sfroute({ a: pts[0], b: pts[pts.length - 1], pts });
   assert.equal(loopPlan.ok, true, loopPlan.msg);
-  assert.match(loopPlan.label, /loop/);
+  assert.equal(loopPlan.spec.plan.loop, true);
+  assert.equal(loopPlan.spec.plan.mergedTiles.length, 20);
+  assert.match(loopPlan.label, /Round Trip|loop/);
   z.UI.Tools.cancel();
 });
 

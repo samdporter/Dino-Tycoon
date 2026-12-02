@@ -81,7 +81,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       gById: new Map(), aById: new Map(), sById: new Map(), oById: new Map(),
       encx: {}, bq: {}, benchOcc: {}, byType: { food: [], drink: [], toilet: [], fun: [], bench: [], bin: [] },
       t1: 0, t2: 0, escAcc: 0, arrAcc: 0, rate: 0.3, arrMul: 1, arrMulT: 0, pendingSpawn: 0,
-      escaped: [], guides: [], secCount: 0, keeperCount: 0, vetCount: 0, hasHut: false, huts: [], hasVet: false, vets: [], hasEdu: false,
+      escaped: [], guides: [], secCount: 0, keeperCount: 0, vetCount: 0, mechCount: 0, handyCount: 0, elecCount: 0, hasHut: false, huts: [], hasVet: false, vets: [], hasEdu: false,
       advice: {}, claim: {}, groupLead: new Map(), nextGroup: 1, dirtyCount: 0, ghEMA: 65, value: 10,
       queue: new Int32Array(NN), prev: new Int32Array(NN), stamp: new Int32Array(NN), stampN: 0, binVer: 0,
       pathMask: null, gh: 65, accSim: 0, eMap: {}, guestCrowd: 0, speciesCount: 0,
@@ -182,6 +182,36 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       var h = S.elev[(fp.i0 + a) + (fp.j0 + b) * EW]; if (h < mn) mn = h; if (h > mx) mx = h;
     }
     return mx - mn <= maxSlope;
+  }
+  // flatness over only the corners of the dry tiles of a footprint (dry = bool per tile, row-major a + b*w)
+  function footprintFlatDry(fp, maxSlope, dry) {
+    if (!S.elev) return true;
+    var mn = 99, mx = -99;
+    for (var b = 0; b < fp.h; b++) for (var a = 0; a < fp.w; a++) {
+      if (!dry[a + b * fp.w]) continue;
+      for (var db = 0; db <= 1; db++) for (var da = 0; da <= 1; da++) {
+        var h = S.elev[(fp.i0 + a + da) + (fp.j0 + b + db) * EW]; if (h < mn) mn = h; if (h > mx) mx = h;
+      }
+    }
+    return mx - mn <= maxSlope;
+  }
+  // Ferry piers may overhang water along ONE edge strip (depth 1; large terminals depth 2).
+  // wet = bool per tile. Returns null when the water pattern is legal, else an error message.
+  function pierOverhangCheck(def, fp, wet) {
+    var maxD = def.largePier ? 2 : 1, w = fp.w, h = fp.h, a, b, side, d, ok, any = false;
+    for (a = 0; a < wet.length; a++) if (wet[a]) { any = true; break; }
+    if (!any) return null;
+    for (side = 0; side < 4; side++) for (d = 1; d <= maxD; d++) {
+      var span = side < 2 ? w : h;
+      if (d >= span) continue;
+      ok = true;
+      for (b = 0; b < h && ok; b++) for (a = 0; a < w; a++) {
+        var inStrip = side === 0 ? a < d : side === 1 ? a >= w - d : side === 2 ? b < d : b >= h - d;
+        if (!!wet[a + b * w] !== inStrip) { ok = false; break; }
+      }
+      if (ok) return null;
+    }
+    return 'Only the seaward edge of a pier may overhang water (max ' + maxD + ' tile' + (maxD > 1 ? 's' : '') + ' deep, keep some land)';
   }
   function aDanger(a) {
     if (!a || !SP[a.species]) return 0;
@@ -516,13 +546,152 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   // ---- enclosures ----
+  var FENCE_CREW_FEE = 120, POWER_CREW_FEE = 150;
   function encById(id) { return RT.eMap[id] || null; }
   function encOfTile(t) { var id = S.tileEnc[t]; return id ? encById(id) : null; }
 
+  function findEncFenceEdges(enc) {
+    if (!enc || !enc.tiles || !enc.tiles.length) return [];
+    var edges = [], seen = {};
+    for (var k = 0; k < enc.tiles.length; k++) {
+      var t = enc.tiles[k], i = t % N, j = (t - i) / N;
+      var checks = [
+        ['x', i, j, j === 0 || S.tileEnc[t - N] !== enc.id, S.fenceX[i + j * N]],
+        ['x', i, j + 1, j === N - 1 || S.tileEnc[t + N] !== enc.id, S.fenceX[i + (j + 1) * N]],
+        ['z', i, j, i === 0 || S.tileEnc[t - 1] !== enc.id, S.fenceZ[i + j * (N + 1)]],
+        ['z', i + 1, j, i === N - 1 || S.tileEnc[t + 1] !== enc.id, S.fenceZ[(i + 1) + j * (N + 1)]]
+      ];
+      for (var c = 0; c < 4; c++) {
+        var ch = checks[c];
+        if (!ch[3] || !ch[4]) continue;
+        var key = ch[0] + ':' + ch[1] + ':' + ch[2];
+        if (seen[key]) continue; seen[key] = 1;
+        edges.push({ axis: ch[0], i: ch[1], j: ch[2] });
+      }
+    }
+    return edges;
+  }
+  function isValidEncFenceEdge(enc, edge) {
+    if (!enc || !edge) return false;
+    var v = edge.axis === 'x' ? S.fenceX[edge.i + edge.j * N] : S.fenceZ[edge.i + edge.j * (N + 1)];
+    if (!v) return false;
+    var edges = findEncFenceEdges(enc);
+    for (var k = 0; k < edges.length; k++) {
+      if (edges[k].axis === edge.axis && edges[k].i === edge.i && edges[k].j === edge.j) return true;
+    }
+    return false;
+  }
+  function pickBreachEdgeDet(enc, edges) {
+    if (!edges || !edges.length) return null;
+    var h = ((enc.id * 2654435761) ^ ((S.day || 1) * 2246822519) ^ (Math.floor((S.time || 0) * 10000) * 3266489917)) >>> 0;
+    return edges[h % edges.length];
+  }
+  function ensureBreachEdge(enc) {
+    if (!enc) return;
+    if (enc.breach > 0) {
+      if (!isValidEncFenceEdge(enc, enc.breachEdge)) {
+        var edges = findEncFenceEdges(enc);
+        enc.breachEdge = pickBreachEdgeDet(enc, edges);
+      }
+    } else {
+      enc.breachEdge = null;
+      enc.breachCrew = false;
+      enc.breachFix = 0;
+    }
+  }
+  function breachEdgeWorldPos(enc) {
+    var ed = enc && enc.breachEdge;
+    if (!ed) return { x: enc ? enc.cx : 0, z: enc ? enc.cz : 0 };
+    return ed.axis === 'x' ? { x: (ed.i + 0.5) * TILE, z: ed.j * TILE } : { x: ed.i * TILE, z: (ed.j + 0.5) * TILE };
+  }
+  function breachEnclosure(encOrId) {
+    var enc = typeof encOrId === 'object' ? encOrId : encById(encOrId);
+    if (!enc) return null;
+    enc.breach = 1;
+    enc.breachCrew = false;
+    enc.breachFix = 0;
+    var edges = findEncFenceEdges(enc);
+    enc.breachEdge = pickBreachEdgeDet(enc, edges);
+    if (enc.breachEdge) bus.emit('fence', enc.breachEdge);
+    else bus.emit('fences');
+    var wp = breachEdgeWorldPos(enc);
+    bus.emit('fenceBreach', { encId: enc.id, name: enc.name, edge: enc.breachEdge, x: wp.x, z: wp.z });
+    return enc.breachEdge;
+  }
+  function repairEnclosureBreach(enc, byName) {
+    if (!enc) return;
+    var oldEdge = enc.breachEdge;
+    enc.breach = 0;
+    enc.breachEdge = null;
+    enc.breachCrew = false;
+    enc.breachFix = 0;
+    if (oldEdge) bus.emit('fence', oldEdge);
+    else bus.emit('fences');
+    bus.emit('fenceFixed', { encId: enc.id, name: enc.name, by: byName || 'Repair crew' });
+  }
+  function callFenceCrew(encId) {
+    var enc = encById(encId);
+    if (!enc) return fail('Enclosure not found.');
+    if (!(enc.breach > 0)) return fail('This enclosure fence is not broken.');
+    if (enc.breachCrew) return fail('Emergency fence crew is already on the way.');
+    if (S.money < FENCE_CREW_FEE) return fail('Not enough money (' + fmt(FENCE_CREW_FEE) + ' needed).');
+    spend(FENCE_CREW_FEE, 'upkeep');
+    enc.breachCrew = true;
+    enc.breachFix = 4.5;
+    msg('Emergency fence repair crew dispatched to ' + enc.name + ' (' + fmt(FENCE_CREW_FEE) + ').', 'info');
+    return okr(FENCE_CREW_FEE);
+  }
+  function stepBreachCrews(dt) {
+    for (var k = 0; k < S.enclosures.length; k++) {
+      var e = S.enclosures[k];
+      if (e.breach > 0 && e.breachCrew) {
+        e.breachFix = Math.max(0, (e.breachFix || 0) - dt);
+        if (e.breachFix <= 0) {
+          repairEnclosureBreach(e, 'Emergency Fence Crew');
+          msg('Emergency fence crew repaired the broken fence panel at ' + e.name + '.', 'good');
+        }
+      }
+    }
+  }
+  function powerCutEvent() {
+    if (!S || !S.activeEvents) return null;
+    for (var k = 0; k < S.activeEvents.length; k++) if (S.activeEvents[k].kind === 'powerCut') return S.activeEvents[k];
+    return null;
+  }
+  function powerCutActive() { return !!powerCutEvent(); }
+  function callPowerCrew() {
+    var ev = powerCutEvent();
+    if (!ev) return fail('Power is currently on.');
+    if (ev.crew) return fail('Emergency electrician is already on the way.');
+    if (S.money < POWER_CREW_FEE) return fail('Not enough money (' + fmt(POWER_CREW_FEE) + ' needed).');
+    spend(POWER_CREW_FEE, 'upkeep');
+    ev.crew = true;
+    ev.until = Math.min(ev.until, S.day + S.time + 4.5 / DAY_SECONDS);
+    ev.text = 'Emergency electrician restoring power...';
+    msg('Emergency electrician dispatched to restore zoo power (' + fmt(POWER_CREW_FEE) + ').', 'info');
+    bus.emit('events', S.activeEvents);
+    return okr(POWER_CREW_FEE);
+  }
+  function resolvePowerCut(byName) {
+    if (!S || !S.activeEvents) return false;
+    var removed = false;
+    for (var k = S.activeEvents.length - 1; k >= 0; k--) {
+      if (S.activeEvents[k].kind === 'powerCut') {
+        S.activeEvents.splice(k, 1);
+        removed = true;
+      }
+    }
+    if (!removed) return false;
+    recomputeWX();
+    bus.emit('events', S.activeEvents);
+    msg((byName || 'Staff') + ' restored zoo power!', 'good');
+    return true;
+  }
+
   function recomputeEnclosures() {
-    var old = S.enclosures || [], oldMap = {}, k;
+    var old = S.enclosures || [], oldTE = S.tileEnc.slice(), oldMap = {}, k;
     for (k = 0; k < old.length; k++) oldMap[old[k].id] = old[k];
-    var visited = new Uint8Array(NN), newEncs = [], nextEncId = 1;
+    var visited = new Uint8Array(NN), regions = [], newEncs = [], nextEncId = 1;
     for (k = 0; k < old.length; k++) if (old[k].id >= nextEncId) nextEncId = old[k].id + 1;
     S.tileEnc.fill(0);
     RT.encx = {}; RT.eMap = {};
@@ -550,24 +719,33 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         if (ti === N - 1) { if (!S.fenceZ[(ti + 1) + tj * (N + 1)]) leaks = true; }
         else if (!S.fenceZ[(ti + 1) + tj * (N + 1)]) { n = t + 1; if (!visited[n]) { visited[n] = 1; stack.push(n); } }
       }
-      if (leaks || tiles.length < 9 || tiles.length > MAX_ENC_TILES) continue;
-      // find existing matching enclosure
-      var match = null;
-      for (k = 0; k < tiles.length; k++) {
-        var prevId = oldMap ? 0 : 0; // look for overlap with old enclosures
-        for (var oid in oldMap) {
-          var oe = oldMap[oid];
-          if (oe && oe.tiles && oe.tiles.indexOf(tiles[k]) >= 0) { match = oe; delete oldMap[oid]; break; }
-        }
-        if (match) break;
-      }
+      if (leaks || tiles.length > MAX_ENC_TILES) continue;
+      regions.push(tiles);
+    }
+    // match existing enclosures by largest tile overlap
+    var pairs = [];
+    for (var r = 0; r < regions.length; r++) {
+      var cnt = {}, tl = regions[r];
+      for (k = 0; k < tl.length; k++) { var o = oldTE[tl[k]]; if (o) cnt[o] = (cnt[o] || 0) + 1; }
+      for (var oid in cnt) pairs.push([cnt[oid], r, +oid]);
+    }
+    pairs.sort(function (a, b) { return b[0] - a[0]; });
+    var assigned = new Array(regions.length), used = {};
+    for (k = 0; k < pairs.length; k++) {
+      var pr = pairs[k];
+      if (assigned[pr[1]] !== undefined || used[pr[2]]) continue;
+      assigned[pr[1]] = pr[2]; used[pr[2]] = 1;
+    }
+    for (r = 0; r < regions.length; r++) {
+      var tiles2 = regions[r];
+      var match = assigned[r] !== undefined ? oldMap[assigned[r]] : null;
       var eid = match ? match.id : nextEncId++;
       var name = match ? match.name : ('Enclosure ' + eid);
-      var enc = { id: eid, name: name, tiles: tiles, area: tiles.length, minFence: 99, see: 1, poop: match ? match.poop : 0, foodLevel: match ? match.foodLevel : 1, waterLevel: match ? match.waterLevel : 1, breach: match ? match.breach : 0, animals: [], species: [], suitability: {}, viewTiles: [] };
+      var enc = { id: eid, name: name, tiles: tiles2, area: tiles2.length, minFence: 99, see: 1, poop: match ? match.poop : 0, foodLevel: match ? match.foodLevel : 1, waterLevel: match ? match.waterLevel : 1, breach: match ? match.breach : 0, breachEdge: match ? (match.breachEdge || null) : null, breachCrew: match ? !!match.breachCrew : false, breachFix: match ? (match.breachFix || 0) : 0, animals: [], species: [], suitability: {}, viewTiles: [] };
       var sx = 0, sz = 0;
-      for (k = 0; k < tiles.length; k++) { var et = tiles[k]; S.tileEnc[et] = eid; sx += cxOf(et); sz += czOf(et); }
-      enc.cx = tiles.length ? sx / tiles.length : N * TILE / 2;
-      enc.cz = tiles.length ? sz / tiles.length : N * TILE / 2;
+      for (k = 0; k < tiles2.length; k++) { var et = tiles2[k]; S.tileEnc[et] = eid; sx += cxOf(et); sz += czOf(et); }
+      enc.cx = tiles2.length ? sx / tiles2.length : N * TILE / 2;
+      enc.cz = tiles2.length ? sz / tiles2.length : N * TILE / 2;
       newEncs.push(enc); RT.eMap[eid] = enc;
     }
     S.enclosures = newEncs;
@@ -588,6 +766,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         if (S.path[ot] && !seenV[ot]) { seenV[ot] = 1; vt.push(ot); }
       }
       e.viewTiles = vt;
+      ensureBreachEdge(e);
     }
     // re-home animals
     for (k = 0; k < S.animals.length; k++) {
@@ -805,6 +984,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var wts = 0.22 + 0.2 + 0.12 + wW + sW + rW + 0.1 + 0.06;
     var v = (terrain * 0.22 + space * 0.2 + foliage * 0.12 + water * wW + shelter * sW + rocks * rW + social * 0.1 + clean * 0.06) / wts;
     v = clamp(v, 0, 1);
+    var luxB = Z.Resort ? Z.Resort.enclosureBonus(enc) : null;
+    if (luxB && luxB.isLuxury && luxB.welfareBonus) v = clamp(v + luxB.welfareBonus, 0, 1);
     if (enc.minFence < sp.minFence) iss.push('Fence is too weak (needs strength ' + sp.minFence + ')');
     if (sp.needsCage && !enc.isCage) {
       iss.push('Needs a roofed cage enclosure (use Primate cage fences)');
@@ -827,6 +1008,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (a.state !== 'sleep' && a.state !== 'sick' && !RT.shelter[tileOf(a.x, a.z)]) E.vis++;
     }
     E.happy = E.nAn ? E.happy / E.nAn : 60;
+    var luxB = Z.Resort ? Z.Resort.enclosureBonus(enc) : null;
+    if (luxB && luxB.isLuxury) {
+      if (luxB.appealMul) E.appeal *= luxB.appealMul;
+      if (luxB.welfareBonus) E.happy = clamp(E.happy + luxB.welfareBonus * 100, 0, 100);
+    }
     E.bySp = bySp;
     enc.badPlants = E.struggle || 0;
     enc.suitability = {};
@@ -850,6 +1036,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     recomputeEnclosures();
     if (Z.Coaster) Z.Coaster.updateGraph();
     if (Z.Coaster) Z.Coaster.update();
+    if (Z.Resort) Z.Resort.recompute();
     RT.value = arrivalValue();
   }
 
@@ -1098,7 +1285,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var dk = defOf(type); if (!dk) return fail('Unknown item');
     var def = dk.def, fp = footprint(def, i, j, rot);
     if ((def.star || 0) > S.unlocked.star) return fail('Unlocks at ' + def.star + ' stars');
-    var a, b, inEnc = false, warn = null;
+    var a, b, inEnc = false, warn = null, isPier = !!(def.boatPier), wet = null, anyWet = false;
+    if (isPier) wet = [];
     for (a = 0; a < fp.w; a++) for (b = 0; b < fp.h; b++) {
       var x = fp.i0 + a, y = fp.j0 + b;
       if (!Z.inb(x, y) || !inMap(x, y)) return fail('Outside your land');
@@ -1107,12 +1295,19 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       var t = (fp.i0 + a) + (fp.j0 + b) * N;
       if (S.tileObj[t]) return fail('Something is already here');
       if (S.path[t]) return fail('Clear the path first');
-      if (S.terrain[t] === WATER && type !== 'ice_floe') return fail('Needs flat dry land');
+      if (S.terrain[t] === WATER && type !== 'ice_floe' && !isPier) return fail('Needs flat dry land');
       if (S.tileEnc[t]) inEnc = true;
+    }
+    if (isPier) {
+      for (b = 0; b < fp.h; b++) for (a = 0; a < fp.w; a++) {
+        var wt = S.terrain[(fp.i0 + a) + (fp.j0 + b) * N] === WATER; wet[a + b * fp.w] = wt; if (wt) anyWet = true;
+      }
+      var oc = pierOverhangCheck(def, fp, wet); if (oc) return fail(oc);
     }
     if ((fp.w > 1 || fp.h > 1) && fenceInside(fp)) return fail('Blocked by a fence');
     if (dk.kind === 'building') {
-      if (!footprintFlat(fp, 1)) return fail('Too steep — level the ground first');
+      var dryFlat = anyWet ? footprintFlatDry(fp, 1, wet.map(function (v) { return !v; })) : footprintFlat(fp, 1);
+      if (!dryFlat) return fail('Too steep — level the ground first');
       if (inEnc) return fail("Buildings can't go inside an enclosure");
       if (Z.Coaster) { var cr = Z.Coaster.placeCheck(type, fp); if (cr) return fail(cr); }
       if (Z.Boats) { var br = Z.Boats.placeCheck(type, fp); if (br) return fail(br); }
@@ -1150,6 +1345,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     }
     delete RT.bq[o.id];
     if (Z.Coaster && o.kind === 'building' && BD[o.type] && BD[o.type].coasterStation) Z.Coaster.onStationRemoved(o);
+    if (Z.Boats && o.kind === 'building' && BD[o.type] && BD[o.type].boatPier) Z.Boats.onPierRemoved(o);
+    if (Z.Resort) Z.Resort.onObjectRemoved(o);
     bus.emit('objectRemoved', o);
   }
 
@@ -1261,7 +1458,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           t = sn.tiles[k];
           if (W.occ[t]) return 'Something now stands where that was';
           if (W.path[t]) return 'A path now covers that spot';
-          if (W.terrain[t] === WATER && op.o.type !== 'ice_floe') return 'That spot is now water';
+          if (W.terrain[t] === WATER && op.o.type !== 'ice_floe' && !(sn.def && sn.def.boatPier)) return 'That spot is now water';
           if (S.tileEnc[t]) inEnc = true;
         }
         if (op.o.kind === 'building' && inEnc) return 'That spot is now inside an enclosure';
@@ -1734,6 +1931,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
 
   function releaseGuest(g) {
     if (Z.Coaster) Z.Coaster.release(g);
+    if (Z.Boats) Z.Boats.release(g);
     if (g.state === 'use' && g.ubid) { var q = RT.bq[g.ubid]; if (q && q.use > 0) q.use--; g.ubid = 0; }
     if (g.state === 'queue' && g.gid) { var q2 = RT.bq[g.gid]; if (q2) { var k = q2.q.indexOf(g.id); if (k >= 0) q2.q.splice(k, 1); } }
     if (g.state === 'sit' && g.bid) { if (RT.benchOcc[g.bid] > 0) RT.benchOcc[g.bid]--; g.bid = 0; g.x = cxOf(g.ti) + g.lo * 0.5; g.z = czOf(g.ti); }
@@ -1781,14 +1979,16 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
 
   function hurtGuest(g, an) {
     var d = aDanger(an), comp = Math.round(350 * d * rng.range(0.8, 1.4));
+    var aura = Z.Resort ? Z.Resort.securityAura(g.x, g.z) : null;
+    var damp = aura && aura.protected ? aura.panicDamp : 1;
     an.hurtT = 5;
     spend(comp, 'other');
     if (!S.stats) S.stats = {};
     S.stats.injuries = (S.stats.injuries || 0) + 1;
     S.stats.compensation = (S.stats.compensation || 0) + comp;
-    S.panic = Math.min(2, (S.panic || 0) + 0.3);
-    S.reputation = clamp(S.reputation - 3, 0, 100);
-    g.mood -= 40; g.happiness = Math.min(g.happiness, 8);
+    S.panic = Math.min(2, (S.panic || 0) + 0.3 * damp);
+    S.reputation = clamp(S.reputation - 3 * damp, 0, 100);
+    g.mood -= 40 * damp; g.happiness = Math.min(g.happiness, aura && aura.protected ? 25 : 8);
     msg('A guest was hurt by ' + an.name + ' the ' + lc(SP[an.species].name) + '! The zoo paid ' + fmt(comp) + ' in compensation.', 'bad');
     bus.emit('injury', { guest: g, animal: an, compensation: comp });
     startLeaving(g);
@@ -1799,6 +1999,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var best = null, bestPlan = null, bs = 1e9, k, rejected = 0, cand = 0, tolE = g.tol * clamp(WX.spend, 0.5, 1.6);
     for (k = 0; k < list.length; k++) {
       var o = list[k], def = BD[o.type];
+      if (def.resortRole === 'lodging') continue;
       if (kind === 'cover') { if (!gxIndoor(o)) continue; }
       else if (gxKind(o) !== kind) continue;
       if (def.coasterStation) { if (!Z.Coaster || !Z.Coaster.stationReady(o.id)) continue; }
@@ -2036,6 +2237,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (g.al[kind] > 0) g.al[kind]--;
       var cat = (def.type === 'food' || def.type === 'drink') ? 'food' : (def.type === 'toilet' ? 'other' : 'shops');
       earn(price, cat, g.x, g.z); o.income = (o.income || 0) + price;
+      if (def.resort && Z.Resort) Z.Resort.recordSpend(o, price);
     }
     q.use++; g.state = 'use'; g.ubid = o.id; g.speed = 0; g.seenB[o.id] = 1;
     g.wt = def.rideKind === 'coaster' ? 11 : def.type === 'ride' ? 9 : def.type === 'arcade' ? 5 : def.type === 'food' ? (kind === 'treat' ? 3 : 6) : def.type === 'toilet' ? 4 : def.type === 'drink' ? 3 : 4;
@@ -2266,6 +2468,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       var gd = RT.guides[k], dx = gd.x - g.x, dz = gd.z - g.z;
       if (dx * dx + dz * dz < 144) { target += 8; g.fun = Math.min(100, g.fun + 1 * a); break; }
     }
+    var secAura = Z.Resort ? Z.Resort.securityAura(g.x, g.z) : null;
+    if (secAura && secAura.protected && secAura.safetyBonus) target += secAura.safetyBonus;
     if (RT.guestCrowd > 1.1) target -= (RT.guestCrowd - 1.1) * 6;
     g.happiness += (clamp(target, 0, 100) - g.happiness) * Math.min(1, 0.35 * a);
     if (WX.fun) g.happiness += WX.fun * a;
@@ -2281,19 +2485,21 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         if (!anyCover || rng.chance(0.2)) g.stay = Math.min(g.stay, hr * rng.range(0.1, 0.7));
       }
     } else { g.wxd = 0; g.cov = 0; }
-    if (g.state !== 'leave') {
+    if (g.state !== 'leave' && !(g.pend && g.pend.state === 'leave')) {
       var inUse = g.state === 'use' && !g.shel;
+      var staysOvernight = S.open && Z.Resort && Z.Resort.shouldStayOvernight(g);
       var leave = false;
-      if (!S.open || S.time >= CLOSE_T + (inUse ? 0.04 : -0.004)) leave = true;
+      if (!S.open || (!staysOvernight && S.time >= CLOSE_T + (inUse ? 0.04 : -0.004))) leave = true;
       else if (!inUse && g.stay <= 0) {
-        if (!g.done && (g.ext || 0) < 2 && g.nSeen < Math.ceil(g.thor * vc) && g.happiness > 45 && g.energy > 15 && S.time < CLOSE_T - 0.06) { g.ext = (g.ext || 0) + 1; g.stay += hr * 1.3; g.stay0 += hr * 1.3; }
+        if (staysOvernight) { g.stay += hr; g.stay0 += hr; }
+        else if (!g.done && (g.ext || 0) < 2 && g.nSeen < Math.ceil(g.thor * vc) && g.happiness > 45 && g.energy > 15 && S.time < CLOSE_T - 0.06) { g.ext = (g.ext || 0) + 1; g.stay += hr * 1.3; g.stay0 += hr * 1.3; }
         else leave = true;
       } else if (!inUse) {
         if (!g.done && vc > 0 && g.nSeen >= Math.ceil(g.thor * vc)) { g.done = 1; g.stay = Math.min(g.stay, Math.max(hr * rng.range(0.35, 1.0), rng.range(6, 14))); }
         if (g.happiness < 14 && g.stay < g.stay0 * 0.85) leave = true;
         else if ((g.hunger > 94 || g.thirst > 97) && g.stay < g.stay0 * 0.8) leave = true;
         else if (g.energy < 6 && g.nbt > 0) leave = true;
-        else if (S.time > CLOSE_T - 0.14) {
+        else if (!staysOvernight && S.time > CLOSE_T - 0.14) {
           var fe = getField('exit'), de = fe ? fe[g.ti] : 0; if (de === INF) de = isParkConnected(g.ti) ? 35 : 0;
           if (S.time + (de * TILE / (g.bs * 1.2)) / DAY_SECONDS > CLOSE_T - 0.01 - (g.lj === undefined ? (g.lj = rng.range(0, 0.07)) : g.lj)) leave = true;
         }
@@ -2320,9 +2526,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           if (ad >= 2) {
             releaseGuest(g);
             var bk = RT.bunkers.length ? pickBunker(g, an) : null;
+            var damp = secAura && secAura.protected ? secAura.panicDamp : 1;
             g.state = 'flee'; g.glide = 0; g.fx = an.x; g.fz = an.z; g.ni = -1;
-            if (bk) { g.gt = 'bunker'; g.gid = bk.id; g.dk = 'b' + bk.id; g.fleeT = 25; g.mood -= 2; }
-            else { g.gt = ''; g.dk = ''; g.fleeT = 7; g.mood -= RT.secCount > 0 ? 6 : 12; g.happiness -= 6; }
+            if (bk) { g.gt = 'bunker'; g.gid = bk.id; g.dk = 'b' + bk.id; g.fleeT = 25; g.mood -= 2 * damp; }
+            else { g.gt = ''; g.dk = ''; g.fleeT = 7; g.mood -= (RT.secCount > 0 ? 6 : 12) * damp; g.happiness -= 6 * damp; }
           }
           break;
         }
@@ -2362,8 +2569,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (g.state === 'watch') { g.idle = 0; watchTick(g, a); }
     else if (g.state === 'queue') {
       g.idle = 0; g.wt += a;
-      if (g.wt > 22) {
+      var qLim = (Z.Boats && Z.Boats.queueLimit) ? Z.Boats.queueLimit(g) : 22;
+      if (g.wt > qLim) {
         var q = RT.bq[g.gid]; if (q) { var qi = q.q.indexOf(g.id); if (qi >= 0) q.q.splice(qi, 1); }
+        g.pend = null;
         g.state = 'walk'; g.glide = 0; g.gt = ''; g.dk = ''; g.ni = -1; g.mood -= 2; g.nbuy = hr * 0.2; say(g, 'crowded');
       }
     } else if (g.state === 'sit') {
@@ -2415,6 +2624,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   function guestStep(g, dt) {
+    if (g.state === 'resort_sleep') { g.speed = 0; g.glide = 0; return; }
     if (!RT.gocc) gxGrid();
     if (!g.al) gxPlan(g, gxHr(), 0);
     if (g.pv !== RT.pathVer) { if (revalidateGuest(g) === false) return; }
@@ -2470,7 +2680,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     occ.fill(0); stand.fill(0); targ.fill(0); head.fill(-1);
     for (k = 0; k < gs.length; k++) {
       var g = gs[k], t = tileOf(g.x, g.z), s = g.state;
-      if (s === 'ride' || s === 'boat' || s === 'fly') continue;
+      if (s === 'ride' || s === 'boat' || s === 'fly' || s === 'resort_sleep') continue;
       if (occ[t] < 255) occ[t]++;
       nxt[k] = head[t]; head[t] = k;
       if (s === 'watch' || s === 'queue' || s === 'use' || s === 'sit') { if (stand[t] < 255) stand[t]++; }
@@ -2481,7 +2691,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (var id in RT.bq) {
       var q = RT.bq[id], o = RT.oById.get(+id);
       if (!o || o.kind !== 'building') { delete RT.bq[id]; continue; }
-      if (BD[o.type].coasterStation) continue;
+      if (BD[o.type].coasterStation || BD[o.type].boatPier) continue;
       var cap = BD[o.type].capacity;
       while (q.q.length && q.use < cap) {
         var gq = RT.gById.get(q.q.shift());
@@ -3407,7 +3617,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   // ====================== STAFF ======================
-  function staffSpeed(s) { return s.type === 'security' ? 2.7 : s.type === 'mechanic' ? 2.5 : s.type === 'cleaner' ? 1.9 : 2.2; }
+  function staffSpeed(s) { return s.type === 'resort_guard' ? 2.7 * 1.25 : s.type === 'security' ? 2.7 : s.type === 'electrician' ? 2.6 : s.type === 'mechanic' ? 2.5 : s.type === 'cleaner' ? 1.9 : s.type === 'handyman' ? 1.85 : 2.2; }
   function walkRoute(s, dt) {
     var r = s.route;
     if (!r || s.ri >= r.length) { s.speed = 0; return true; }
@@ -3505,13 +3715,31 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     }
     return false;
   }
+  function pickBreachedEnc(s, sc0) {
+    var best = null, bd = 1e9;
+    for (var k = 0; k < S.enclosures.length; k++) {
+      var e = S.enclosures[k];
+      if (!(e.breach > 0) || !e.viewTiles.length || !encReachesComp(e, sc0) || claimed('e' + e.id, s)) continue;
+      var dist = Math.hypot(e.cx - s.x, e.cz - s.z);
+      if (dist < bd) { bd = dist; best = e; }
+    }
+    return best;
+  }
+  function hasCoasterWork(s, sc0) {
+    return !!(Z.Coaster && Z.Coaster.hasUrgentMechanicWork && Z.Coaster.hasUrgentMechanicWork(s, sc0, claimed));
+  }
+  function hasPowerCutWork(s) {
+    return powerCutActive() && !claimed('pwcut', s);
+  }
   function urgentTaskReady(s) {
     var t = tileOf(s.x, s.z), sc0 = RT.scomp[S.path[t] ? t : s.ti];
-    if (s.type === 'security') return hasEscapeeToCatch(s);
+    if (s.type === 'security' || s.type === 'resort_guard') return hasEscapeeToCatch(s);
     if (s.type === 'keeper') return !!pickKeeperEnc(s, sc0) || (RT.secCount === 0 && hasEscapeeToCatch(s));
     if (s.type === 'vet') return !!pickVetAnimal(s, sc0);
     if (s.type === 'cleaner') return hasCleanerWork(s, sc0);
-    if (s.type === 'mechanic') return !!(Z.Coaster && Z.Coaster.hasUrgentMechanicWork && Z.Coaster.hasUrgentMechanicWork(s, sc0, claimed));
+    if (s.type === 'electrician') return hasPowerCutWork(s) || !!pickBreachedEnc(s, sc0);
+    if (s.type === 'mechanic') return hasCoasterWork(s, sc0) || !!pickBreachedEnc(s, sc0);
+    if (s.type === 'handyman') return !!pickBreachedEnc(s, sc0) || hasCoasterWork(s, sc0) || hasPowerCutWork(s) || hasCleanerWork(s, sc0);
     return false;
   }
   function staffCoverage() {
@@ -3561,15 +3789,29 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
   function startPatrol(s) {
     s.state = 'idle'; s.speed = 0; s.wt = rng.range(0.5, 1.2); s.tk = null; s.route = null;
-    s.task = (s.type === 'keeper' || s.type === 'vet' || s.type === 'security' || s.type === 'cleaner' || s.type === 'mechanic') ? 'Patrolling (radio ready)' : 'Patrolling';
+    s.task = (s.type === 'keeper' || s.type === 'vet' || s.type === 'security' || s.type === 'resort_guard' || s.type === 'cleaner' || s.type === 'mechanic' || s.type === 'handyman' || s.type === 'electrician') ? 'Patrolling (radio ready)' : 'Patrolling';
     var pt = RT.pathTiles; if (!pt.length || !S.path[s.ti]) return;
     var sc0 = RT.scomp[s.ti], pool = sc0 ? pt.filter(function (c) { return RT.scomp[c] === sc0; }) : pt;
     if (!pool.length) return;
     var homeT = s.home >= 0 ? s.home : s.ti, hi = homeT % N, hj = (homeT - hi) / N;
     var tgt = pool[Math.floor(rng.next() * pool.length)];
-    for (var k = 0; k < 6; k++) {
-      var c = pool[Math.floor(rng.next() * pool.length)], ci = c % N, cj = (c - ci) / N;
-      if (Math.abs(ci - hi) + Math.abs(cj - hj) < 26) { tgt = c; break; }
+    var rPatrol = false;
+    if (s.type === 'resort_guard') {
+      var rSpots = [];
+      for (var ri = 0; ri < S.objects.length; ri++) {
+        var ro = S.objects[ri], rdef = ro && ro.kind === 'building' ? BD[ro.type] : null;
+        if (rdef && rdef.resort && buildingConnected(ro)) {
+          var apt = adjacentPathTiles(ro);
+          for (var ai = 0; ai < apt.length; ai++) if (!sc0 || RT.scomp[apt[ai]] === sc0) rSpots.push(apt[ai]);
+        }
+      }
+      if (rSpots.length) { tgt = rSpots[Math.floor(rng.next() * rSpots.length)]; rPatrol = true; }
+    }
+    if (!rPatrol) {
+      for (var k = 0; k < 6; k++) {
+        var c = pool[Math.floor(rng.next() * pool.length)], ci = c % N, cj = (c - ci) / N;
+        if (Math.abs(ci - hi) + Math.abs(cj - hj) < 26) { tgt = c; break; }
+      }
     }
     var r = findRoute(s.ti, function (t) { return t === tgt; });
     if (r && r.length) { s.tk = { k: 'patrol', chk: 1 }; s.route = r; s.ri = 0; s.state = 'walk'; }
@@ -3599,11 +3841,60 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     return findRoute(s.ti, function (t) { return t === bestPt; });
   }
 
+  function assignCleanerTask(s, durBin, durDirt) {
+    var bins = RT.byType.bin;
+    for (var k = 0; k < bins.length; k++) {
+      var bin = bins[k];
+      if ((bin.fill || 0) >= 8 && !claimed('b' + bin.id, s)) {
+        var r5 = findRoute(s.ti, function (t) { return Math.abs((t % N) - bin.i) + Math.abs(Math.floor(t / N) - bin.j) === 1; });
+        if (r5) { RT.claim['b' + bin.id] = s.id; s.tk = { k: 'bin', id: bin.id, i: bin.i, j: bin.j, dur: durBin }; s.task = 'Emptying litter bin'; s.route = r5; s.ri = 0; return true; }
+      }
+    }
+    var rc = findRoute(s.ti, function (t) { return S.dirt[t] >= 40 && !claimed('t' + t, s); });
+    if (rc) {
+      var dt = rc.length ? rc[rc.length - 1] : s.ti;
+      RT.claim['t' + dt] = s.id; s.tk = { k: 'dirt', t: dt, dur: durDirt }; s.task = 'Sweeping path';
+      s.route = rc; s.ri = 0; return true;
+    }
+    return false;
+  }
+  function assignFenceTask(s, sc0, dur) {
+    var enc = pickBreachedEnc(s, sc0);
+    if (!enc) return false;
+    var vs = new Set(enc.viewTiles), rf = findRoute(s.ti, function (t) { return vs.has(t); });
+    if (!rf) return false;
+    RT.claim['e' + enc.id] = s.id;
+    s.tk = { k: 'fence', id: enc.id, dur: dur };
+    s.task = 'Repairing fence at ' + enc.name;
+    s.route = rf; s.ri = 0;
+    return true;
+  }
+  function assignCoasterTask(s, sc0, dur, targetCond) {
+    if (!(Z.Coaster && Z.Coaster.pickMechanicTarget)) return false;
+    var mt = Z.Coaster.pickMechanicTarget(s, sc0, claimed);
+    if (!mt) return false;
+    var mSet = new Set(mt.tiles), rm = findRoute(s.ti, function (t) { return mSet.has(t); });
+    if (!rm) return false;
+    RT.claim['c' + mt.station.id] = s.id;
+    s.tk = { k: 'coaster', id: mt.station.id, broken: mt.broken, dur: dur, targetCond: targetCond };
+    s.task = (mt.broken ? 'Repairing ' : 'Servicing ') + BD[mt.station.type].name;
+    s.route = rm; s.ri = 0;
+    return true;
+  }
+  function assignPowerCutTask(s, dur) {
+    if (!hasPowerCutWork(s)) return false;
+    RT.claim['pwcut'] = s.id;
+    s.tk = { k: 'powerCut', dur: dur };
+    s.task = 'Restoring zoo power';
+    s.route = null; s.state = 'work'; s.wt = dur;
+    return true;
+  }
+
   function assignTask(s) {
     var k, enc, a;
     if (!staffOnPath(s)) { s.state = 'idle'; s.speed = 0; s.wt = 1; s.task = 'Waiting for path'; return; }
     var sc0 = RT.scomp[s.ti];
-    if (s.type === 'security') {
+    if (s.type === 'security' || s.type === 'resort_guard') {
       if (RT.escaped.length) {
         for (k = 0; k < RT.escaped.length; k++) {
           a = RT.escaped[k]; if (claimed('a' + a.id, s)) continue;
@@ -3644,40 +3935,28 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         }
       }
     }
-    if (s.type === 'cleaner') {
-      var bins = RT.byType.bin;
-      for (k = 0; k < bins.length; k++) {
-        var bin = bins[k];
-        if ((bin.fill || 0) >= 8 && !claimed('b' + bin.id, s)) {
-          var r5 = findRoute(s.ti, function (t) { return Math.abs((t % N) - bin.i) + Math.abs(Math.floor(t / N) - bin.j) === 1; });
-          if (r5) { RT.claim['b' + bin.id] = s.id; s.tk = { k: 'bin', id: bin.id, i: bin.i, j: bin.j }; s.task = 'Emptying litter bin'; s.route = r5; s.ri = 0; return; }
-        }
-      }
-      var rc = findRoute(s.ti, function (t) { return S.dirt[t] >= 40 && !claimed('t' + t, s); });
-      if (rc) {
-        var dt = rc.length ? rc[rc.length - 1] : s.ti;
-        RT.claim['t' + dt] = s.id; s.tk = { k: 'dirt', t: dt }; s.task = 'Sweeping path';
-        s.route = rc; s.ri = 0; return;
-      }
+    if (s.type === 'cleaner' && assignCleanerTask(s, 2, 2.5)) return;
+    if (s.type === 'electrician') {
+      if (assignPowerCutTask(s, 2.2)) return;
+      if (assignFenceTask(s, sc0, 2.2)) return;
     }
-    if (s.type === 'mechanic' && Z.Coaster && Z.Coaster.pickMechanicTarget) {
-      var mt = Z.Coaster.pickMechanicTarget(s, sc0, claimed);
-      if (mt) {
-        var mSet = new Set(mt.tiles), rm = findRoute(s.ti, function (t) { return mSet.has(t); });
-        if (rm) {
-          RT.claim['c' + mt.station.id] = s.id;
-          s.tk = { k: 'coaster', id: mt.station.id, broken: mt.broken };
-          s.task = (mt.broken ? 'Repairing ' : 'Inspecting ') + BD[mt.station.type].name;
-          s.route = rm; s.ri = 0; return;
-        }
-      }
+    if (s.type === 'mechanic') {
+      if (assignCoasterTask(s, sc0, 2.4, 100)) return;
+      if (assignFenceTask(s, sc0, 2.5)) return;
+    }
+    if (s.type === 'handyman') {
+      if (assignFenceTask(s, sc0, 5.5)) return;
+      if (assignCoasterTask(s, sc0, 5.5, 90)) return;
+      if (assignPowerCutTask(s, 8.0)) return;
+      if (assignCleanerTask(s, 2.5, 2.5)) return;
     }
     startPatrol(s);
   }
 
   function staffStep(s, dt) {
-    if (s.sickUntil > S.day + S.time) { if (s.tk || s.route || s.task !== 'Off sick') releaseClaims(s); s.tk = null; s.route = null; s.state = 'idle'; s.speed = 0; s.task = 'Off sick'; return; }
-    if (s.tk && s.tk.k === 'patrol') {
+    var airborne = s.state === 'boat' || s.state === 'fly';
+    if (s.sickUntil > S.day + S.time && !airborne) { if (s.tk || s.route || s.task !== 'Off sick') releaseClaims(s); s.tk = null; s.route = null; s.state = 'idle'; s.speed = 0; s.task = 'Off sick'; return; }
+    if (s.tk && s.tk.k === 'patrol' && !airborne) {
       s.tk.chk = (s.tk.chk === undefined ? 1 : s.tk.chk) - dt;
       if (s.tk.chk <= 0) {
         s.tk.chk = s.type === 'cleaner' ? 1.5 : 1.0;
@@ -3692,11 +3971,14 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       }
     }
     if (s.route) {
-      if (s.tk && s.tk.k === 'vet') {
+      if (!airborne && s.tk && s.tk.k === 'vet') {
         var va = RT.aById.get(s.tk.id);
         if (!va || (!va.sick && !va.injured && va.health >= 65)) { releaseClaims(s); s.tk = null; s.route = null; s.state = 'idle'; s.wt = 0; return; }
       }
-      if ((s.tk && (s.tk.k === 'enc' || s.tk.k === 'feed' || s.tk.k === 'poop')) && !encById(s.tk.id)) {
+      if (!airborne && (s.tk && (s.tk.k === 'enc' || s.tk.k === 'feed' || s.tk.k === 'poop' || s.tk.k === 'fence')) && (!encById(s.tk.id) || (s.tk.k === 'fence' && !(encById(s.tk.id).breach > 0)))) {
+        releaseClaims(s); s.tk = null; s.route = null; s.state = 'idle'; s.wt = 0; return;
+      }
+      if (!airborne && s.tk && s.tk.k === 'powerCut' && !powerCutActive()) {
         releaseClaims(s); s.tk = null; s.route = null; s.state = 'idle'; s.wt = 0; return;
       }
       if (walkRoute(s, dt)) {
@@ -3708,15 +3990,19 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           } else if (tk.k === 'enc' || tk.k === 'feed' || tk.k === 'poop') {
             var inHut = inStationZone(s.x, s.z, RT.huts, STATION_TILES);
             s.state = 'work'; s.wt = RT.hasHut ? (inHut ? 1.8 : 2.3) : 3.2; s.task = 'Tending animals';
+          } else if (tk.k === 'fence') {
+            s.state = 'work'; s.wt = tk.dur || 2.5; s.task = 'Repairing fence';
+          } else if (tk.k === 'powerCut') {
+            s.state = 'work'; s.wt = tk.dur || 2.2; s.task = 'Restoring zoo power';
           } else if (tk.k === 'vet') {
             var pa = RT.aById.get(tk.id);
             s.state = 'work'; s.wt = RT.hasVet ? (pa && inStationZone(pa.x, pa.z, RT.vets, STATION_TILES) ? 1.8 : 2.5) : 4.2; s.task = 'Administering treatment';
           } else if (tk.k === 'bin') {
-            s.state = 'work'; s.wt = 2; s.task = 'Emptying bin';
+            s.state = 'work'; s.wt = tk.dur || 2; s.task = 'Emptying bin';
           } else if (tk.k === 'dirt') {
-            s.state = 'work'; s.wt = 2.5; s.task = 'Sweeping';
+            s.state = 'work'; s.wt = tk.dur || 2.5; s.task = 'Sweeping';
           } else if (tk.k === 'coaster') {
-            s.state = 'work'; s.wt = 2.4; s.task = tk.broken ? 'Repairing rollercoaster' : 'Servicing rollercoaster';
+            s.state = 'work'; s.wt = tk.dur || 2.4; s.task = tk.broken ? 'Repairing rollercoaster' : 'Servicing rollercoaster';
           }
         } else startPatrol(s);
       }
@@ -3732,10 +4018,22 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
             if (e) {
               var hadBreach = e.breach > 0;
               e.foodLevel = 1; e.waterLevel = 1; e.poop = 0;
-              if (hadBreach) { e.breach = 0; msg(s.name + ' secured the damaged fence at ' + e.name + '.', 'good', false); }
+              if (hadBreach) { repairEnclosureBreach(e, s.name); msg(s.name + ' secured the damaged fence at ' + e.name + '.', 'good', false); }
               encStats(e);
             }
             delete RT.claim['e' + done.id]; delete RT.claim['f' + done.id]; delete RT.claim['p' + done.id];
+          }
+          else if (done.k === 'fence') {
+            var ef = encById(done.id);
+            if (ef && ef.breach > 0) {
+              repairEnclosureBreach(ef, s.name);
+              msg(s.name + ' repaired the damaged fence at ' + ef.name + '.', 'good', false);
+            }
+            delete RT.claim['e' + done.id];
+          }
+          else if (done.k === 'powerCut') {
+            resolvePowerCut(s.name);
+            delete RT.claim['pwcut'];
           }
           else if (done.k === 'vet') {
             var a2 = RT.aById.get(done.id);
@@ -3752,7 +4050,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
             delete RT.claim['t' + done.t];
           }
           else if (done.k === 'coaster') {
-            if (Z.Coaster && Z.Coaster.onMechanicRepair) Z.Coaster.onMechanicRepair(done.id, s.name);
+            if (Z.Coaster && Z.Coaster.onMechanicRepair) Z.Coaster.onMechanicRepair(done.id, s.name, done.targetCond || 100);
             delete RT.claim['c' + done.id];
           }
         }
@@ -3861,10 +4159,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var w = RATING_WEIGHTS, raw = w.animals * animalsC + w.welfare * animalWelfare + w.guests * guests + w.facilities * facilities + w.cleanliness * clean + w.scenery * scenery;
     var baseStars = 5 * Math.pow(clamp(raw, 0, 1), 1.15);
     var spCap = n === 0 ? 0.5 : (0.55 + Math.min(4.45, nSp * 0.26 + Math.min(n, 35) * 0.02));
-    var attractionBonus = attractionRatingBonus(ref), stars = clamp(Math.min(baseStars, spCap) + attractionBonus - 0.6 * (S.panic || 0), 0, 5);
+    var resortBonus = Z.Resort ? Z.Resort.ratingBonus() : 0;
+    var attractionBonus = attractionRatingBonus(ref), stars = clamp(Math.min(baseStars, spCap) + attractionBonus + resortBonus - 0.6 * (S.panic || 0), 0, 5);
 
     return { stars: stars, animals: animalsC, welfare: animalWelfare, guests: guests, facilities: facilities, cleanliness: clean, scenery: scenery, diversity: clamp(nSp / 14, 0, 1), panic: S.panic || 0, rating: S.rating,
-      weights: w, baseStars: baseStars, collectionCap: spCap, attractionBonus: attractionBonus,
+      weights: w, baseStars: baseStars, collectionCap: spCap, attractionBonus: attractionBonus, resortBonus: resortBonus,
       speciesCount: nSp, animalCount: n, serviceDemand: ref, services: facility.services,
       cleanPaths: cleanP, cleanEnclosures: nEncA ? ce / nEncA : 1 };
   }
@@ -4019,7 +4318,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var w = S.weather;
     if (w.type === 'storm' && rng.chance(0.12 * w.intensity)) {
       var cand = S.enclosures.filter(function (e) { return e.animals.length && !(e.breach > 0); });
-      if (cand.length) { var e = rng.pick(cand); e.breach = 1; msg('Lightning has brought down a fence panel at ' + e.name + '. It is open to the elements until repaired, so animals could slip out!', 'bad'); }
+      if (cand.length) { var e = rng.pick(cand); breachEnclosure(e); msg('Lightning has brought down a fence panel at ' + e.name + '. It is open to the elements until repaired, so animals could slip out!', 'bad'); }
     }
   }
   function stepWeather(dt) {
@@ -4082,7 +4381,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         var inten = Math.round(rng.range(0.85, 1) * 100) / 100, wh = hrs || (wt === 'heatwave' ? rng.range(9, 13) : wt === 'storm' ? rng.range(3, 4.5) : rng.range(4, 6.5));
         wh = Math.round(wh * 2) / 2;
         var e1 = null;
-        if (eff.breach) { var cand = S.enclosures.filter(function (e) { return e.animals.length; }); if (cand.length) { e1 = rng.pick(cand); e1.breach = 1; } }
+        if (eff.breach) { var cand = S.enclosures.filter(function (e) { return e.animals.length; }); if (cand.length) { e1 = rng.pick(cand); breachEnclosure(e1); } }
         if (S.weather.type === wt) setWeather(wt, inten, wh);
         else setWeather(wt, inten, wh, text);
         if (e1) msg('A fence panel at ' + e1.name + ' has been knocked down. Its animals could slip out until the repair crew finishes at midnight.', 'bad');
@@ -4196,7 +4495,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var k, a, e;
     if (!RT.wxInit) ensureInit();
     refreshEncAnimals();
-    RT.escaped.length = 0; RT.guides.length = 0; RT.secCount = 0; RT.keeperCount = 0; RT.vetCount = 0; RT.mechCount = 0; RT.dangerEsc = 0;
+    RT.escaped.length = 0; RT.guides.length = 0; RT.secCount = 0; RT.keeperCount = 0; RT.vetCount = 0; RT.mechCount = 0; RT.handyCount = 0; RT.elecCount = 0; RT.dangerEsc = 0;
     for (k = 0; k < S.animals.length; k++) {
       if (S.animals[k].state === 'escaped') {
         RT.escaped.push(S.animals[k]);
@@ -4216,7 +4515,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (k = 0; k < S.staff.length; k++) {
       var st = S.staff[k];
       if (st.sickUntil > S.day + S.time) continue;
-      if (st.type === 'guide') RT.guides.push(st); else if (st.type === 'security') RT.secCount++; else if (st.type === 'keeper') RT.keeperCount++; else if (st.type === 'vet') RT.vetCount++; else if (st.type === 'mechanic') RT.mechCount++;
+      if (st.type === 'guide') RT.guides.push(st); else if (st.type === 'security' || st.type === 'resort_guard') RT.secCount++; else if (st.type === 'keeper') RT.keeperCount++; else if (st.type === 'vet') RT.vetCount++; else if (st.type === 'mechanic') RT.mechCount++; else if (st.type === 'handyman') RT.handyCount++; else if (st.type === 'electrician') RT.elecCount++;
     }
     for (k = 0; k < S.enclosures.length; k++) encStats(S.enclosures[k]);
     var dc = 0; for (k = 0; k < RT.pathTiles.length; k++) if (S.dirt[RT.pathTiles[k]] >= 80) dc++;
@@ -4233,7 +4532,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var rb = computeRating(); S.rating += (rb.stars - S.rating) * 0.015; S.rating = clamp(S.rating, 0, 5);
     checkUnlocks();
     var t = S.time;
-    if (t >= CLOSE_T + 0.08 || t < OPEN_T - 0.03) { for (k = gs.length - 1; k >= 0; k--) removeGuest(gs[k]); }
+    if (t >= CLOSE_T + 0.08 || t < OPEN_T - 0.03) {
+      for (k = gs.length - 1; k >= 0; k--) {
+        if (Z.Resort && Z.Resort.shouldStayOvernight(gs[k])) continue;
+        removeGuest(gs[k]);
+      }
+    }
     for (k = 0; k < S.enclosures.length; k++) {
       e = S.enclosures[k]; var E = RT.encx[e.id]; if (!e.animals.length || !E) continue;
       for (var spId in E.breakdown) {
@@ -4336,6 +4640,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     wages = Math.round(wages * (DIFF.costs || 1));
     if (up) spend(up, 'upkeep'); if (wages) spend(wages, 'wages');
     if (Z.Coaster) Z.Coaster.newDay();
+    if (Z.Resort) Z.Resort.onNewDay();
     if (S.loan > 0) { var intr = Math.round(S.loan * (DIFF.interest || 0.004)); if (intr) spend(intr, 'other'); }
     var t = S.finance.today;
     var income = t.tickets + t.food + t.shops + (t.boats || 0) + t.donations, costs = -(t.upkeep + t.wages + t.marketing);
@@ -4348,7 +4653,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     S.day++; S.stats.guestsToday = 0;
     if (S.marketing.active) { S.marketing.daysLeft--; if (S.marketing.daysLeft <= 0) { S.marketing.active = false; msg('Your marketing campaign has ended.', 'info'); } }
     for (k = 0; k < S.enclosures.length; k++) {
-      var e = S.enclosures[k]; if (e.breach > 0) { e.breach--; if (e.breach <= 0) msg('The fence at ' + e.name + ' has been repaired.', 'good', false); }
+      var e = S.enclosures[k]; if (e.breach > 0) { e.breach--; if (e.breach <= 0) { repairEnclosureBreach(e, 'Overnight crew'); msg('The fence at ' + e.name + ' has been repaired.', 'good', false); } }
     }
     for (k = S.animals.length - 1; k >= 0; k--) {
       a = S.animals[k]; var sp = SP[a.species];
@@ -4483,6 +4788,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (k = gs.length - 1; k >= 0; k--) { if (k < gs.length) guestStep(gs[k], dt); }
     if (Z.Coaster) Z.Coaster.step(dt);
     if (Z.Boats) Z.Boats.step(dt);
+    if (Z.Resort) Z.Resort.step(dt);
     updateQueues();
     var an = S.animals;
     for (k = an.length - 1; k >= 0; k--) { if (k < an.length) { var a = an[k]; a.age += dt / DAY_SECONDS; animalStep(a, dt); } }
@@ -4490,6 +4796,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     stepFights(dt);
     var sf = S.staff;
     for (k = 0; k < sf.length; k++) staffStep(sf[k], dt);
+    stepBreachCrews(dt);
     RT.t1 += dt;
     if (RT.t1 >= 1) { RT.t1 -= 1; secondly(); }
     RT.escAcc += dt;
@@ -4780,6 +5087,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     ensureInit();
     if (Z.Coaster) Z.Coaster.afterLoad();
     if (Z.Boats) Z.Boats.afterLoad();
+    if (Z.Resort) Z.Resort.afterLoad();
     RT.value = arrivalValue(); RT.rate = arrivalRate();
     msg('Welcome to your new zoo! Build an enclosure, add some animals, and open the gates.', 'info', false);
     bus.emit('reset');
@@ -4792,8 +5100,25 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       return v;
     });
   }
-  var ARR_FIELDS = { terrain: Uint8Array, path: Uint8Array, fenceX: Uint8Array, fenceZ: Uint8Array, tileObj: Int32Array, tileEnc: Int16Array, dirt: Uint8Array };
+  var ARR_FIELDS = { terrain: Uint8Array, path: Uint8Array, fenceX: Uint8Array, fenceZ: Uint8Array, tileObj: Int32Array, tileEnc: Int32Array, dirt: Uint8Array };
   var ARR_OPTIONAL = { coasterRail: Uint8Array, coasterElev: Int8Array, coasterSpec: Uint8Array };
+  function migrateTileEnc(v, enclosures) {
+    if (v instanceof Int32Array) return v;
+    var out = new Int32Array(v);
+    if (Array.isArray(enclosures)) {
+      for (var ei = 0; ei < enclosures.length; ei++) {
+        var enc = enclosures[ei];
+        if (!enc || !(enc.id > 0) || !Array.isArray(enc.tiles)) continue;
+        var wrapped = (enc.id << 16) >> 16;
+        if (wrapped === enc.id) continue;
+        for (var ti = 0; ti < enc.tiles.length; ti++) {
+          var t = enc.tiles[ti];
+          if (t >= 0 && t < out.length && out[t] === wrapped) out[t] = enc.id;
+        }
+      }
+    }
+    return out;
+  }
   function expectedArrLen(f, gn) {
     if (f === 'fenceX') return gn * (gn + 1);
     if (f === 'fenceZ') return (gn + 1) * gn;
@@ -4815,6 +5140,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         var v = ns[f];
         if (v && v.__t) v = Z.unpackArray(v);
         if (!v || v.length !== expectedArrLen(f, gn)) return false;
+        if (f === 'tileEnc') v = migrateTileEnc(v, ns.enclosures);
         ns[f] = v;
       }
       for (var fo in ARR_OPTIONAL) {
@@ -4868,6 +5194,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         var g = S.guests[k];
         g.ti = tileOf(g.x, g.z); g.ni = -1; g.pv = 0; g.ubid = 0; g.bid = 0; g.wt = 0; g.speed = 0; g.glide = 0; g.spot = 0; g.shel = 0; g.nt = rng.next();
         if (g.state === 'ride' && g.coasterTrain) { /* re-attached by Z.Coaster.afterLoad */ }
+        else if (g.state === 'resort_sleep') { /* re-attached by Z.Resort.afterLoad */ }
         else if (g.state === 'boat' || g.state === 'fly') { g.state = g.vip ? 'leave' : 'walk'; g.gt = g.vip ? 'exit' : ''; g.dk = g.vip ? 'exit' : ''; }
         else if (g.state === 'leave') { g.gt = 'exit'; g.dk = 'exit'; }
         else { g.state = 'walk'; g.gt = ''; g.dk = ''; }
@@ -4895,6 +5222,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       recomputeEnclosures();
       if (Z.Coaster) Z.Coaster.afterLoad();
       if (Z.Boats) Z.Boats.afterLoad();
+      if (Z.Resort) Z.Resort.afterLoad();
       secondly();
       bus.emit('reset');
       return true;
@@ -4911,8 +5239,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function enclosureReport(encId, extraSpecies) {
     var e = encById(encId); if (!e) return null;
     var E = RT.encx[e.id], out = { id: e.id, name: e.name, area: e.area, minFence: e.minFence, isCage: !!e.isCage, see: e.see, poop: e.poop, foodLevel: e.foodLevel, waterLevel: e.waterLevel,
+      breach: e.breach || 0, breachEdge: e.breachEdge || null, breachCrew: !!e.breachCrew, breachFix: Math.max(0, e.breachFix || 0), fenceCrewFee: FENCE_CREW_FEE,
       species: {}, suitability: {}, issues: [], animals: e.animals.length, viewTiles: e.viewTiles.length,
       relief: E.relief || 0, cliffTiles: E.cliffs || 0, plantsThriving: E.thrive || 0, plantsStruggling: E.struggle || 0, badPlants: E.struggle || 0 };
+    if (e.breach > 0) out.issues.push(e.breachCrew ? 'Fence panel broken — emergency repair crew on site (' + Math.max(1, Math.ceil(e.breachFix || 0)) + 's).' : 'Fence panel broken! Animals may escape until repaired by a keeper or emergency crew.');
     var bySp = {}, k; for (k in E.bySp) bySp[k] = E.bySp[k];
     out.usedSpace = encSpaceDemand(e, extraSpecies); out.availableSpace = usableEncSpace(e, E);
     if (out.usedSpace > out.availableSpace) out.issues.push('Overcrowded: animals need ' + (Math.round(out.usedSpace * 10) / 10) + ' tiles, with ' + (Math.round(out.availableSpace * 10) / 10) + ' available. Expand the enclosure or move animals.');
@@ -5038,7 +5368,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     earn: earn, spend: spend, msg: msg, say: say, recordRatingRide: recordRatingRide,
     jBegin: jBegin, jOp: jOp, jEnd: jEnd,
     afterWorldChange: afterWorldChange,
-    fail: fail, okr: okr, dryOf: dryOf
+    fail: fail, okr: okr, dryOf: dryOf,
+    openNow: openNow, isNight: isNight, OPEN_T: OPEN_T, CLOSE_T: CLOSE_T
   };
 
   Z.boatsCtx = {
@@ -5051,7 +5382,44 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     cxOf: cxOf, czOf: czOf, heightAt: heightAt, gxHr: gxHr,
     objFootprint: objFootprint, frontPathTiles: frontPathTiles, frontList: frontList, adjacentPathExists: adjacentPathExists,
     sourcesFor: sourcesFor, getField: getField, isParkConnected: isParkConnected,
-    spawnGuest: spawnGuest, removeGuest: removeGuest, openNow: openNow
+    spawnGuest: spawnGuest, removeGuest: removeGuest, openNow: openNow, DAY_SECONDS: DAY_SECONDS
+  };
+
+  function objFront(o) {
+    if (!o) return { x: 0, z: 0 };
+    var fpt = frontPathTiles(o);
+    if (fpt && fpt.length) {
+      var t = fpt[Math.floor(fpt.length / 2)];
+      return { x: cxOf(t), z: czOf(t) };
+    }
+    var fl = frontList(objFootprint(o));
+    if (fl && fl.length) {
+      var f0 = fl[Math.floor(fl.length / 2)];
+      return { x: (f0.i + 0.5) * TILE, z: (f0.j + 0.5) * TILE };
+    }
+    return objCenter(o);
+  }
+
+  Z.resortCtx = {
+    S: function () { return S; },
+    RT: function () { return RT; },
+    D: function () { return D; },
+    BD: function () { return BD; },
+    SD: function () { return SC; },
+    FD: function () { return D.fences; },
+    OPEN_T: OPEN_T,
+    CLOSE_T: CLOSE_T,
+    DAY_SECONDS: DAY_SECONDS,
+    TILE: TILE,
+    MAX_GUESTS: MAX_GUESTS,
+    getN: function () { return N; },
+    earn: earn,
+    spawnGuest: spawnGuest,
+    objCenter: objCenter,
+    objFront: objFront,
+    isConnected: buildingConnected,
+    msg: msg,
+    rng: rng
   };
 
   Z.Sim = {
@@ -5061,6 +5429,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     paintTerrain: paintTerrain, placePath: placePath, placeFence: placeFence, removeFence: removeFence, placeObject: placeObject, bulldoze: bulldoze,
     undo: undo, canUndo: canUndo, beginStroke: beginStroke, endStroke: endStroke,
     addAnimal: addAnimal, sellAnimal: sellAnimal, moveAnimal: moveAnimal, hireStaff: hireStaff, fireStaff: fireStaff, staffCoverage: staffCoverage,
+    callFenceCrew: callFenceCrew, breachEnclosure: breachEnclosure, powerCutActive: powerCutActive, callPowerCrew: callPowerCrew, FENCE_CREW_FEE: FENCE_CREW_FEE, POWER_CREW_FEE: POWER_CREW_FEE,
     spawnAnimal: function (speciesId, i, j, opts) { opts = opts || {}; var t = i + j * N, enc = encOfTile(t); var a = makeAnimal(speciesId, enc, cxOf(t), czOf(t), !!opts.baby, opts.sex); insertAnimal(a); return a; },
     setTicketPrice: setTicketPrice, setPrice: setPrice, attractionDemand: attractionDemand, takeLoan: takeLoan, repayLoan: repayLoan, startMarketing: startMarketing, renameEnclosure: renameEnclosure, setSpeed: setSpeed,
     enclosureAt: enclosureAt, enclosureReport: enclosureReport, animalReport: animalReport, vetNeedsAnimal: vetNeedsAnimal, ratingBreakdown: ratingBreakdown, isUnlocked: isUnlocked, walkable: walkable, canGuestReach: canGuestReach,

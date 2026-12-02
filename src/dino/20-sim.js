@@ -4,7 +4,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   'use strict';
   var N = Z.N, TILE = Z.TILE, NN = N * N, bus = Z.bus, rng = Z.rng;
   var D = Z.DATA;
-  var DAY_SECONDS = 420, OPEN_T = 8 / 24, CLOSE_T = 20 / 24, MAX_GUESTS = 340, MAX_ENC_TILES = 600, VERSION = 2;
+  var DAY_SECONDS = 900, NIGHT_SPEED = 3, OPEN_T = 8 / 24, CLOSE_T = 20 / 24, MAX_GUESTS = 340, MAX_ENC_TILES = 600, VERSION = 2;
   var INF = 65535;
   var PI = Math.PI, TAU = Math.PI * 2;
   var DT4 = [-N, 1, N, -1];
@@ -13,7 +13,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     N = n; NN = n * n; EW = n + 1;
     DT4[0] = -n; DT4[1] = 1; DT4[2] = n; DT4[3] = -1;
     GATE_I0 = Math.floor(n / 2) - 1; GATE_J = n - 1;
-    if (RT) { RT.wallDist = new Uint8Array(NN); RT.clearDist = new Uint8Array(NN); }
+    if (RT) {
+      if (!RT.wallDist || RT.wallDist.length !== NN) RT.wallDist = new Uint8Array(NN);
+      if (!RT.clearDist || RT.clearDist.length !== NN) RT.clearDist = new Uint8Array(NN);
+      if (!RT.queue || RT.queue.length !== NN) { RT.queue = new Int32Array(NN); RT.prev = new Int32Array(NN); RT.stamp = new Int32Array(NN); }
+    }
     if (Z.moatCtx) Z.moatCtx.N = n;
     if (Z.realmCtx) Z.realmCtx.N = n;
     if (Z.powerCtx) Z.powerCtx.N = n;
@@ -54,7 +58,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       gById: new Map(), aById: new Map(), sById: new Map(), oById: new Map(),
       encx: {}, bq: {}, benchOcc: {}, byType: { food: [], drink: [], toilet: [], fun: [], bench: [], bin: [] },
       t1: 0, t2: 0, escAcc: 0, arrAcc: 0, rate: 0.3, arrMul: 1, arrMulT: 0, pendingSpawn: 0,
-      escaped: [], guides: [], secCount: 0, keeperCount: 0, vetCount: 0, mechCount: 0, hasHut: false, huts: [], hasVet: false, vets: [], hasEdu: false,
+      escaped: [], guides: [], secCount: 0, keeperCount: 0, vetCount: 0, mechCount: 0, handyCount: 0, elecCount: 0, hasHut: false, huts: [], hasVet: false, vets: [], hasEdu: false,
       advice: {}, claim: {}, groupLead: new Map(), nextGroup: 1, dirtyCount: 0, ghEMA: 65, value: 10,
       queue: new Int32Array(NN), prev: new Int32Array(NN), stamp: new Int32Array(NN), stampN: 0, binVer: 0,
       pathMask: null, gh: 65, accSim: 0, eMap: {}, guestCrowd: 0, speciesCount: 0,
@@ -85,11 +89,25 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function cxOf(t) { return (t % N) * TILE + TILE / 2; }
   function czOf(t) { return Math.floor(t / N) * TILE + TILE / 2; }
   function newId() { return S.nextId++; }
+  // Enclosures use their own ID counter so guest turnover, scenery and lab work cannot inflate it.
+  // Realm definitions (tanks, domes, virtual zones) and safari state share the enclosure namespace;
+  // live and away animal homes are included so an animal is never returned to a different enclosure
+  // that reused its old ID after a legacy save without the counter was loaded.
+  function newEncId() {
+    var max = 0, k;
+    for (k = 0; k < S.enclosures.length; k++) { var eid = S.enclosures[k] && S.enclosures[k].id; if (eid > max) max = eid; }
+    if (Z.Realms && Z.Realms.maxEncId) { var rid = Z.Realms.maxEncId(); if (rid > max) max = rid; }
+    if (Z.Safari && Z.Safari.maxEncId) { var sid = Z.Safari.maxEncId(); if (sid > max) max = sid; }
+    for (k = 0; k < S.animals.length; k++) { var a = S.animals[k]; if (!a) continue; if (a.enc > max) max = a.enc; if (a.home > max) max = a.home; }
+    if (!(S.nextEncId > max)) S.nextEncId = max + 1;
+    return S.nextEncId++;
+  }
   function dryOf(args) { var l = args[args.length - 1]; return !!(l && typeof l === 'object' && l.dry); }
   function fail(msg) { return { ok: false, msg: msg }; }
   function okr(cost, extra) { var r = { ok: true, cost: cost || 0 }; if (extra) for (var k in extra) r[k] = extra[k]; return r; }
   function fmt(n) { n = Math.round(n); return (n < 0 ? '-' : '') + '£' + Math.abs(n).toLocaleString('en-GB'); }
   function isNight() { return S.time < 0.24 || S.time >= 0.9; }
+  function isNightFast() { return S.time < OPEN_T || S.time >= CLOSE_T + 0.08; }
   function openNow() { return S.open && S.time >= OPEN_T && S.time < CLOSE_T && !(Z.News && Z.News.closed()); }   // news package: the authorities can close the park for a day
   function lc(s) { return s.toLowerCase(); }
   function plural(sp) { var n = sp.name; var l = lc(n); if (/s$/.test(l)) return n; if (/ey$/.test(l) || /o$/.test(l) && l === 'hippopotamus') return n + 's'; if (/y$/.test(l)) return n.slice(0, -1) + 'ies'; if (/(ch|sh|x)$/.test(l)) return n + 'es'; if (/^(wolf)$/.test(l)) return 'Wolves'; if (/ish$/.test(l)) return n; return n + 's'; }
@@ -143,9 +161,17 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     return { i0: mid - 6, i1: mid + 5, j0: j0 };
   }
   function entranceTile(i, j) { var p = plazaBounds(N); return i >= p.i0 && i <= p.i1 && j >= p.j0; }
-  function footprintFlat(fp, maxSlope) {
+  function footprintFlat(fp, maxSlope, wet) {
     var mn = 99, mx = -99;
     for (var b = 0; b <= fp.h; b++) for (var a = 0; a <= fp.w; a++) {
+      if (wet) {   // pier overhang: only corners touching a dry-land tile count
+        var touch = false;
+        for (var db = -1; db <= 0 && !touch; db++) for (var da = -1; da <= 0; da++) {
+          var qa = a + da, qb = b + db;
+          if (qa >= 0 && qb >= 0 && qa < fp.w && qb < fp.h && !wet[qa + qb * fp.w]) { touch = true; break; }
+        }
+        if (!touch) continue;
+      }
       var h = S.elev[(fp.i0 + a) + (fp.j0 + b) * EW]; if (h < mn) mn = h; if (h > mx) mx = h;
     }
     return mx - mn <= maxSlope;
@@ -512,8 +538,128 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   // ---- enclosures ----
+  var FENCE_CREW_FEE = 150, LAB_DECON_FEE = 200;
   function encById(id) { return (RT.eMap && RT.eMap[id]) || null; }
   function encOfTile(t) { var id = S.tileEnc[t]; return id ? encById(id) : null; }
+
+  function findEncFenceEdges(enc) {
+    if (!enc || !enc.tiles || !enc.tiles.length) return [];
+    var edges = [], fallback = [], seen = {};
+    for (var k = 0; k < enc.tiles.length; k++) {
+      var t = enc.tiles[k], i = t % N, j = (t - i) / N;
+      var checks = [
+        ['x', i, j, j === 0 || S.tileEnc[t - N] !== enc.id, S.fenceX[i + j * N]],
+        ['x', i, j + 1, j === N - 1 || S.tileEnc[t + N] !== enc.id, S.fenceX[i + (j + 1) * N]],
+        ['z', i, j, i === 0 || S.tileEnc[t - 1] !== enc.id, S.fenceZ[i + j * (N + 1)]],
+        ['z', i + 1, j, i === N - 1 || S.tileEnc[t + 1] !== enc.id, S.fenceZ[(i + 1) + j * (N + 1)]]
+      ];
+      for (var c = 0; c < 4; c++) {
+        var ch = checks[c];
+        if (!ch[3] || !ch[4]) continue;
+        var key = ch[0] + ':' + ch[1] + ':' + ch[2];
+        if (seen[key]) continue; seen[key] = 1;
+        var fd = D.fences[ch[4] - 1];
+        var edge = { axis: ch[0], i: ch[1], j: ch[2] };
+        if (fd && fd.style === 'gate') fallback.push(edge);
+        else edges.push(edge);
+      }
+    }
+    return edges.length ? edges : fallback;
+  }
+  function isValidEncFenceEdge(enc, edge) {
+    if (!enc || !edge) return false;
+    var v = edge.axis === 'x' ? S.fenceX[edge.i + edge.j * N] : S.fenceZ[edge.i + edge.j * (N + 1)];
+    if (!v) return false;
+    var edges = findEncFenceEdges(enc);
+    for (var k = 0; k < edges.length; k++) {
+      if (edges[k].axis === edge.axis && edges[k].i === edge.i && edges[k].j === edge.j) return true;
+    }
+    return false;
+  }
+  function pickBreachEdgeDet(enc, edges) {
+    if (!edges || !edges.length) return null;
+    var h = ((enc.id * 2654435761) ^ ((S.day || 1) * 2246822519) ^ (Math.floor((S.time || 0) * 10000) * 3266489917)) >>> 0;
+    return edges[h % edges.length];
+  }
+  function ensureBreachEdge(enc) {
+    if (!enc) return;
+    if (enc.breach > 0) {
+      if (!isValidEncFenceEdge(enc, enc.breachEdge)) {
+        var edges = findEncFenceEdges(enc);
+        enc.breachEdge = pickBreachEdgeDet(enc, edges);
+      }
+    } else {
+      enc.breachEdge = null;
+      enc.breachCrew = false;
+      enc.breachFix = 0;
+    }
+  }
+  function breachEdgeWorldPos(enc) {
+    var ed = enc && enc.breachEdge;
+    if (!ed) return { x: enc ? enc.cx : 0, z: enc ? enc.cz : 0 };
+    return ed.axis === 'x' ? { x: (ed.i + 0.5) * TILE, z: ed.j * TILE } : { x: ed.i * TILE, z: (ed.j + 0.5) * TILE };
+  }
+  function breachEnclosure(encOrId) {
+    var enc = typeof encOrId === 'object' ? encOrId : encById(encOrId);
+    if (!enc) return null;
+    enc.breach = 1;
+    enc.breachCrew = false;
+    enc.breachFix = 0;
+    var edges = findEncFenceEdges(enc);
+    enc.breachEdge = pickBreachEdgeDet(enc, edges);
+    if (enc.breachEdge) bus.emit('fence', enc.breachEdge);
+    else bus.emit('fences');
+    var wp = breachEdgeWorldPos(enc);
+    bus.emit('fenceBreach', { encId: enc.id, name: enc.name, edge: enc.breachEdge, x: wp.x, z: wp.z });
+    return enc.breachEdge;
+  }
+  function repairEnclosureBreach(enc, byName) {
+    if (!enc) return;
+    var oldEdge = enc.breachEdge;
+    enc.breach = 0;
+    enc.breachEdge = null;
+    enc.breachCrew = false;
+    enc.breachFix = 0;
+    if (oldEdge) bus.emit('fence', oldEdge);
+    else bus.emit('fences');
+    bus.emit('fenceFixed', { encId: enc.id, name: enc.name, by: byName || 'Repair crew' });
+  }
+  function callFenceCrew(encId) {
+    var enc = encById(encId);
+    if (!enc) return fail('Enclosure not found.');
+    if (!(enc.breach > 0)) return fail('This enclosure fence is not broken.');
+    if (enc.breachCrew) return fail('Emergency fence crew is already on the way.');
+    if (S.money < FENCE_CREW_FEE) return fail('Not enough money (' + fmt(FENCE_CREW_FEE) + ' needed).');
+    spend(FENCE_CREW_FEE, 'upkeep');
+    enc.breachCrew = true;
+    enc.breachFix = 4.5;
+    msg('Emergency fence repair crew dispatched to ' + enc.name + ' (' + fmt(FENCE_CREW_FEE) + ').', 'info');
+    return okr(FENCE_CREW_FEE);
+  }
+  function stepBreachCrews(dt) {
+    for (var k = 0; k < S.enclosures.length; k++) {
+      var e = S.enclosures[k];
+      if (e.breach > 0 && e.breachCrew) {
+        e.breachFix = Math.max(0, (e.breachFix || 0) - dt);
+        if (e.breachFix <= 0) {
+          repairEnclosureBreach(e, 'Emergency Fence Crew');
+          msg('Emergency fence crew repaired the broken fence panel at ' + e.name + '.', 'good');
+        }
+      }
+    }
+  }
+  function callLabDecon() {
+    var R = S.research;
+    if (!R || !(R.labOffline > 0)) return fail('The research lab is not sealed.');
+    if (R.labDeconCrew) return fail('Emergency decontamination crew is already on site.');
+    if (S.money < LAB_DECON_FEE) return fail('Not enough money (' + fmt(LAB_DECON_FEE) + ' needed).');
+    spend(LAB_DECON_FEE, 'upkeep');
+    R.labDeconCrew = true;
+    R.labOffline = Math.min(R.labOffline, 0.25);
+    msg('Emergency decontamination crew dispatched to the research lab (' + fmt(LAB_DECON_FEE) + ').', 'info');
+    bus.emit('research');
+    return okr(LAB_DECON_FEE);
+  }
 
   function recomputeEnclosures() {
     var oldTE = S.tileEnc.slice(), oldById = {}, k, t;
@@ -562,7 +708,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       var tiles2 = regions[r], oe = assigned[r] !== undefined ? oldById[assigned[r]] : null, enc;
       if (oe) enc = oe;
       else {
-        enc = { id: newId(), name: 'Enclosure ' + (++maxNum), auto: true, poop: 0, foodLevel: 1, waterLevel: 1, breach: 0 };
+        enc = { id: newEncId(), name: 'Enclosure ' + (++maxNum), auto: true, poop: 0, foodLevel: 1, waterLevel: 1, breach: 0 };
       }
       enc.tiles = tiles2; enc.area = tiles2.length;
       var sx = 0, sz = 0;
@@ -577,7 +723,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     S.enclosures = newEncs;
     RT.eMap = {}; for (k = 0; k < newEncs.length; k++) RT.eMap[newEncs[k].id] = newEncs[k];
     computeEncClearance();
-    for (r = 0; r < newEncs.length; r++) buildEncGeom(newEncs[r]);
+    for (r = 0; r < newEncs.length; r++) { buildEncGeom(newEncs[r]); ensureBreachEdge(newEncs[r]); }
     // re-home animals
     for (k = 0; k < S.animals.length; k++) {
       var a = S.animals[k], at = tileOf(a.x, a.z), ne = S.tileEnc[at];
@@ -815,6 +961,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var wts = HW.terrain + HW.space + HW.foliage + wW + sW + rW + HW.social + HW.clean + cW + HW.enrichment;
     var v = (terrain * HW.terrain + space * HW.space + foliage * HW.foliage + water * wW + shelter * sW + rocks * rW + social * HW.social + clean * HW.clean + carc * cW + enrich * HW.enrichment) / wts;
     v = clamp(v, 0, 1);
+    if (Z.Resort && enc) {
+      var luxB = Z.Resort.enclosureBonus(enc);
+      if (luxB && luxB.isLuxury && luxB.welfareBonus > 0) v = clamp(v + luxB.welfareBonus, 0, 1);
+    }
     var mf = Math.min(5, sp.minFence + geneFence(trs, nHere)) - (trs && trs.docile >= nHere ? 1 : 0);
     if (enc.minFence < mf) iss.push('Fence is too weak (needs strength ' + mf + ')');
     if (Z.Moats) { var mw = Z.Moats.advice(enc, spId, trs, nHere); if (mw) iss.unshift(mw); }   // moats package: ditch too narrow / shallow / swimmer
@@ -877,6 +1027,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (a.state !== 'sleep' && a.state !== 'sick' && !RT.shelter[tileOf(a.x, a.z)]) E.vis++;
     }
     E.happy = E.nAn ? E.happy / E.nAn : 60;
+    if (Z.Resort) {
+      var luxB = Z.Resort.enclosureBonus(enc);
+      if (luxB && luxB.isLuxury) E.appeal *= luxB.appealMul;
+    }
     E.bySp = bySp;
     enc.suitability = {};
     E.breakdown = {};
@@ -921,6 +1075,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (Z.Coaster) Z.Coaster.updateGraph();   // coaster package: track graph, loops, physics & overlooked enclosures (after enclosures are known)
       if (Z.Coaster) Z.Coaster.update();
       if (Z.Safari) Z.Safari.update();   // safari package: zones, routes, gates (after enclosures and realms are known)
+      if (Z.Resort && Z.Resort.recompute) Z.Resort.recompute();   // luxury resort package: prestige, luxury enclosures, beds
       RT.value = arrivalValue();
       RT.rbDirty = true;
     } finally {
@@ -1172,24 +1327,41 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var def = dk.def, fp = footprint(def, i, j, rot);
     if (def.star > S.unlocked.star) return fail('Needs a ' + def.star + '-star park');
     var a, b, inEnc = false, warn = null;
+    var pierOh = dk.kind === 'building' && def.boats && Z.Boats && Z.Boats.pierOverhang ? Z.Boats.pierOverhang(type, fp) : null;   // boats package: piers may overhang water along one edge
     for (a = 0; a < fp.w; a++) for (b = 0; b < fp.h; b++) {
       var x = fp.i0 + a, y = fp.j0 + b;
       if (!Z.inb(x, y) || !inMap(x, y)) return fail('Outside your land');
+    }
+    var allSea = false;
+    if (dk.kind === 'building' && def.allowSea) {
+      var seaCount = 0, waterCount = 0, sm = seaMask();
+      for (a = 0; a < fp.w; a++) for (b = 0; b < fp.h; b++) {
+        var st = (fp.i0 + a) + (fp.j0 + b) * N;
+        if (S.terrain[st] === WATER) { waterCount++; if (sm[st]) seaCount++; }
+      }
+      if (waterCount > 0 && seaCount < fp.w * fp.h) {
+        if (waterCount === seaCount) return fail('Place either on dry land or at sea');
+        return fail('Needs flat dry land or open sea');
+      }
+      if (seaCount === fp.w * fp.h) allSea = true;
     }
     for (a = 0; a < fp.w; a++) for (b = 0; b < fp.h; b++) {
       var t = (fp.i0 + a) + (fp.j0 + b) * N;
       if (S.tileObj[t]) return fail('Something is already here');
       if (S.path[t]) return fail('Clear the path first');
       if (S.ditch[t]) return fail('Fill the ditch in first');
-      if (S.terrain[t] === WATER && type !== 'ice_floe' && !(def.aquatic && S.tileEnc[t])) return fail('Needs flat dry land');   // realms package: kelp, reefs and feeders go in the water
+      if (S.terrain[t] === WATER && !allSea && type !== 'ice_floe' && !(def.aquatic && S.tileEnc[t])) {
+        if (pierOh && pierOh.msg) return fail(pierOh.msg);
+        if (!(pierOh && pierOh.wet)) return fail('Needs flat dry land');
+      }   // realms package: kelp, reefs and feeders go in the water
       if (Z.Realms && dk.kind === 'scenery') { var rsc = Z.Realms.sceneryCheck(def, t); if (rsc) return fail(rsc); }   // realms package
       if (S.tileEnc[t]) inEnc = true;
     }
     if ((fp.w > 1 || fp.h > 1) && fenceInside(fp)) return fail('Blocked by a fence');
     if (dk.kind === 'building') {
-      if (!footprintFlat(fp, def.realm === 'gallery' ? 3.2 : 1)) return fail('Too steep \u2014 level the ground first');
-      if (inEnc) return fail("Buildings can't go inside an enclosure");
-      if (!def.utility && !frontHasPath(fp)) warn = 'Entrance not on a path yet';
+      if (!allSea && !footprintFlat(fp, def.realm === 'gallery' ? 3.2 : 1, pierOh && pierOh.wet)) return fail('Too steep \u2014 level the ground first');
+      if (inEnc && !def.inEnclosure) return fail("Buildings can't go inside an enclosure");
+      if (!def.utility && !def.safariReserve && !frontHasPath(fp)) warn = 'Entrance not on a path yet';
       if (def.boats && Z.Boats) { var bt = Z.Boats.placeCheck(type, fp); if (bt && bt.msg) return fail(bt.msg); }   // boats package: piers touch water, every pier and pad needs a path at its entrance
       if (def.mono && Z.Monorail) { var mn = Z.Monorail.placeCheck(type, fp); if (mn && mn.msg) return fail(mn.msg); if (mn && mn.warn) warn = mn.warn; }   // monorail package: a station needs a path at its entrance
       if (Z.Coaster) { var cr = Z.Coaster.placeCheck(type, fp, rot); if (cr) return fail(cr); }   // coaster package: buildings cannot overlap coaster track
@@ -1232,6 +1404,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     }
     delete RT.bq[o.id];
     if (Z.Coaster && o.kind === 'building' && BD[o.type] && BD[o.type].coasterStation) Z.Coaster.onStationRemoved(o);
+    if (Z.Boats && o.kind === 'building' && BD[o.type] && BD[o.type].boats) Z.Boats.onPierRemoved(o);
+    if (Z.Resort && Z.Resort.onObjectRemoved) Z.Resort.onObjectRemoved(o);
     bus.emit('objectRemoved', o);
   }
   function bulldoze(i, j, opts) {
@@ -1363,7 +1537,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           if (W.terrain[t] === WATER && op.o.type !== 'ice_floe') return 'That spot is now water';
           if (S.tileEnc[t]) inEnc = true;
         }
-        if (op.o.kind === 'building' && inEnc) return 'That spot is now inside an enclosure';
+        if (op.o.kind === 'building' && inEnc && !sn.def.inEnclosure) return 'That spot is now inside an enclosure';
         if (op.o.kind === 'scenery' && inEnc && sn.def.inEnclosure === false) return 'That spot is now inside an enclosure';
         var fp = sn.fp;
         for (var a = 0; a < fp.w; a++) for (var b = 0; b < fp.h; b++) {
@@ -1826,12 +2000,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var spCount = 0, seen = {};
     for (var k = 0; k < S.animals.length; k++) { var a = S.animals[k]; if (!seen[a.species] && a.enc) { seen[a.species] = 1; spCount++; } }
     RT.speciesCount = spCount;
-    var ap = 0; for (k = 0; k < S.animals.length; k++) { var q = S.animals[k]; if (q.enc && q.happiness > 40) ap += aAppeal(q); } RT.appeal = ap;
+    var ap = 0; for (k = 0; k < S.animals.length; k++) { var q = S.animals[k]; if (q.enc && q.happiness > 40) { var qb = Z.Resort ? Z.Resort.enclosureBonus(RT.eMap[q.enc]) : null; ap += aAppeal(q) * (qb && qb.isLuxury ? qb.appealMul : 1); } } RT.appeal = ap;
     var attr = gxAttractionInfo(true), rideCount = attr.rides, arcadeCount = attr.arcades;
     var coasterValue = Z.Coaster ? Z.Coaster.valueBonus() : 0;
     var rideRaw = rideCount * 0.8 + arcadeCount * 0.35 + coasterValue;
     var rideValue = 4.5 * (1 - Math.exp(-rideRaw / 4.5));
-    return 6 + S.rating * 3.5 + Math.min(8, spCount) * 0.9 + rideValue + (Z.Monorail ? Z.Monorail.valueBonus() : 0);
+    return 6 + S.rating * 3.5 + Math.min(8, spCount) * 0.9 + rideValue + (Z.Monorail ? Z.Monorail.valueBonus() : 0) + (Z.Safari && Z.Safari.arrivalBonus ? Z.Safari.arrivalBonus() * 0.08 : 0);
   }
 
   // ---- visit-plan helpers (all durations are in GAME hours, derived from DAY_SECONDS) ----
@@ -1928,7 +2102,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (g.state === 'ride' && g.sfv && Z.Safari) Z.Safari.release(g);   // safari package: step off the truck or boat
     else if (g.state === 'ride' && g.coasterTrain && Z.Coaster) Z.Coaster.release(g);   // coaster package: step off the train
     else if (g.state === 'ride' && g.rtr && Z.Monorail) Z.Monorail.release(g);   // monorail package: step off the train (alights at the nearest path)
-    if (g.state === 'boat' && Z.Boats) Z.Boats.release(g);   // boats package: leave the boat trip
+    if (Z.Boats) Z.Boats.release(g);   // boats package: leave the ferry/boat trip or pier queue/plan
     if (g.state === 'use' && g.ubid) { var q = RT.bq[g.ubid]; if (q && q.use > 0) q.use--; g.ubid = 0; }
     if (g.state === 'queue' && g.gid) { var q2 = RT.bq[g.gid]; if (q2) { var k = q2.q.indexOf(g.id); if (k >= 0) q2.q.splice(k, 1); } }
     if (g.state === 'sit' && g.bid) { if (RT.benchOcc[g.bid] > 0) RT.benchOcc[g.bid]--; g.x = cxOf(g.ti) + g.lo * 0.5; g.z = czOf(g.ti); }
@@ -1986,7 +2160,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var d = aDanger(an), comp = Math.round(350 * d * rng.range(0.8, 1.4));
     an.hurtT = 5;
     spend(comp, 'other'); S.stats.injuries++; S.stats.compensation += comp;
-    S.panic = Math.min(2, (S.panic || 0) + 0.3); S.reputation = clamp(S.reputation - 3, 0, 100);
+    var aura = Z.Resort ? Z.Resort.securityAura(g.x, g.z) : null;
+    S.panic = Math.min(2, (S.panic || 0) + 0.3 * (aura ? aura.panicDamp : 1)); S.reputation = clamp(S.reputation - 3, 0, 100);
     g.mood -= 40; g.happiness = Math.min(g.happiness, 8);
     msg('A guest was hurt by ' + an.name + ' the ' + lc(SP[an.species].name) + '! The park paid ' + fmt(comp) + ' in compensation.', 'bad');
     bus.emit('injury', { guest: g, animal: an, compensation: comp });
@@ -2195,8 +2370,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           pickBuilding(g, bt.fun, 'act', (actRoll - baseActChance) / bargainChance)) return;
       }
     }
+    if (Z.Safari && Z.Safari.choose(g)) return;   // safari package: truck, boat or balloon ride (top attraction!)
     if (Z.Monorail && Z.Monorail.choose(g)) return;   // monorail package: tour ride
-    if (Z.Safari && Z.Safari.choose(g)) return;   // safari package: truck or boat ride
     if (g.strollNext) { g.strollNext = 0; if (gxStroll(g)) return; }
     if (!g.done && pickExhibit(g)) return;
     if (g.fun < 40) say(g, 'bored');
@@ -2240,6 +2415,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (g.al[kind] > 0) g.al[kind]--;
       var cat = (def.type === 'food' || def.type === 'drink') ? 'food' : (def.type === 'toilet' ? 'other' : 'shops');
       earn(price, cat, g.x, g.z); o.income = (o.income || 0) + price;
+      if (def.resort && price > 0 && Z.Resort) Z.Resort.recordSpend(o, price);
     }
     q.use++; g.state = 'use'; g.ubid = o.id; g.speed = 0; g.seenB[o.id] = 1;
     g.wt = def.rideKind === 'coaster' ? 11 : def.type === 'ride' ? 9 : def.type === 'arcade' ? 5 : def.type === 'food' ? (kind === 'treat' ? 3 : 6) : def.type === 'toilet' ? 4 : def.type === 'drink' ? 3 : 4;
@@ -2463,7 +2639,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     // tile dirt
     if (S.dirt[g.ti] > 110 && rng.chance(0.15)) { say(g, 'dirty'); g.mood -= 1.5; }
     // passing the lab window: small donations to the research fund
-    if (RT.labNear[g.ti] && g.state === 'walk' && g.money > 3 && rng.chance(0.02)) { var da = rng.int(1, 3); g.money -= da; g.spent += da; labFunding(da); }
+    if (RT.labNear[g.ti] && g.state === 'walk' && g.money > 3 && rng.chance(0.02 * (420 / DAY_SECONDS))) { var da = rng.int(1, 3); g.money -= da; g.spent += da; labFunding(da); }
     if (g.state === 'walk' && S.dirt[g.ti] > 200) g.mood -= 0.5 * a;
     // scenery: walking through a pretty, clean park is a pleasure in itself
     var pretty = Math.min(1, RT.gaes[g.ti] / 4) * (1 - Math.min(1, S.dirt[g.ti] / 160));
@@ -2481,6 +2657,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       var gd = RT.guides[k], dx = gd.x - g.x, dz = gd.z - g.z;
       if (dx * dx + dz * dz < 144) { target += 8; g.fun = Math.min(100, g.fun + 1 * a); break; }
     }
+    var rAura = Z.Resort ? Z.Resort.securityAura(g.x, g.z) : null;
+    if (rAura && rAura.protected) target += rAura.safetyBonus * 0.5;
     if (RT.guestCrowd > 1.1) target -= (RT.guestCrowd - 1.1) * 6;
     g.happiness += (clamp(target, 0, 100) - g.happiness) * Math.min(1, 0.35 * a);
     if (WX.fun) g.happiness += WX.fun * a;
@@ -2509,18 +2687,18 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (g.rleave) {
         if (g.state === 'walk' && !g.gt) { g.rleave = 0; startLeaving(g); return; }
       } else {
-        var leave = false;
-        if (!S.open || S.time >= CLOSE_T - 0.004) leave = true;
+        var leave = false, stayOvernight = !!(S.open && Z.Resort && Z.Resort.shouldStayOvernight(g));
+        if (!S.open || (!stayOvernight && S.time >= CLOSE_T - 0.004)) leave = true;
         else if (g.stay <= 0) {
           // still keen and still things unseen: stay a little longer (twice at most, never past closing)
           if (!g.done && (g.ext || 0) < 2 && g.nSeen < Math.ceil(g.thor * vc) && g.happiness > 45 && g.energy > 15 && S.time < CLOSE_T - 0.06) { g.ext = (g.ext || 0) + 1; g.stay += hr * 1.3; g.stay0 += hr * 1.3; }
-          else leave = true;
+          else if (!stayOvernight) leave = true;
         } else {
           if (!g.done && vc > 0 && g.nSeen >= Math.ceil(g.thor * vc)) { g.done = 1; g.stay = Math.min(g.stay, hr * rng.range(0.35, 1.0)); }
           if (g.happiness < 14 && g.stay < g.stay0 * 0.85) leave = true;
           else if ((g.hunger > 94 || g.thirst > 97) && g.stay < g.stay0 * 0.8) leave = true;      // went home hungry
-          else if (g.energy < 6 && g.nbt > 0) leave = true;
-          else if (S.time > CLOSE_T - 0.14) {
+          else if (g.energy < 6 && g.nbt > 0 && !stayOvernight) leave = true;
+          else if (!stayOvernight && S.time > CLOSE_T - 0.14) {
             var fe = getField('exit'), de = fe ? fe[g.ti] : 0; if (de === INF) de = isParkConnected(g.ti) ? 35 : 0;
             if (S.time + (de * TILE / (g.bs * 1.2)) / DAY_SECONDS > CLOSE_T - 0.01 - (g.lj === undefined ? (g.lj = rng.range(0, 0.07)) : g.lj)) leave = true;
           }
@@ -2553,7 +2731,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
             var bk = RT.bunkers.length ? pickBunker(g, an) : null;
             g.state = 'flee'; g.glide = 0; g.fx = an.x; g.fz = an.z; g.ni = -1;
             if (bk) { g.gt = 'bunker'; g.gid = bk.id; g.dk = 'b' + bk.id; g.fleeT = 25; g.mood -= 2; }
-            else { g.gt = ''; g.dk = ''; g.fleeT = 7; g.mood -= RT.secCount > 0 ? 6 : 12; g.happiness -= 6; }
+            else { var pd = rAura ? rAura.panicDamp : 1; g.gt = ''; g.dk = ''; g.fleeT = 7; g.mood -= (RT.secCount > 0 ? 6 : 12) * pd; g.happiness -= 6 * pd; }
           }
           break;
         }
@@ -2597,9 +2775,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     else if (g.state === 'queue') {
       g.idle = 0; g.wt += a;
       var qObj = g.gid ? RT.oById.get(g.gid) : null;
-      var qLim = Math.max(Z.Monorail ? Z.Monorail.queueLimit(g) : 22, Z.Safari ? Z.Safari.queueLimit(g) : 0, (qObj && BD[qObj.type] && BD[qObj.type].coasterStation) ? 45 : 0);
-      if (g.wt > qLim) {   // monorail/safari/coaster package: platforms & stations are allowed a longer wait
+      var qLim = Math.max(Z.Monorail ? Z.Monorail.queueLimit(g) : 22, Z.Safari ? Z.Safari.queueLimit(g) : 0, Z.Boats ? Z.Boats.queueLimit(g) : 0, (qObj && BD[qObj.type] && BD[qObj.type].coasterStation) ? 65 : 0);
+      if (g.wt > qLim) {   // monorail/safari/coaster/boats package: platforms, stations & piers are allowed a longer wait
         var q = RT.bq[g.gid]; if (q) { var qi = q.q.indexOf(g.id); if (qi >= 0) q.q.splice(qi, 1); }
+        if (Z.Boats) Z.Boats.release(g);
         g.state = 'walk'; g.glide = 0; g.gt = ''; g.dk = ''; g.ni = -1; g.mood -= 2; g.nbuy = hr * 0.2; say(g, 'crowded');
       }
     } else if (g.state === 'sit') {
@@ -2614,7 +2793,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var dx = g.x - g.ix, dz = g.z - g.iz;
     if (dx * dx + dz * dz < 0.25) g.idle += a; else g.idle = 0;
     g.ix = g.x; g.iz = g.z; g.gAge += a;
-    if (g.idle > 4 || g.gAge > 70) {
+    if (g.idle > 4 || g.gAge > 160) {
       g.idle = 0; g.gAge = 0; g.ni = -1; g.unr++;
       var t = tileOf(g.x, g.z); if (S.path[t]) { g.ti = t; }
       if (g.state !== 'leave') { g.gt = ''; g.dk = ''; g.nbuy = 0; }
@@ -2644,7 +2823,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (E.babies > 0 && rng.chance(0.12)) say(g, 'baby', e.species[0]);
       if (q > 0.7) {
         if (rng.chance(0.1)) say(g, 'greatExhibit', e.species[0]);
-        if (g.money > 2 && rng.chance(0.008 * a * (RT.hasEdu ? 1.6 : 1) * (onPlat ? 1.5 : 1))) {
+        if (g.money > 2 && rng.chance(0.008 * a * (420 / DAY_SECONDS) * (RT.hasEdu ? 1.6 : 1) * (onPlat ? 1.5 : 1))) {
           var amt = Math.min(g.money, Math.round((1 + Math.floor(rng.next() * 3)) * (RT.hasEdu ? 1.5 : 1)));
           g.money -= amt; g.spent += amt; earn(amt, 'donations', g.x, g.z); S.stats.donations += amt; g.mood += 1.5;
         }
@@ -2653,6 +2832,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   function guestStep(g, dt) {
+    if (g.state === 'resort_sleep') return;
     if (!RT.gocc) gxGrid();
     if (!g.al) gxPlan(g, gxHr(), 0);                       // guest from an older save: give them a visit plan
     if (g.pv !== RT.pathVer) { if (revalidateGuest(g) === false) return; }
@@ -2701,7 +2881,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     occ.fill(0); stand.fill(0); targ.fill(0); head.fill(-1);
     for (k = 0; k < gs.length && k < nxt.length; k++) {
       var g = gs[k], t = tileOf(g.x, g.z), s = g.state;
-      if (s === 'ride' || s === 'boat') continue;   // boats package: aboard a boat or helicopter; monorail package: riders are up in the carriages
+      if (s === 'ride' || s === 'boat' || s === 'resort_sleep') continue;   // boats package: aboard a boat or helicopter; monorail package: riders are up in the carriages; resort: sleeping indoors
       if (occ[t] < 255) occ[t]++;
       nxt[k] = head[t]; head[t] = k;
       if (s === 'watch' || s === 'queue' || s === 'use' || s === 'sit') { if (stand[t] < 255) stand[t]++; }
@@ -2712,7 +2892,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (var id in RT.bq) {
       var q = RT.bq[id], o = RT.oById.get(+id);
       if (!o || o.kind !== 'building') { delete RT.bq[id]; continue; }
-      if (BD[o.type].coasterStation) continue;   // coaster package: trains board from RT.bq[id].q directly
+      if (BD[o.type].coasterStation || BD[o.type].boats || BD[o.type].safari) continue;   // coaster, boats & safari packages: vehicles board from RT.bq[id].q directly
       var cap = BD[o.type].capacity;
       while (q.q.length && q.use < cap) {
         var gq = RT.gById.get(q.q.shift());
@@ -3190,7 +3370,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           if (f.attackers.indexOf(a.id) < 0 && f.defenders.indexOf(a.id) < 0) f.attackers.push(a.id);
           a.state = 'fight'; a.fid = f.id; a.tg = ''; a.speed = 0;
         } else {
-          a.state = 'run'; animalMove(a, dt, sp.speed * fxOf(a).speed * (a.injured ? 0.65 : 1) * 1.7 * 1.12);
+          a.state = 'run'; animalMove(a, dt, sp.speed * fxOf(a).speed * (a.injured ? 0.65 : 1) * 2.8 * 1.12);
         }
         return;
       }
@@ -3203,7 +3383,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     }
     if (a.hunt > 40) { a.tg = ''; a.state = 'idle'; a.st = rng.range(3, 6); a.speed = 0; return; }
     a.state = 'run';
-    animalMove(a, dt, sp.speed * fxOf(a).speed * (a.injured ? 0.65 : 1) * 1.7 * 1.12);
+    animalMove(a, dt, sp.speed * fxOf(a).speed * (a.injured ? 0.65 : 1) * 2.8 * 1.12);
   }
   function fleeFrom(a, enc, hx, hz) {
     var best = -1, bd = -1;
@@ -3297,10 +3477,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (a.state === 'escaped') { escapedStep(a, dt, sp); return; }
     var enc = RT.eMap[a.enc], E = enc && RT.encx[a.enc];
     if (!enc || !E) return;
-    var sleeping = a.state === 'sleep';
-    a.hunger = Math.min(100, a.hunger + (sleeping ? 0.08 : 0.22) * dt);
-    a.thirst = Math.min(100, a.thirst + (sleeping ? 0.12 : 0.3) * dt);
-    a.energy = clamp(a.energy + (sleeping ? 1.2 : -0.12) * dt, 0, 100);
+    var sleeping = a.state === 'sleep', needMul = 420 / DAY_SECONDS;
+    a.hunger = Math.min(100, a.hunger + (sleeping ? 0.08 : 0.22) * needMul * dt);
+    a.thirst = Math.min(100, a.thirst + (sleeping ? 0.12 : 0.3) * needMul * dt);
+    a.energy = clamp(a.energy + (sleeping ? 1.2 : -0.12 * needMul) * dt, 0, 100);
     if (a.hunger >= 95 || a.thirst >= 95) a.health -= (a.thirst >= 95 ? 0.12 : 0.08) * dt;
     else if (a.sick) a.health -= 0.05 * dt;
     else if (a.injured) a.health -= 0.03 * dt;
@@ -3360,7 +3540,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         break;
       case 'walk': case 'run': case 'swim': {
         if (a.tg === 'hunt' || a.tg === 'fight_rival') { huntStep(a, dt, enc, E, sp); break; }
-        var spd = sp.speed * fxOf(a).speed * (a.baby ? 0.8 : 1) * (a.injured ? 0.65 : 1) * (a.state === 'run' ? 1.7 : a.state === 'swim' ? 0.6 : 0.75);
+        var spd = sp.speed * fxOf(a).speed * (a.baby ? 0.8 : 1) * (a.injured ? 0.65 : 1) * (a.state === 'run' ? 2.8 : a.state === 'swim' ? 1.2 : 1.6);
         if (inWater && a.state !== 'swim') spd *= 0.7;
         if (animalMove(a, dt, spd)) {
           var tg = a.tg;
@@ -3457,7 +3637,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var adg = aDanger(a), limit = adg >= 2 ? (RT.secCount > 0 ? 100 : 200) : (RT.secCount > 0 || RT.keeperCount > 0 ? 300 : 150);
     if (a.hurtT > 0) a.hurtT -= dt;
     if (a.esc > limit) { recapture(a, 'The response team'); return; }
-    var spdE = sp.speed * fxOf(a).speed * 1.1;
+    var spdE = sp.speed * fxOf(a).speed * 2.2;
     if (adg >= 2) {
       // a loose big predator picks out the nearest guest who has not taken cover and runs them down
       a.lk = (a.lk || 0) - dt;
@@ -3470,7 +3650,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         a.lg = bg ? bg.id : 0;
       }
       var tg = a.lg ? RT.gById.get(a.lg) : null;
-      if (tg && !tg.shel) { a.tx = tg.x; a.tz = tg.z; spdE = sp.speed * fxOf(a).speed * 1.35; a.state = 'escaped'; animalMove(a, dt, spdE); return; }
+      if (tg && !tg.shel) { a.tx = tg.x; a.tz = tg.z; spdE = sp.speed * fxOf(a).speed * 2.8; a.state = 'escaped'; animalMove(a, dt, spdE); return; }
     }
     var arrived = animalMove(a, dt, spdE);
     if (arrived) {
@@ -3506,7 +3686,15 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   // ====================== STAFF ======================
-  function staffSpeed(s) { return s.type === 'security' ? 2.7 : s.type === 'mechanic' ? 2.5 : s.type === 'cleaner' ? 1.9 : 2.2; }
+  function staffSpeed(s) {
+    return s.type === 'resort_guard' ? 2.7 * 1.25
+      : s.type === 'security' ? 2.7
+      : s.type === 'electrician' ? 2.6
+      : s.type === 'mechanic' ? 2.5
+      : s.type === 'cleaner' ? 1.9
+      : s.type === 'handyman' ? 1.85
+      : 2.2;
+  }
   function walkRoute(s, dt) {
     var r = s.route;
     if (!r || s.ri >= r.length) { s.speed = 0; return true; }
@@ -3569,7 +3757,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (var k = 0; k < RT.escaped.length; k++) {
       var a = RT.escaped[k];
       if (a.er && a.er.realm !== 'land') continue;
-      if (s.type !== 'security' && aDanger(a) >= 2) continue;
+      if (s.type !== 'security' && s.type !== 'resort_guard' && aDanger(a) >= 2) continue;
       if (a.claim && a.claim !== s.id && RT.sById.has(a.claim)) continue;
       return true;
     }
@@ -3684,13 +3872,25 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var sc0 = RT.comp[s.ti], pool = sc0 ? pt.filter(function (c) { return RT.comp[c] === sc0; }) : pt;
     if (!pool.length) return false;
     var tgt = pool[Math.floor(rng.next() * pool.length)], hi = s.home % N, hj = (s.home - hi) / N;
-    for (var k = 0; k < 6; k++) {
-      var c = pool[Math.floor(rng.next() * pool.length)], ci = c % N, cj = (c - ci) / N;
-      if (Math.abs(ci - hi) + Math.abs(cj - hj) < 26) { tgt = c; break; }
+    if (s.type === 'resort_guard') {
+      var rPool = [];
+      for (var ro = 0; ro < S.objects.length; ro++) {
+        var rob = S.objects[ro];
+        if (!rob || rob.kind !== 'building' || !BD[rob.type] || !BD[rob.type].resort) continue;
+        var rfp = frontPathTiles(rob);
+        for (var rf = 0; rf < rfp.length; rf++) if (!sc0 || RT.comp[rfp[rf]] === sc0) rPool.push(rfp[rf]);
+      }
+      if (rPool.length) tgt = rPool[Math.floor(rng.next() * rPool.length)];
+    }
+    if (tgt === pool[0] || s.type !== 'resort_guard') {
+      for (var k = 0; k < 6; k++) {
+        var c = pool[Math.floor(rng.next() * pool.length)], ci = c % N, cj = (c - ci) / N;
+        if (Math.abs(ci - hi) + Math.abs(cj - hj) < 26) { tgt = c; break; }
+      }
     }
     var r = findRoute(s.ti, function (t) { return t === tgt; });
     if (!r) return false;
-    s.tk = { k: 'patrol', ph: 'go', t: 0, chk: 1 }; s.route = r; s.ri = 0; s.task = s.type === 'guide' ? 'Leading a tour' : s.type === 'security' ? 'On patrol' : (s.type === 'keeper' || s.type === 'vet' || s.type === 'cleaner' || s.type === 'mechanic') ? 'Patrolling (radio ready)' : 'Walking the paths';
+    s.tk = { k: 'patrol', ph: 'go', t: 0, chk: 1 }; s.route = r; s.ri = 0; s.task = s.type === 'guide' ? 'Leading a tour' : s.type === 'resort_guard' ? 'Guarding the resort' : s.type === 'security' ? 'On patrol' : (s.type === 'keeper' || s.type === 'vet' || s.type === 'cleaner' || s.type === 'mechanic' || s.type === 'handyman' || s.type === 'electrician') ? 'Patrolling (radio ready)' : 'Walking the paths';
     return true;
   }
 
@@ -3700,7 +3900,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (var k = 0; k < RT.escaped.length; k++) {
       var a = RT.escaped[k];
       if (a.er && a.er.realm !== 'land') continue;   // realms package: boats and drone teams handle these
-      if (s.type !== 'security' && aDanger(a) >= 2) continue;
+      if (s.type !== 'security' && s.type !== 'resort_guard' && aDanger(a) >= 2) continue;
       if (a.claim && a.claim !== s.id && RT.sById.has(a.claim)) continue;
       a.claim = s.id;
       s.tk = { k: 'cap', a: a.id, ph: 'go', t: 0, rr: 0 };
@@ -3723,10 +3923,92 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     return false;
   }
 
+  function pickBreachedEnc(s, sc0, preferElec) {
+    var best = null, bs = -1e9;
+    for (var k = 0; k < S.enclosures.length; k++) {
+      var e = S.enclosures[k];
+      if (!(e.breach > 0) || !e.viewTiles.length || !encReachesComp(e, sc0)) continue;
+      if (claimed('e' + e.id, s)) continue;
+      var E = RT.encx[e.id], isElec = !!(E && E.elec);
+      var dx = e.cx - s.x, dz = e.cz - s.z, dist = Math.sqrt(dx * dx + dz * dz);
+      var sc = (preferElec && isElec ? 1000 : 0) + (e.animals.length ? 100 : 0) - dist * 0.01;
+      if (!best || sc > bs) { best = e; bs = sc; }
+    }
+    return best;
+  }
+  function assignPowerTask(s, sc0, allowCut, nodeGenDur, cutDur) {
+    if (!Z.Power || !Z.Power.pickPowerTarget) return false;
+    var pt = Z.Power.pickPowerTarget(s, sc0, claimed, allowCut);
+    if (!pt) return false;
+    var r = findRoute(s.ti, function (t) { return t === pt.tile; });
+    if (!r) return false;
+    RT.claim[pt.claimKey] = { by: s.id, until: S.day + S.time + 0.4 };
+    var dur = pt.kind === 'cut' ? (cutDur !== undefined ? cutDur : nodeGenDur) : nodeGenDur;
+    s.tk = { k: 'power', target: pt, claimKey: pt.claimKey, ph: 'go', dur: dur };
+    s.route = r; s.ri = 0;
+    s.task = (pt.kind === 'cut' ? 'Restoring ' : 'Repairing ') + (pt.name || 'power');
+    return true;
+  }
+  function assignFenceTask(s, sc0, preferElec, dur) {
+    var e = pickBreachedEnc(s, sc0, preferElec);
+    if (!e) return false;
+    var vs = new Set(e.viewTiles), r = findRoute(s.ti, function (t) { return vs.has(t); });
+    if (!r) return false;
+    RT.claim['e' + e.id] = { by: s.id, until: S.day + S.time + 0.4 };
+    s.tk = { k: 'fence', enc: e.id, ph: 'go', dur: dur };
+    s.route = r; s.ri = 0;
+    s.task = 'Repairing fence at ' + e.name;
+    return true;
+  }
+  function assignCoasterTask(s, sc0, dur, targetCond) {
+    if (!Z.Coaster || !Z.Coaster.pickMechanicTarget) return false;
+    var mt = Z.Coaster.pickMechanicTarget(s, sc0, claimed);
+    if (!mt) return false;
+    var mSet = new Set(mt.tiles), rm = findRoute(s.ti, function (t) { return mSet.has(t); });
+    if (!rm) return false;
+    RT.claim['c' + mt.station.id] = { by: s.id, until: S.day + S.time + 0.4 };
+    s.tk = { k: 'coaster', id: mt.station.id, ph: 'go', broken: mt.broken, dur: dur, targetCond: targetCond };
+    s.route = rm; s.ri = 0;
+    s.task = (mt.broken ? 'Repairing ' : 'Inspecting ') + BD[mt.station.type].name;
+    return true;
+  }
+  function assignCleanTask(s, dur) {
+    var mask = RT.binMask || (RT.binMask = new Uint8Array(NN)); mask.fill(0);
+    var bins = RT.byType.bin, ad = [], k;
+    for (k = 0; k < bins.length; k++) if ((bins[k].fill || 0) >= 10) { ad.length = 0; adjacentPathTiles(bins[k], ad); for (var q = 0; q < ad.length; q++) mask[ad[q]] = 1; }
+    var rc = findRoute(s.ti, function (t) { return (S.dirt[t] >= 40 || mask[t]) && !RT.claim['t' + t]; });
+    if (!rc) return false;
+    var tgt = rc.length ? rc[rc.length - 1] : s.ti;
+    RT.claim['t' + tgt] = { by: s.id, until: S.day + S.time + 0.1 };
+    s.tk = { k: 'clean', ph: 'go', t: 0, tile: tgt, dur: dur }; s.route = rc; s.ri = 0; s.task = 'Sweeping the paths';
+    return true;
+  }
+  function urgentTaskReady(s, scP) {
+    if (s.type === 'keeper') return keeperHasUrgentTask(s);
+    if (s.type === 'vet') return !!pickVetAnimal(s, scP);
+    if (s.type === 'cleaner') return hasCleanerWork(scP);
+    if (s.type === 'electrician') {
+      return !!(Z.Power && Z.Power.hasUrgentPowerWork && Z.Power.hasUrgentPowerWork(s, scP, claimed, true))
+        || !!pickBreachedEnc(s, scP, true);
+    }
+    if (s.type === 'mechanic') {
+      return !!(Z.Coaster && Z.Coaster.hasUrgentMechanicWork && Z.Coaster.hasUrgentMechanicWork(s, scP, claimed))
+        || !!(Z.Power && Z.Power.hasUrgentPowerWork && Z.Power.hasUrgentPowerWork(s, scP, claimed, false))
+        || !!pickBreachedEnc(s, scP, false);
+    }
+    if (s.type === 'handyman') {
+      return !!pickBreachedEnc(s, scP, false)
+        || !!(Z.Coaster && Z.Coaster.hasUrgentMechanicWork && Z.Coaster.hasUrgentMechanicWork(s, scP, claimed))
+        || !!(Z.Power && Z.Power.hasUrgentPowerWork && Z.Power.hasUrgentPowerWork(s, scP, claimed, true))
+        || hasCleanerWork(scP);
+    }
+    return false;
+  }
+
   function assignTask(s) {
     if (!staffOnPath(s)) return;
     var k, a, e, sc0 = RT.comp[s.ti];
-    if (RT.escaped.length && (s.type === 'security' || (s.type === 'keeper' && RT.secCount === 0))) { if (tryRecapture(s)) return; }
+    if (RT.escaped.length && (s.type === 'security' || s.type === 'resort_guard' || (s.type === 'keeper' && RT.secCount === 0))) { if (tryRecapture(s)) return; }
     if (s.type === 'keeper') {
       var best = pickKeeperEnc(s, sc0);
       if (best) {
@@ -3749,15 +4031,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         }
       }
     } else if (s.type === 'cleaner') {
-      var mask = RT.binMask || (RT.binMask = new Uint8Array(NN)); mask.fill(0);
-      var bins = RT.byType.bin, ad = [];
-      for (k = 0; k < bins.length; k++) if ((bins[k].fill || 0) >= 10) { ad.length = 0; adjacentPathTiles(bins[k], ad); for (var q = 0; q < ad.length; q++) mask[ad[q]] = 1; }
-      var rc = findRoute(s.ti, function (t) { return (S.dirt[t] >= 40 || mask[t]) && !RT.claim['t' + t]; });
-      if (rc) {
-        var tgt = rc.length ? rc[rc.length - 1] : s.ti;
-        RT.claim['t' + tgt] = { by: s.id, until: S.day + S.time + 0.1 };
-        s.tk = { k: 'clean', ph: 'go', t: 0, tile: tgt }; s.route = rc; s.ri = 0; s.task = 'Sweeping the paths'; return;
-      }
+      if (assignCleanTask(s, 1.6)) return;
     } else if (s.type === 'guide') {
       var cands = [];
       for (k = 0; k < S.enclosures.length; k++) if (S.enclosures[k].animals.length && S.enclosures[k].viewTiles.length && encReachesComp(S.enclosures[k], sc0)) cands.push(S.enclosures[k]);
@@ -3766,16 +4040,18 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         var vs3 = new Set(e.viewTiles), r3 = findRoute(s.ti, function (t) { return vs3.has(t); });
         if (r3) { s.tk = { k: 'tour', ph: 'go', t: rng.range(8, 14) }; s.route = r3; s.ri = 0; s.task = 'Guiding visitors at ' + e.name; return; }
       }
-    } else if (s.type === 'mechanic' && Z.Coaster && Z.Coaster.pickMechanicTarget) {
-      var mt = Z.Coaster.pickMechanicTarget(s, sc0, claimed);
-      if (mt) {
-        var mSet = new Set(mt.tiles), rm = findRoute(s.ti, function (t) { return mSet.has(t); });
-        if (rm) {
-          RT.claim['c' + mt.station.id] = { by: s.id, until: S.day + S.time + 0.4 };
-          s.tk = { k: 'coaster', id: mt.station.id, ph: 'go', broken: mt.broken }; s.route = rm; s.ri = 0;
-          s.task = (mt.broken ? 'Repairing ' : 'Inspecting ') + BD[mt.station.type].name; return;
-        }
-      }
+    } else if (s.type === 'electrician') {
+      if (assignPowerTask(s, sc0, true, 1.8, 2.5)) return;
+      if (assignFenceTask(s, sc0, true, 2.0)) return;
+    } else if (s.type === 'mechanic') {
+      if (assignCoasterTask(s, sc0, 2.4, 100)) return;
+      if (assignPowerTask(s, sc0, false, 3.0, 3.0)) return;
+      if (assignFenceTask(s, sc0, false, 2.5)) return;
+    } else if (s.type === 'handyman') {
+      if (assignFenceTask(s, sc0, false, 5.5)) return;
+      if (assignCoasterTask(s, sc0, 5.5, 90)) return;
+      if (assignPowerTask(s, sc0, true, 6.0, 6.0)) return;
+      if (assignCleanTask(s, 2.5)) return;
     }
     if (!startPatrol(s)) { s.tk = null; s.state = 'idle'; s.speed = 0; s.task = 'Waiting for work'; }
   }
@@ -3785,17 +4061,13 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (Z.Boats && Z.Boats.staffTravelling(s)) return;   // boats package: aboard a boat or helicopter
     var tk = s.tk, a, enc, E;
     if (s.sickUntil > S.day + S.time) { if (s.tk || s.route || s.task !== 'Off sick') releaseClaims(s); s.tk = null; s.route = null; s.speed = 0; s.state = 'idle'; s.task = 'Off sick'; return; }
-    if (tk && s.type === 'security' && RT.escaped.length && (tk.k === 'patrol' || tk.k === 'tour')) { s.tk = null; tk = null; s.wt = 0; }
-    if (tk && tk.k === 'patrol' && (s.type === 'keeper' || s.type === 'vet' || s.type === 'cleaner' || s.type === 'mechanic')) {
+    if (tk && (s.type === 'security' || s.type === 'resort_guard') && RT.escaped.length && (tk.k === 'patrol' || tk.k === 'tour')) { s.tk = null; tk = null; s.wt = 0; }
+    if (tk && tk.k === 'patrol' && (s.type === 'keeper' || s.type === 'vet' || s.type === 'cleaner' || s.type === 'mechanic' || s.type === 'handyman' || s.type === 'electrician')) {
       tk.chk = (tk.chk === undefined ? 1 : tk.chk) - dt;
       if (tk.chk <= 0) {
         tk.chk = s.type === 'cleaner' ? 1.5 : 1.0;
         var st0 = tileOf(s.x, s.z), scP = RT.comp[S.path[st0] ? st0 : s.ti];
-        var urgent = s.type === 'keeper' ? keeperHasUrgentTask(s)
-          : s.type === 'vet' ? !!pickVetAnimal(s, scP)
-          : s.type === 'mechanic' ? !!(Z.Coaster && Z.Coaster.hasUrgentMechanicWork && Z.Coaster.hasUrgentMechanicWork(s, scP, claimed))
-          : hasCleanerWork(scP);
-        if (urgent) { s.tk = null; tk = null; s.route = null; s.wt = 0; }
+        if (urgentTaskReady(s, scP)) { s.tk = null; tk = null; s.route = null; s.wt = 0; }
       }
     }
     if (!tk) {
@@ -3814,7 +4086,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         else { s.state = 'work'; s.speed = 0; tk.t -= dt; if (tk.t <= 0) { s.tk = null; s.wt = 0; } }
         break;
       case 'clean':
-        if (tk.ph === 'go') { if (walkRoute(s, dt)) { tk.ph = 'work'; tk.t = 1.6; } }
+        if (tk.ph === 'go') { if (walkRoute(s, dt)) { tk.ph = 'work'; tk.t = tk.dur || 1.6; } }
         else {
           s.state = 'work'; s.speed = 0; tk.t -= dt;
           if (tk.t <= 0) {
@@ -3847,7 +4119,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
             if (tk.stage === 0) {
               var hadBreach = enc.breach > 0;
               enc.foodLevel = 1; enc.waterLevel = 1;
-              if (hadBreach) { enc.breach = 0; msg(s.name + ' secured the damaged fence at ' + enc.name + '.', 'good', false); }
+              if (hadBreach) { repairEnclosureBreach(enc, s.name); msg(s.name + ' secured the damaged fence at ' + enc.name + '.', 'good', false); }
               encStats(enc);
               tk.stage = 1; tk.t = 1.0; if (enc.poop <= 0) tk.ph = 'out';
             }
@@ -3880,22 +4152,57 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           else if (!s.route) tk.ph = 'chase';
           tk.rr -= dt; if (tk.rr <= 0 && tk.ph === 'go') { tk.rr = 4; var dx = s.x - a.x, dz = s.z - a.z; if (dx * dx + dz * dz > 100) planCapRoute(s, a); }
         } else if (tk.ph === 'chase') {
-          if (walkTo(s, a.x, a.z, dt, staffSpeed(s) * 1.1)) { tk.ph = 'work'; tk.t = s.type === 'security' ? 2 : 3.5; a.held = 1; }
+          if (walkTo(s, a.x, a.z, dt, staffSpeed(s) * 1.1)) { tk.ph = 'work'; tk.t = s.type === 'resort_guard' ? 1.4 : s.type === 'security' ? 2 : 3.5; a.held = 1; }
         } else {
           s.state = 'work'; s.speed = 0; tk.t -= dt;
-          if (tk.t <= 0) { a.held = 0; var who = s.type === 'security' ? 'Security' : s.name + ' the ranger'; s.tk = null; s.wt = 0.5; recapture(a, who); }
+          if (tk.t <= 0) { a.held = 0; var who = (s.type === 'security' || s.type === 'resort_guard') ? 'Security' : s.name + ' the ranger'; s.tk = null; s.wt = 0.5; recapture(a, who); }
         }
         break;
       case 'coaster':
         if (!RT.oById.has(tk.id)) { delete RT.claim['c' + tk.id]; s.tk = null; break; }
         RT.claim['c' + tk.id] = { by: s.id, until: S.day + S.time + 0.4 };
         if (tk.ph === 'go') {
-          if (walkRoute(s, dt)) { tk.ph = 'work'; tk.t = 2.4; s.task = tk.broken ? 'Repairing rollercoaster' : 'Servicing rollercoaster'; }
+          if (walkRoute(s, dt)) { tk.ph = 'work'; tk.t = tk.dur || 2.4; s.task = tk.broken ? 'Repairing rollercoaster' : 'Servicing rollercoaster'; }
         } else {
           s.state = 'work'; s.speed = 0; tk.t -= dt;
           if (tk.t <= 0) {
-            if (Z.Coaster && Z.Coaster.onMechanicRepair) Z.Coaster.onMechanicRepair(tk.id, s.name);
+            if (Z.Coaster && Z.Coaster.onMechanicRepair) Z.Coaster.onMechanicRepair(tk.id, s.name, tk.targetCond);
             delete RT.claim['c' + tk.id]; s.tk = null; s.wt = 0.6; s.task = 'Ready';
+          }
+        }
+        break;
+      case 'power':
+        if (!tk.target || !Z.Power) { if (tk.claimKey) delete RT.claim[tk.claimKey]; s.tk = null; break; }
+        if (tk.target.kind === 'cut' && Z.Power.outageActive && !Z.Power.outageActive()) { delete RT.claim[tk.claimKey]; s.tk = null; s.wt = 0; break; }
+        if (tk.target.kind !== 'cut') {
+          var psNow = Z.Power.state && Z.Power.state();
+          var activeNow = tk.target.kind === 'gen'
+            ? (psNow && psNow.broken && psNow.broken[tk.target.id] && psNow.broken[tk.target.id].eta > S.day + S.time)
+            : (psNow && psNow.nodes && psNow.nodes[tk.target.id] && psNow.nodes[tk.target.id].eta > S.day + S.time);
+          if (!activeNow) { delete RT.claim[tk.claimKey]; s.tk = null; s.wt = 0; break; }
+        }
+        RT.claim[tk.claimKey] = { by: s.id, until: S.day + S.time + 0.4 };
+        if (tk.ph === 'go') {
+          if (walkRoute(s, dt)) { tk.ph = 'work'; tk.t = tk.dur || 2.0; }
+        } else {
+          s.state = 'work'; s.speed = 0; tk.t -= dt;
+          if (tk.t <= 0) {
+            if (Z.Power.onStaffRepair) Z.Power.onStaffRepair(tk.target, s.name);
+            delete RT.claim[tk.claimKey]; s.tk = null; s.wt = 0.5; s.task = 'Ready';
+          }
+        }
+        break;
+      case 'fence':
+        enc = RT.eMap[tk.enc];
+        if (!enc || !(enc.breach > 0)) { delete RT.claim['e' + tk.enc]; s.tk = null; s.wt = 0; break; }
+        RT.claim['e' + enc.id] = { by: s.id, until: S.day + S.time + 0.4 };
+        if (tk.ph === 'go') {
+          if (walkRoute(s, dt)) { tk.ph = 'work'; tk.t = tk.dur || 2.5; }
+        } else {
+          s.state = 'work'; s.speed = 0; tk.t -= dt;
+          if (tk.t <= 0) {
+            if (enc.breach > 0) { repairEnclosureBreach(enc, s.name); msg(s.name + ' repaired the damaged fence at ' + enc.name + '.', 'good', false); }
+            delete RT.claim['e' + enc.id]; s.tk = null; s.wt = 0.3; s.task = 'Ready';
           }
         }
         break;
@@ -3936,6 +4243,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       return !Z.Power || Z.Power.usable(o);
     });
     if (Z.Monorail && Z.Monorail.funCount) b.fun += Z.Monorail.funCount();
+    if (Z.Safari && Z.Safari.funCount) b.fun += Z.Safari.funCount();
     var needed = { food: Math.ceil(ref / 40), drink: Math.ceil(ref / 50), toilet: Math.ceil(ref / 40), bench: Math.ceil(ref / 30), bin: Math.ceil(ref / 25), fun: 1 + Math.floor(ref / 80) };
     var out = {}, sum = 0;
     Object.keys(b).forEach(function (key) { out[key] = { capacity: b[key], needed: needed[key] }; sum += Math.min(1, b[key] / needed[key]); });
@@ -3966,7 +4274,9 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       }
     }
     var completion = Math.min(1, weightedRiders / (ref * 0.35));
-    return 0.35 * (1 - Math.exp(-2.2 * completion)) / (1 - Math.exp(-2.2));
+    var base = 0.35 * (1 - Math.exp(-2.2 * completion)) / (1 - Math.exp(-2.2));
+    var sfBonus = Z.Safari && Z.Safari.ratingBonus ? Z.Safari.ratingBonus() : 0;
+    return Math.min(0.55, base + sfBonus);
   }
   var RATING_WEIGHTS = Object.freeze({ animals: 0.42, welfare: 0.13, guests: 0.13, facilities: 0.12, cleanliness: 0.08, scenery: 0.10 });
   function computeRating() {
@@ -3989,9 +4299,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var aes = (Z.Moats ? Z.Moats.aesthetic() : 0) + (Z.Power ? Z.Power.aesthetic() : 0); for (k = 0; k < S.objects.length; k++) { var o = S.objects[k]; if (o.kind === 'scenery') aes += SC[o.type].aesthetic; }
     var scenery = Math.min(1, aes / 120);
     var w = RATING_WEIGHTS, baseStars = 5 * (w.animals * animalsC + w.welfare * welfare + w.guests * guests + w.facilities * fac + w.cleanliness * clean + w.scenery * scenery), attractionBonus = attractionRatingBonus(ref);
-    var stars = baseStars + attractionBonus - 0.6 * (S.panic || 0);
+    var resortBonus = Z.Resort ? Z.Resort.ratingBonus() : 0;
+    var stars = baseStars + attractionBonus + resortBonus - 0.6 * (S.panic || 0);
     return { animals: animalsC, welfare: welfare, guests: guests, facilities: fac, cleanliness: clean, scenery: scenery, panic: S.panic || 0, stars: clamp(stars, 0, 5), rating: S.rating,
-      weights: w, baseStars: baseStars, collectionCap: null, attractionBonus: attractionBonus,
+      weights: w, baseStars: baseStars, collectionCap: null, attractionBonus: attractionBonus, resortBonus: resortBonus,
       speciesCount: nSp, animalCount: n, serviceDemand: ref, services: facility.services,
       cleanPaths: cleanP, cleanEnclosures: nEncA ? ce / nEncA : 1 };
   }
@@ -4088,7 +4399,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   // ====================== COST SCALING ======================
-  // Days are now 2.8x longer, so a day holds far more guest-hours while upkeep and wages are still charged once a day. To keep profit per game day
+  // Days are now 6x longer (900 s vs 150 s), so a day holds far more guest-hours while upkeep and wages are still charged once a day. To keep profit per game day
   // tight (not trivially positive) the daily running costs in the data are scaled once, in place, at load time, so every UI that reads
   // D.animals[].upkeep, D.buildings[].upkeep and D.staff[].wage shows the real figure.
   var UPKEEP_SCALE = 1.5, WAGE_SCALE = 1.5;
@@ -4100,7 +4411,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   })();
 
   // ====================== DIFFICULTY ======================
-  var DEBT_LIMIT = -5000, DEBT_GRACE = 0.12;   // the bank calls in debts below -5000, after a grace period of 0.12 days (about 50 s at 1x)
+  var DEBT_LIMIT = -5000, DEBT_GRACE = 0.12;   // the bank calls in debts below -5000, after a grace period of 0.12 days (about 108 s at 1x)
   var EV = { amber: 1 };                        // multipliers from active events that are not part of WX
   function difficultyDef(id) { for (var k = 0; k < D.difficulties.length; k++) if (D.difficulties[k].id === id) return D.difficulties[k]; return null; }
   // Sets S.difficulty and fills DIFF. With a truthy `fresh` (new game only) also sets the starting money.
@@ -4184,7 +4495,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var w = S.weather;
     if (w.type === 'storm' && rng.chance(0.12 * w.intensity)) {
       var cand = S.enclosures.filter(function (e) { return e.animals.length && !(e.breach > 0) && !(Z.Moats && Z.Moats.fenceless(e)) && !(Z.Realms && Z.Realms.noBreach(e)); });
-      if (cand.length) { var e = rng.pick(cand); e.breach = 1; msg('Lightning has brought down a fence panel at ' + e.name + '. It is open to the elements until repaired, so the dinosaurs could slip out!', 'bad'); }
+      if (cand.length) { var e = rng.pick(cand); breachEnclosure(e); msg('Lightning has brought down a fence panel at ' + e.name + '. It is open to the elements until repaired, so the dinosaurs could slip out!', 'bad'); }
     }
   }
 
@@ -4246,7 +4557,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         var wt = eff.weather, inten = Math.round(rng.range(0.85, 1) * 100) / 100, wh = wt === 'heatwave' ? rng.range(9, 13) : wt === 'storm' ? rng.range(3, 4.5) : rng.range(4, 6.5);
         wh = Math.round(wh * 2) / 2;
         var e1 = null;
-        if (eff.breach) { var cand = S.enclosures.filter(function (e) { return e.animals.length && !(Z.Moats && Z.Moats.fenceless(e)) && !(Z.Realms && Z.Realms.noBreach(e)); }); if (cand.length) { e1 = rng.pick(cand); e1.breach = 1; } }
+        if (eff.breach) { var cand = S.enclosures.filter(function (e) { return e.animals.length && !(Z.Moats && Z.Moats.fenceless(e)) && !(Z.Realms && Z.Realms.noBreach(e)); }); if (cand.length) { e1 = rng.pick(cand); breachEnclosure(e1); } }
         if (S.weather.type === wt) { setWeather(wt, inten, wh); }
         else setWeather(wt, inten, wh, text);
         if (e1) msg('A fence panel at ' + e1.name + ' has been knocked down. Its dinosaurs could slip out until the repair crew finishes at midnight.', 'bad');
@@ -4321,7 +4632,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var k, a, e;
     if (!RT.wxInit) ensureInit();
     refreshEncAnimals();
-    RT.escaped.length = 0; RT.guides.length = 0; RT.secCount = 0; RT.keeperCount = 0; RT.vetCount = 0; RT.mechCount = 0; RT.dangerEsc = 0;
+    RT.escaped.length = 0; RT.guides.length = 0; RT.secCount = 0; RT.keeperCount = 0; RT.vetCount = 0; RT.mechCount = 0; RT.handyCount = 0; RT.elecCount = 0; RT.dangerEsc = 0;
     for (k = 0; k < S.animals.length; k++) if (S.animals[k].state === 'escaped') { RT.escaped.push(S.animals[k]); if (aDanger(S.animals[k]) >= 2) RT.dangerEsc++; }
     if (S.panic > 0) S.panic = Math.max(0, S.panic - 0.003 - (Z.Monorail ? Z.Monorail.panicRelief() : 0));   // monorail package: a working line calms the park faster
     if (RT.dangerEsc > 0 && !RT.lockdown) { RT.lockdown = true; msg('The gates are closed to new visitors until the dangerous dinosaur is back in its enclosure.', 'bad', false); }
@@ -4329,7 +4640,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (k = 0; k < S.staff.length; k++) {
       var st = S.staff[k];
       if (st.sickUntil > S.day + S.time) continue;   // off sick
-      if (st.type === 'guide') RT.guides.push(st); else if (st.type === 'security') RT.secCount++; else if (st.type === 'keeper') RT.keeperCount++; else if (st.type === 'vet') RT.vetCount++; else if (st.type === 'mechanic') RT.mechCount++;
+      if (st.type === 'guide') RT.guides.push(st); else if (st.type === 'security' || st.type === 'resort_guard') RT.secCount++; else if (st.type === 'keeper') RT.keeperCount++; else if (st.type === 'vet') RT.vetCount++; else if (st.type === 'mechanic') RT.mechCount++; else if (st.type === 'handyman') RT.handyCount++; else if (st.type === 'electrician') RT.elecCount++;
     }
     for (k = 0; k < S.enclosures.length; k++) encStats(S.enclosures[k]);
     var dc = 0; for (k = 0; k < RT.pathTiles.length; k++) if (S.dirt[RT.pathTiles[k]] >= 80) dc++;
@@ -4353,7 +4664,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     checkUnlocks();
     // closing: tidy up stragglers
     var t = S.time;
-    if (t >= CLOSE_T + 0.08 || t < OPEN_T - 0.03) { for (k = gs.length - 1; k >= 0; k--) removeGuest(gs[k]); }
+    if (t >= CLOSE_T + 0.08 || t < OPEN_T - 0.03) {
+      for (k = gs.length - 1; k >= 0; k--) {
+        if (Z.Resort && Z.Resort.shouldStayOvernight(gs[k])) continue;
+        removeGuest(gs[k]);
+      }
+    }
     // dirt decay on unused tiles is none; bins fill message
     // advice
     for (k = 0; k < S.enclosures.length; k++) {
@@ -4457,6 +4773,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (Z.Monorail) Z.Monorail.newDay();   // monorail package: train upkeep, daily station figures
     if (Z.Coaster) Z.Coaster.newDay();   // coaster package: train upkeep
     if (Z.Safari) Z.Safari.newDay();   // safari package: vehicle upkeep, daily figures
+    if (Z.Resort && Z.Resort.onNewDay) Z.Resort.onNewDay();   // luxury resort package: overnight room rollover & revenue
     var t = S.finance.today;
     var income = t.tickets + t.food + t.shops + t.donations, costs = -(t.upkeep + t.wages + t.marketing + (t.interest || 0));
     var profit = income - costs;
@@ -4468,7 +4785,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     S.day++; S.stats.guestsToday = 0;
     if (S.marketing.active) { S.marketing.daysLeft--; if (S.marketing.daysLeft <= 0) { S.marketing.active = false; msg('Your marketing campaign has ended.', 'info'); } }
     for (k = 0; k < S.enclosures.length; k++) {
-      var e = S.enclosures[k]; if (e.breach > 0) { e.breach--; if (e.breach <= 0) msg('The fence at ' + e.name + ' has been repaired.', 'good', false); }
+      var e = S.enclosures[k]; if (e.breach > 0) { e.breach--; if (e.breach <= 0) { repairEnclosureBreach(e, 'Overnight crew'); msg('The fence at ' + e.name + ' has been repaired.', 'good', false); } }
     }
     // animals: growth, illness, old age
     for (k = S.animals.length - 1; k >= 0; k--) {
@@ -4549,13 +4866,17 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           }
           if (minD2 >= req * req) continue;
           var dist = Math.sqrt(minD2), nx, nz;
-          if (dist < 1e-5) {
+          var cDx = b.x - a.x, cDz = b.z - a.z, cDist = Math.sqrt(cDx * cDx + cDz * cDz);
+          var dirDx = bestDx, dirDz = bestDz, dirD = dist;
+          if (cDx * bestDx + cDz * bestDz <= 0) { dirDx = cDx; dirDz = cDz; dirD = cDist; }
+          if (dirD < 1e-5) {
             var loId = a.id < b.id ? a.id : b.id, hiId = a.id < b.id ? b.id : a.id;
             var ang = (((loId * 73856093) ^ (hiId * 19349663)) & 1023) * (TAU / 1024);
             var sgn = a.id < b.id ? -1 : 1;
-            nx = Math.cos(ang) * sgn; nz = Math.sin(ang) * sgn; dist = 0;
+            nx = Math.cos(ang) * sgn; nz = Math.sin(ang) * sgn;
+            if (dist < 1e-5) dist = 0;
           } else {
-            nx = bestDx / dist; nz = bestDz / dist;
+            nx = dirDx / dirD; nz = dirDz / dirD;
           }
           var overlap = req - dist;
           var push = Math.min(overlap * 0.45, 3.2 * dt);
@@ -4582,10 +4903,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function step(dt) {
     var k;
     if (!RT.wxInit) ensureInit();
-    S.time += dt / DAY_SECONDS;
+    var clockDt = isNightFast() ? dt * NIGHT_SPEED : dt;
+    S.time += clockDt / DAY_SECONDS;
     if (S.time >= 1) { S.time -= 1; newDay(); }
     // weather evolves in game hours
-    var dh = dt / DAY_SECONDS * 24;
+    var dh = clockDt / DAY_SECONDS * 24;
     S.weather.hoursLeft -= dh;
     if (S.weather.hoursLeft <= 0) advanceWeather();
     RT.wxAcc = (RT.wxAcc || 0) + dh; if (RT.wxAcc >= 1) { RT.wxAcc -= 1; hourlyWeather(); }
@@ -4612,16 +4934,18 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (Z.Coaster) Z.Coaster.step(dt);   // coaster package: trains, boarding, riders, physics
     if (Z.Safari) Z.Safari.step(dt);   // safari package: vehicles, gates, wildlife
     if (Z.Boats) Z.Boats.step(dt);   // boats package: boat trips, helicopters, VIP arrivals
+    if (Z.Resort && Z.Resort.step) Z.Resort.step(dt);   // luxury resort package: VIP arrivals, bookings, overnight stays
     var an = S.animals;
-    for (k = an.length - 1; k >= 0; k--) { if (k < an.length) { var a = an[k]; a.age += dt / DAY_SECONDS; animalStep(a, dt); } }
+    for (k = an.length - 1; k >= 0; k--) { if (k < an.length) { var a = an[k]; a.age += clockDt / DAY_SECONDS; animalStep(a, dt); } }
     separateAnimals(dt);
     stepFights(dt);
     var sf = S.staff;
     for (k = 0; k < sf.length; k++) staffStep(sf[k], dt);
-    researchStep(dt);
+    stepBreachCrews(dt);
+    researchStep(dt, dh);
     RT.t1 += dt;
     if (RT.t1 >= 1) { RT.t1 -= 1; secondly(); }
-    RT.escAcc += dt;
+    RT.escAcc += clockDt;
     if (RT.escAcc >= DAY_SECONDS / 24) { RT.escAcc = 0; escapeRoll(); }
   }
 
@@ -5172,9 +5496,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   // ---- progression per sim step ----
-  function researchStep(dt) {
-    var R = S.research, dh = dt / DAY_SECONDS * 24, k, j;
-    if (R.labOffline > 0) { R.labOffline = Math.max(0, R.labOffline - dh); if (R.labOffline <= 0) { msg(R.labNote === 'power cut' ? 'The power is back on and the lab is running again.' : 'The lab has been decontaminated and is open again.', 'good'); R.labNote = ''; bus.emit('research'); } }
+  function researchStep(dt, dh) {
+    var R = S.research, k, j;
+    if (dh === undefined) dh = dt / DAY_SECONDS * 24;
+    if (R.labOffline > 0) { R.labOffline = Math.max(0, R.labOffline - dh); if (R.labOffline <= 0) { R.labDeconCrew = false; msg(R.labNote === 'power cut' ? 'The power is back on and the lab is running again.' : 'The lab has been decontaminated and is open again.', 'good'); R.labNote = ''; bus.emit('research'); } }
     var on = labOnline();
     for (k = R.jobs.length - 1; k >= 0; k--) {
       j = R.jobs[k];
@@ -5295,7 +5620,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     msg: msg, fmt: fmt, spend: spend, earn: earn, clamp: clamp, fail: fail, okr: okr, dryOf: dryOf,
     jBegin: jBegin, jOp: jOp, jEnd: jEnd, world: afterWorldChange, inMap: inMap, cliffT: cliffT, entranceTile: entranceTile, seaMask: seaMask, heightAt: heightAt,
     objFootprint: objFootprint, encById: encById, encOfTile: encOfTile, fxOf: fxOf, aDanger: aDanger, aMinFence: aMinFence, tileOf: tileOf, cxOf: cxOf, czOf: czOf, plural: plural, lc: lc,
-    WX: function () { return WX; }, isNight: isNight, DAY_SECONDS: DAY_SECONDS, turn: turn, newId: newId, say: say, hurtGuest: hurtGuest, removeAnimal: removeAnimal,
+    WX: function () { return WX; }, isNight: isNight, DAY_SECONDS: DAY_SECONDS, turn: turn, newId: newId, newEncId: newEncId, say: say, hurtGuest: hurtGuest, removeAnimal: removeAnimal,
     recapture: recapture, doEscape: doEscape, onEscape: onEscape, compatible: compatible, refreshEncAnimals: refreshEncAnimals, encStats: encStats,
     animalMetrics: animalMetrics, pushFromWalls: pushFromWalls,
     enclosureSpaceComfort: enclosureSpaceComfort
@@ -5348,7 +5673,43 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     earn: earn, spend: spend, msg: msg, say: say, recordRatingRide: recordRatingRide,
     jBegin: jBegin, jOp: jOp, jEnd: jEnd,
     afterWorldChange: afterWorldChange,
-    fail: fail, okr: okr, dryOf: dryOf
+    fail: fail, okr: okr, dryOf: dryOf,
+    openNow: openNow, isNight: isNight, OPEN_T: OPEN_T, CLOSE_T: CLOSE_T
+  };
+
+  // Context for the shared luxury resort package (src/shared/22-sim-resort.js).
+  Z.resortCtx = {
+    S: function () { return S; },
+    RT: function () { return RT; },
+    D: function () { return D; },
+    BD: function () { return BD; },
+    SD: function () { return SC; },
+    FD: function () { return D.fences; },
+    getN: function () { return N; },
+    OPEN_T: OPEN_T,
+    CLOSE_T: CLOSE_T,
+    DAY_SECONDS: DAY_SECONDS,
+    MAX_GUESTS: MAX_GUESTS,
+    TILE: TILE,
+    earn: earn,
+    spawnGuest: spawnGuest,
+    objCenter: objCenter,
+    objFront: function (o) {
+      var fp = frontPathTiles(o);
+      if (fp.length) {
+        var ft = fp[Math.floor(fp.length / 2)];
+        return { x: cxOf(ft), z: czOf(ft) };
+      }
+      var fl = frontList(objFootprint(o));
+      if (fl.length) {
+        var fm = fl[Math.floor(fl.length / 2)];
+        return { x: cxOf(fm.i + fm.j * N), z: czOf(fm.i + fm.j * N) };
+      }
+      return objCenter(o);
+    },
+    isConnected: function (o) { return !!(o && (o.kind !== 'building' || (BD[o.type] && BD[o.type].utility) || buildingConnected(o))); },
+    msg: msg,
+    rng: function () { return rng.next(); }
   };
 
   // ====================== NEW GAME / SAVE / LOAD ======================
@@ -5785,6 +6146,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (Z.Realms) { Z.Realms.reset(); Z.Realms.update(); }   // realms package
     if (Z.Safari) Z.Safari.afterLoad(true);   // safari package
     if (Z.News) Z.News.afterLoad(true);   // news package: empty feed
+    if (Z.Resort && Z.Resort.afterLoad) Z.Resort.afterLoad();   // luxury resort package
     RT.value = arrivalValue(); RT.rate = arrivalRate();
     msg('Welcome to Amber Acres! Your lab is ready: run an extraction, hatch a Dryosaurus and open the gates.', 'info', false);
     bus.emit('reset');
@@ -5797,12 +6159,29 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       return v;
     });
   }
-  var ARR_FIELDS = { terrain: Uint8Array, path: Uint8Array, fenceX: Uint8Array, fenceZ: Uint8Array, tileObj: Int32Array, tileEnc: Int16Array, dirt: Uint8Array, ditch: Uint8Array, rail: Uint8Array, coasterRail: Uint8Array, coasterElev: Int8Array, coasterSpec: Uint8Array };
+  var ARR_FIELDS = { terrain: Uint8Array, path: Uint8Array, fenceX: Uint8Array, fenceZ: Uint8Array, tileObj: Int32Array, tileEnc: Int32Array, dirt: Uint8Array, ditch: Uint8Array, rail: Uint8Array, coasterRail: Uint8Array, coasterElev: Int8Array, coasterSpec: Uint8Array };
   function arrLenFor(n) {
     var nn = n * n;
     return { terrain: nn, path: nn, fenceX: n * (n + 1), fenceZ: (n + 1) * n, tileObj: nn, tileEnc: nn, dirt: nn, ditch: nn, rail: nn, coasterRail: nn, coasterElev: nn, coasterSpec: nn };
   }
   var ARR_OPTIONAL = { ditch: 1, rail: 1, coasterRail: 1, coasterElev: 1, coasterSpec: 1 };   // moats, monorail & coaster packages: old saves default to empty layers
+  function migrateTileEnc(v, enclosures) {
+    if (v instanceof Int32Array) return v;
+    var out = new Int32Array(v);
+    if (Array.isArray(enclosures)) {
+      for (var ei = 0; ei < enclosures.length; ei++) {
+        var enc = enclosures[ei];
+        if (!enc || !(enc.id > 0) || !Array.isArray(enc.tiles)) continue;
+        var wrapped = (enc.id << 16) >> 16;
+        if (wrapped === enc.id) continue;
+        for (var ti = 0; ti < enc.tiles.length; ti++) {
+          var t = enc.tiles[ti];
+          if (t >= 0 && t < out.length && out[t] === wrapped) out[t] = enc.id;
+        }
+      }
+    }
+    return out;
+  }
   function load(str) {
     var obj, ns, prevN = N, gridN = 56;
     try {
@@ -5817,6 +6196,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         if (v && v.__t) v = Z.unpackArray(v);
         if (!v && ARR_OPTIONAL[f]) v = new ARR_FIELDS[f](expLen[f]);
         if (!v || v.length !== expLen[f]) return false;
+        if (f === 'tileEnc') v = migrateTileEnc(v, ns.enclosures);
         ns[f] = v;
       }
       Z.setGridSize(gridN);
@@ -5849,6 +6229,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       var g = S.guests[k];
       g.ti = tileOf(g.x, g.z); g.ni = -1; g.pv = 0; g.ubid = 0; g.bid = 0; g.wt = 0; g.speed = 0; g.glide = 0; g.spot = 0; g.shel = 0; g.nt = rng.next();
       if (g.state === 'ride') { g.gt = ''; g.dk = ''; }   // monorail package: riders stay on their train (relinked in Monorail.afterLoad)
+      else if (g.state === 'resort_sleep') { g.gt = ''; g.dk = ''; }   // luxury resort package: overnight sleepers stay tucked in lodge
       else if (g.state === 'leave') { g.gt = 'exit'; g.dk = 'exit'; } else { g.state = 'walk'; g.gt = ''; g.dk = ''; }
       if (g.gt === 'out') g.gt = 'exit';
     }
@@ -5891,6 +6272,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (Z.Realms) { Z.Realms.afterLoad(); Z.Realms.update(); }   // realms package: default state of old saves, derive towers and zones
     if (Z.Safari) Z.Safari.afterLoad();   // safari package: riders relink, derived routes and zones (after realms and enclosures)
     if (Z.News) Z.News.afterLoad();   // news package
+    if (Z.Resort && Z.Resort.afterLoad) Z.Resort.afterLoad();   // luxury resort package
     secondly();
     S.staff.forEach(function (s) { if (s.type === 'scientist') s.pv = -1; });
     bus.emit('reset');
@@ -5904,8 +6286,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function enclosureReport(encId, extraSpecies) {
     var e = encById(encId); if (!e) return null;
     var E = RT.encx[e.id], out = { id: e.id, name: e.name, area: e.area, minFence: e.minFence, see: e.see, poop: e.poop, foodLevel: e.foodLevel, waterLevel: e.waterLevel,
+      breach: e.breach || 0, breachEdge: e.breachEdge || null, breachCrew: !!e.breachCrew, breachFix: Math.max(0, e.breachFix || 0), fenceCrewFee: FENCE_CREW_FEE,
       species: {}, suitability: {}, issues: [], animals: e.animals.length, viewTiles: e.viewTiles.length,
       relief: E.relief || 0, cliffTiles: E.cliffs || 0, plantsThriving: E.thrive || 0, plantsStruggling: E.struggle || 0 };
+    if (e.breach > 0) out.issues.push(e.breachCrew ? 'Fence panel broken — emergency repair crew on site (' + Math.max(1, Math.ceil(e.breachFix || 0)) + 's).' : 'Fence panel broken! Dinosaurs may escape until repaired by a ranger or emergency crew.');
     var extraReq = extraSpecies && animalSpaceRequirement(extraSpecies);
     var used = liveEnclosureDemand(e, E) + (extraReq ? extraReq.amount : 0), reserved = reservedEnclosureDemand(e);
     var capacity = enclosureCapacity(e, E);
@@ -6068,6 +6452,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     paintTerrain: paintTerrain, placePath: placePath, placeFence: placeFence, removeFence: removeFence, placeObject: placeObject, bulldoze: bulldoze,
     undo: undo, canUndo: canUndo, beginStroke: beginStroke, endStroke: endStroke, research: researchAPI,
     addAnimal: addAnimal, sellAnimal: sellAnimal, moveAnimal: moveAnimal, hireStaff: hireStaff, fireStaff: fireStaff, rangerCoverage: rangerCoverage,
+    callFenceCrew: callFenceCrew, breachEnclosure: breachEnclosure, callLabDecon: callLabDecon, FENCE_CREW_FEE: FENCE_CREW_FEE, LAB_DECON_FEE: LAB_DECON_FEE,
     setTicketPrice: setTicketPrice, setPrice: setPrice, attractionDemand: attractionDemand, takeLoan: takeLoan, repayLoan: repayLoan, loanQuote: loanQuote, loanSummary: loanSummary, startMarketing: startMarketing, renameEnclosure: renameEnclosure, setSpeed: setSpeed,
     enclosureAt: enclosureAt, enclosureReport: enclosureReport, animalReport: animalReport, ratingBreakdown: ratingBreakdown, isUnlocked: isUnlocked, walkable: walkable,
     animalSpaceRequirement: animalSpaceRequirement,
@@ -6079,7 +6464,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     isSea: function (i, j) { return Z.inb(i, j) && !!seaMask()[i + j * N]; }, waterKind: waterKind, seaMask: seaMask, shoreDist: shoreDist, previewMap: previewMap,
     resolveSizeN: resolveSizeN, mapBounds: function (mapId, mapSize) { return scaleMapDef(mapDef(mapId), resolveSizeN(mapSize)).bounds; },
     isFresh: function (i, j) { return waterKind(i, j) === 'fresh'; }, isIsland: function () { return !!(S.map && S.map.island); },
-    arrivalRate: function () { return RT.rate; }, adultAge: function (id) { return adultAge(SP[id]); }, animalMetrics: function (speciesId, baby) { return animalMetrics(typeof speciesId === 'string' ? SP[speciesId] : speciesId, baby); }, MARKETING_COST: MARKETING_COST, MAX_GUESTS: MAX_GUESTS, DAY_SECONDS: DAY_SECONDS,
+    arrivalRate: function () { return RT.rate; }, adultAge: function (id) { return adultAge(SP[id]); }, animalMetrics: function (speciesId, baby) { return animalMetrics(typeof speciesId === 'string' ? SP[speciesId] : speciesId, baby); }, MARKETING_COST: MARKETING_COST, MAX_GUESTS: MAX_GUESTS, DAY_SECONDS: DAY_SECONDS, NIGHT_SPEED: NIGHT_SPEED,
     weatherInfo: function () { return weatherInfo(); }, activeEvents: function () { return S.activeEvents.slice(); }, applyDifficulty: function (id, fresh) { return applyDifficulty(id, fresh); },
     difficultyInfo: function () { return { id: S.difficulty, income: DIFF.income, costs: DIFF.costs, arrivals: DIFF.arrivals, interest: DIFF.interest }; },
     _fireEvent: function (id) { return fireEvent(id); }, _setWeather: function (type, intensity, hours) { setWeather(type, intensity === undefined ? 1 : intensity, hours || 6); }, _wx: function () { return WX; },

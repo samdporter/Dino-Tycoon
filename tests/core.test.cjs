@@ -826,7 +826,7 @@ test('bank loans specify circumstance-based interest rates and charge interest e
   z.state.guests = [];
   const moneyBefore = z.state.money;
   const startDay = z.state.day;
-  z.state.time = 0.998;
+  z.state.time = 1 - (0.5 / z.Sim.DAY_SECONDS);
   for (let k = 0; k < 20 && z.state.day === startDay; k++) z.Sim.tick(0.1);
   assert.equal(z.state.day, startDay + 1);
   const lastRec = z.state.finance.history[z.state.finance.history.length - 1];
@@ -1562,9 +1562,9 @@ test('UI displays ranger and ranger station range badges, placement preview ring
   assert.equal(z.Sim.placePath(22, 24, 'paved').ok, true);
   assert.equal(z.Sim.placePath(22, 25, 'paved').ok, true);
 
-  // 1. Staff category cards display 32t for Ranger and 48t for Ranger station
+  // 1. Ranger card shows its Care role badge (like all staff cards); Ranger station shows 48t range
   z.UI.openCat('staff', true);
-  assert.equal(z.UI.el.cards.querySelector('.card[data-id="keeper"] .spb').textContent, '32t');
+  assert.equal(z.UI.el.cards.querySelector('.card[data-id="keeper"] .spb').textContent, 'Care');
   assert.equal(z.UI.el.cards.querySelector('.card[data-id="keeper_hut"] .spb').textContent, '48t');
 
   // 2. Selecting Ranger tool populates strip hint + PLAN.staff 32-tile range ring
@@ -2372,4 +2372,343 @@ test('a walking dinosaur blocked by a resting herd-mate gives up instead of walk
     else walkingInPlace = 0;
     assert.ok(walkingInPlace < 60, `Walker kept its walk animation for ${walkingInPlace} ticks without moving`);
   }
+});
+
+test('Dino enclosures remain recorded across many small enclosures, dedicated IDs, and legacy i16/high-ID migration', () => {
+  const z = game();
+  z.Sim.newGame({ seed: 4455, map: 'fern_meadow', difficulty: 'easy', money: 1e7 });
+  const N = z.N;
+  const { i0: mx0, j0: my0, i1: mx1, j1: my1 } = z.state.map;
+  setupFlatZone(z, mx0 + 1, my0 + 1, Math.min(mx1 - 1, mx0 + 36), Math.min(my1 - 1, my0 + 30));
+
+  const putFence = (edge) => {
+    const r = z.Sim.placeFence(edge, 'low_wood');
+    assert.ok(r.ok || r.msg === 'Already there', `placeFence failed: ${r.msg}`);
+  };
+  const buildBox = (i0, j0, w, h) => {
+    for (let i = i0; i < i0 + w; i++) {
+      putFence({ axis: 'x', i, j: j0 });
+      putFence({ axis: 'x', i, j: j0 + h });
+    }
+    for (let j = j0; j < j0 + h; j++) {
+      putFence({ axis: 'z', i: i0, j });
+      putFence({ axis: 'z', i: i0 + w, j });
+    }
+  };
+
+  // 1. Many adjacent 2x2 small enclosures (8x8 = 64 pens)
+  const bx = mx0 + 2, by = my0 + 2;
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    buildBox(bx + c * 2, by + r * 2, 2, 2);
+  }
+  assert.equal(z.state.enclosures.length, 64, 'all 64 small 2x2 enclosures should be recorded');
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const e = z.Sim.enclosureAt(bx + c * 2, by + r * 2);
+    assert.ok(e && e.area === 4, `small enclosure (${c},${r}) must be recorded`);
+  }
+
+  // 2. Enclosure IDs come from their own counter, independent of park-wide nextId
+  z.state.nextId = 32767;
+  buildBox(bx + 18, by, 3, 3);
+  buildBox(bx + 22, by, 3, 3);
+  buildBox(bx + 26, by, 3, 3);
+  z.state.nextId = 65536;
+  buildBox(bx + 18, by + 5, 3, 3);
+
+  const e65 = z.Sim.enclosureAt(bx + 19, by + 1);
+  const e66 = z.Sim.enclosureAt(bx + 23, by + 1);
+  const e67 = z.Sim.enclosureAt(bx + 27, by + 1);
+  const e68 = z.Sim.enclosureAt(bx + 19, by + 6);
+  assert.equal(z.state.tileEnc.constructor.name, 'Int32Array', 'tileEnc must be Int32Array');
+  assert.deepEqual([e65.id, e66.id, e67.id, e68.id], [65, 66, 67, 68],
+    'enclosure IDs must stay sequential and ignore S.nextId');
+  assert.equal(z.state.tileEnc[(bx + 23) + (by + 1) * N], 66);
+  assert.equal(z.state.tileEnc[(bx + 19) + (by + 6) * N], 68);
+  assert.equal(e66.inscribedSpan, 3);
+  assert.equal(e68.inscribedSpan, 3);
+
+  // Unrelated fence edit must not churn enclosure IDs
+  assert.equal(z.Sim.placeFence({ axis: 'x', i: bx + 20, j: by + 15 }, 'low_wood').ok, true);
+  assert.equal(z.Sim.enclosureAt(bx + 23, by + 1).id, 66);
+  assert.equal(z.Sim.enclosureAt(bx + 19, by + 6).id, 68);
+
+  // Save/load round-trip preserves Int32Array IDs
+  const saved = z.Sim.save();
+  assert.equal(z.Sim.load(saved), true);
+  assert.equal(z.state.tileEnc.constructor.name, 'Int32Array');
+  assert.equal(z.Sim.enclosureAt(bx + 23, by + 1).id, 66);
+  assert.equal(z.Sim.enclosureAt(bx + 19, by + 6).id, 68);
+
+  // Legacy Int16Array save with wrapped negative/zero tileEnc entries heals cleanly on load
+  const parsed = JSON.parse(saved);
+  const tile66 = (bx + 23) + (by + 1) * N;
+  const tile68 = (bx + 19) + (by + 6) * N;
+  const i66 = parsed.s.enclosures.findIndex(e => e.id === 66);
+  const i68 = parsed.s.enclosures.findIndex(e => e.id === 68);
+  assert.ok(i66 >= 0 && i68 >= 0, 'test fixtures must still be present');
+  parsed.s.enclosures[i66].id = 32768;
+  parsed.s.enclosures[i68].id = 65536;
+  delete parsed.s.nextEncId;   // old saves predate the dedicated counter
+  const legacyTE = new Int16Array(z.unpackArray(parsed.s.tileEnc));
+  for (const t of parsed.s.enclosures[i66].tiles) legacyTE[t] = 32768;
+  for (const t of parsed.s.enclosures[i68].tiles) legacyTE[t] = 65536;
+  assert.equal(legacyTE[tile66], -32768);
+  assert.equal(legacyTE[tile68], 0);
+  parsed.s.tileEnc = Object.assign(z.packArray(legacyTE), { __t: 'i16' });
+  assert.equal(z.Sim.load(JSON.stringify(parsed)), true);
+  assert.equal(z.state.tileEnc.constructor.name, 'Int32Array');
+  assert.equal(z.state.tileEnc[tile66], 32768);
+  assert.equal(z.state.tileEnc[tile68], 65536);
+  assert.equal(z.Sim.enclosureAt(bx + 23, by + 1).id, 32768);
+  assert.equal(z.Sim.enclosureAt(bx + 19, by + 6).id, 65536);
+
+  // After loading high legacy IDs without a saved counter, allocation continues above them
+  buildBox(bx + 30, by + 10, 3, 3);
+  assert.equal(z.Sim.enclosureAt(bx + 31, by + 11).id, 65537);
+});
+
+test('Dino realm definitions share the dedicated enclosure ID namespace', () => {
+  const z = game();
+  z.Sim.newGame({ seed: 91, map: 'fern_meadow', money: 500000 });
+  z.state.unlocked.star = 5;
+  setupFlatZone(z, 10, 10, 30, 28);
+  z.state.nextId = 50000;   // heavy guest/scenery churn must not affect enclosure IDs
+
+  const vTiles = [];
+  for (let j = 10; j <= 12; j++) for (let i = 10; i <= 12; i++) vTiles.push(i + j * z.N);
+  const virtual = z.Sim.realms.place('virtual', 'land', vTiles, { band: 1 });
+  assert.equal(virtual.ok, true, virtual.msg);
+  assert.equal(virtual.id, 1);
+  assert.equal(z.Sim.enclosureAt(11, 11).id, virtual.id);
+
+  // A fenced paddock built afterwards must not reuse the realm enclosure ID
+  for (let i = 16; i <= 19; i++) {
+    z.Sim.placeFence({ axis: 'x', i, j: 16 }, 'reinforced');
+    z.Sim.placeFence({ axis: 'x', i, j: 20 }, 'reinforced');
+  }
+  for (let j = 16; j < 20; j++) {
+    z.Sim.placeFence({ axis: 'z', i: 16, j }, 'reinforced');
+    z.Sim.placeFence({ axis: 'z', i: 20, j }, 'reinforced');
+  }
+  const land = z.Sim.enclosureAt(18, 18);
+  assert.ok(land);
+  assert.equal(land.id, 2);
+  assert.equal(z.Sim.enclosureAt(11, 11).id, virtual.id, 'realm enclosure IDs must survive later recomputes');
+
+  // Another realm definition continues the same counter
+  const more = [];
+  for (let j = 22; j <= 24; j++) for (let i = 10; i <= 12; i++) more.push(i + j * z.N);
+  const virtual2 = z.Sim.realms.place('virtual', 'land', more, { band: 1 });
+  assert.equal(virtual2.ok, true, virtual2.msg);
+  assert.equal(virtual2.id, 3);
+  assert.equal(z.Sim.enclosureAt(11, 11).id, virtual.id, 'earlier realm enclosure IDs must remain stable');
+});
+
+test('Dino enclosure ID seeding covers persisted realm and safari references', () => {
+  // Leave one fence edge open so no paddock exists yet, inject a stale reference, then
+  // close the box. The new ID must clear every persisted reference already in the save.
+  const openBox = (z, i0, j0) => {
+    const edges = [];
+    for (let i = i0; i <= i0 + 4; i++) {
+      edges.push({ axis: 'x', i, j: j0 });
+      edges.push({ axis: 'x', i, j: j0 + 4 });
+    }
+    for (let j = j0; j < j0 + 4; j++) {
+      edges.push({ axis: 'z', i: i0, j });
+      edges.push({ axis: 'z', i: i0 + 4, j });
+    }
+    const last = edges.pop();
+    for (const edge of edges) assert.equal(z.Sim.placeFence(edge, 'reinforced').ok, true);
+    return () => {
+      assert.equal(z.Sim.placeFence(last, 'reinforced').ok, true);
+      return z.Sim.enclosureAt(i0 + 2, j0 + 2);
+    };
+  };
+
+  const cases = [
+    ['realm definition', (z) => {
+      const tiles = [];
+      for (let j = 20; j <= 22; j++) for (let i = 20; i <= 22; i++) tiles.push(i + j * z.N);
+      const res = z.Sim.realms.place('virtual', 'land', tiles, { band: 1 });
+      assert.equal(res.ok, true, res.msg);
+      // Simulate an undo/legacy state where the definition survives but its enclosure does not
+      z.state.enclosures = z.state.enclosures.filter(e => e.id !== res.id);
+      return res.id;
+    }],
+    ['feeding show', (z) => {
+      z.state.realms.show = { obj: 0, enc: 42000, from: 0, until: z.state.day + 1, x: 0, z: 0, tx: 0, tz: 0 };
+      return 42000;
+    }],
+    ['safari zone config', (z) => { z.state.safari.zones[43000] = { corr: 0 }; return 43000; }],
+    ['mainland away home', (z) => { z.state.safari.away.push({ id: 1, animal: { home: 0, enc: 0 }, home: 44000 }); return 44000; }],
+    ['mainland animal home', (z) => { z.state.safari.away.push({ id: 2, animal: { home: 45000, enc: 0 }, home: 0 }); return 45000; }],
+    ['live escaped animal', (z) => {
+      const a = z.Sim.spawnAnimal('dryosaurus', 5, 5);
+      a.enc = 0; a.home = 46000; a.state = 'escaped';
+      return 46000;
+    }],
+  ];
+
+  for (const [name, inject] of cases) {
+    const z = game();
+    z.Sim.newGame({ seed: 93, map: 'fern_meadow', money: 500000 });
+    z.state.unlocked.star = 5;
+    setupFlatZone(z, 10, 10, 30, 28);
+    const close = openBox(z, 10, 10);
+    const stale = inject(z);
+    z.state.nextEncId = 1;   // legacy save: persisted counter absent/behind
+    const enc = close();
+    assert.ok(enc, `${name} case should build a paddock`);
+    assert.equal(enc.id, stale + 1, `${name} must seed the enclosure counter past stale references`);
+  }
+});
+
+test('Aviary replaces Thunder Dome with taller heights, zones build over trees/rocks, and towers/pylons work inside zones & aviaries', () => {
+  const z = game();
+  z.Sim.newGame({ seed: 108, map: 'fern_meadow', money: 800000 });
+  z.state.unlocked.star = 5;
+  setupFlatZone(z, 8, 8, 42, 34);
+
+  // 1. Aviary naming and taller heights
+  const domeTiles = [];
+  for (let j = 10; j <= 15; j++) for (let i = 10; i <= 15; i++) domeTiles.push(i + j * z.N);
+  const domeRes = z.Sim.realms.place('dome', 'air', domeTiles, { lvl: 2, mesh: 2 });
+  assert.equal(domeRes.ok, true, domeRes.msg);
+  const domeEnc = z.Sim.enclosureAt(12, 12);
+  assert.equal(domeEnc.name, 'Aviary 1');
+  assert.equal(z.Sim.realms.kindName(domeEnc), 'aviary');
+  assert.equal(domeEnc.H, 10.5);
+  assert.equal(z.DATA.realms.dome.heights[2].h, 15.0);
+
+  // 2. Power pylon and tagging tower can be placed right in the centre of the Aviary
+  const domePylon = z.Sim.placeObject('power_pylon', 12, 12, 0);
+  assert.equal(domePylon.ok, true, domePylon.msg);
+  const domeTower = z.Sim.placeObject('tagging_tower', 13, 12, 0);
+  assert.equal(domeTower.ok, true, domeTower.msg);
+  assert.equal(z.Sim.power.objPowered(domeTower.id), true, 'pylon inside Aviary should power tower inside Aviary');
+
+  // 3. Land and sky virtual zones can be placed over trees and rocks
+  const treeId = z.DATA.scenery.find(s => s.kind === 'tree').id;
+  const rockId = z.DATA.scenery.find(s => s.kind === 'rock').id;
+  assert.equal(z.Sim.placeObject(treeId, 20, 12, 0).ok, true);
+  assert.equal(z.Sim.placeObject(rockId, 22, 12, 0).ok, true);
+  assert.equal(z.Sim.placeObject(treeId, 20, 20, 0).ok, true);
+  assert.equal(z.Sim.placeObject(rockId, 22, 20, 0).ok, true);
+
+  const landTiles = [];
+  for (let j = 10; j <= 15; j++) for (let i = 18; i <= 25; i++) landTiles.push(i + j * z.N);
+  const landRes = z.Sim.realms.place('virtual', 'land', landTiles, {});
+  assert.equal(landRes.ok, true, 'land zone should build over trees and rocks: ' + landRes.msg);
+
+  const skyTiles = [];
+  for (let j = 18; j <= 23; j++) for (let i = 18; i <= 25; i++) skyTiles.push(i + j * z.N);
+  const skyRes = z.Sim.realms.place('virtual', 'air', skyTiles, { band: 2 });
+  assert.equal(skyRes.ok, true, 'sky zone should build over trees and rocks: ' + skyRes.msg);
+
+  // Non-enclosure buildings are still blocked from virtual zones
+  assert.equal(z.Sim.placeObject('toilets', 20, 13, 0).ok, false);
+
+  // 4. Sea zone can be built over sea tiles even with aquatic rock/reef scenery
+  const seaTiles = [];
+  for (let j = 0; j < z.N && seaTiles.length < 12; j++) {
+    for (let i = 0; i < z.N && seaTiles.length < 12; i++) {
+      const t = i + j * z.N;
+      if (z.Sim.isSea(i, j) && !z.state.tileEnc[t] && !z.state.tileObj[t] && !z.state.path[t]) {
+        // collect a contiguous 3x3 sea block if possible
+        const block = [];
+        for (let dj = 0; dj < 3; dj++) for (let di = 0; di < 3; di++) {
+          if (i + di < z.N && j + dj < z.N && z.Sim.isSea(i + di, j + dj) && !z.state.tileEnc[(i + di) + (j + dj) * z.N]) {
+            block.push((i + di) + (j + dj) * z.N);
+          }
+        }
+        if (block.length === 9) { seaTiles.push(...block); break; }
+      }
+    }
+  }
+  if (seaTiles.length === 9) {
+    const seaRes = z.Sim.realms.place('virtual', 'sea', seaTiles, {});
+    assert.equal(seaRes.ok, true, 'sea zone placement failed: ' + seaRes.msg);
+  }
+
+  // 5. Massive connected virtual zone with 2 interior tagging towers + power pylons
+  // Add a generator so the island grid has plenty of kW for 3 tagging towers (75 kW)
+  assert.equal(z.Sim.placeObject('geothermal_plant', 36, 10, 0).ok, true);
+  // Place one tower + pylon BEFORE painting the zone, and one AFTER painting the zone
+  const preTower = z.Sim.placeObject('tagging_tower', 15, 28, 0);
+  assert.equal(preTower.ok, true, preTower.msg);
+  const prePylon = z.Sim.placeObject('power_pylon', 17, 28, 0);
+  assert.equal(prePylon.ok, true, prePylon.msg);
+
+  const bigZoneTiles = [];
+  for (let j = 26; j <= 32; j++) for (let i = 9; i <= 38; i++) bigZoneTiles.push(i + j * z.N);
+  const bigRes = z.Sim.realms.place('virtual', 'land', bigZoneTiles, {});
+  assert.equal(bigRes.ok, true, 'massive zone should paint over interior tower/pylon: ' + bigRes.msg);
+
+  // Place second tower + pylon inside the far end of the massive zone
+  const postTower = z.Sim.placeObject('tagging_tower', 31, 28, 0);
+  assert.equal(postTower.ok, true, postTower.msg);
+  const postPylon = z.Sim.placeObject('power_pylon', 33, 28, 0);
+  assert.equal(postPylon.ok, true, postPylon.msg);
+
+  // Ensure both towers are powered and cover the massive zone together
+  z.Sim.realms.update();
+  const zInfo = z.Sim.realms.zoneInfo(bigRes.id);
+  assert.ok(zInfo, 'massive zone should have vstat');
+  assert.equal(zInfo.towerCount, 2, 'massive zone should combine both interior towers');
+  assert.equal(zInfo.ok, true, 'massive zone should hold with 2 powered interior towers: ' + (zInfo.reasons || []).join('; '));
+  assert.ok(zInfo.cap >= 12, 'combined capacity should include both towers');
+});
+
+test('flying dinosaurs in an aviary with a cliff edge do not get stuck and can feed and drink', () => {
+  const z = game();
+  z.Sim.newGame({ seed: 212, map: 'fern_meadow', money: 800000 });
+  z.state.unlocked.star = 5;
+  setupFlatZone(z, 8, 8, 28, 28);
+
+  // Build an Aviary over 10..16 x 10..16, then raise 14..16 to create a cliff edge inside
+  const domeTiles = [];
+  for (let j = 10; j <= 16; j++) for (let i = 10; i <= 16; i++) domeTiles.push(i + j * z.N);
+  const domeRes = z.Sim.realms.place('dome', 'air', domeTiles, { lvl: 2, mesh: 2 });
+  assert.equal(domeRes.ok, true, domeRes.msg);
+  const enc = z.Sim.enclosureAt(12, 12);
+  assert.ok(enc);
+
+  const poolRes = z.Sim.placeObject('fish_pool', 11, 12, 0);
+  assert.equal(poolRes.ok, true, poolRes.msg);
+
+  // Create a cliff strip along i = 14..16 inside the aviary
+  const N = z.N;
+  for (let j = 10; j <= 16; j++) {
+    for (let i = 14; i <= 16; i++) {
+      z.Sim.terraform(i, j, 'raise', 6, { sharp: true });
+    }
+  }
+  z.Sim.realms.refresh();
+
+  const dino = z.Sim.spawnAnimal('pteranodon', 11, 11);
+  assert.ok(dino, 'pteranodon should spawn');
+  dino.baby = false;
+
+  // Place dino right on the cliff edge, hungry and thirsty
+  const cliffTile = 14 + 12 * N;
+  dino.x = z.Sim.cxOf ? z.Sim.cxOf(cliffTile) : (14 + 0.5) * z.TILE;
+  dino.z = z.Sim.czOf ? z.Sim.czOf(cliffTile) : (12 + 0.5) * z.TILE;
+  dino.y = 0;
+  dino.state = 'idle';
+  dino.st = 0;
+  dino.hunger = 80;
+  dino.thirst = 80;
+  enc.foodLevel = 1;
+  enc.waterLevel = 1;
+  z.state.time = 0.5; // daytime
+
+  let ate = false, drank = false;
+  for (let k = 0; k < 400; k++) {
+    z.Sim.tick(0.1);
+    if (dino.hunger < 50) ate = true;
+    if (dino.thirst < 50) drank = true;
+    assert.ok(Number.isFinite(dino.x) && Number.isFinite(dino.y) && Number.isFinite(dino.z));
+  }
+  assert.equal(ate, true, 'flying dinosaur should feed instead of getting stuck on cliff edge');
+  assert.equal(drank, true, 'flying dinosaur should drink instead of getting stuck on cliff edge');
 });

@@ -562,12 +562,38 @@ window.Z.DATA = {
   ],
 
   staff: [
-    { id: "keeper", name: "Ranger", emoji: "🧑‍🌾", "wage/day": 60, hireCost: 150, effect: "Feeds dinosaurs, cleans enclosures & responds by radio (32t range; 48t + station hubs with a Ranger station)" },
-    { id: "vet", name: "Vet", emoji: "🩺", "wage/day": 120, hireCost: 800, effect: "Treats sick & injured dinosaurs on reachable paths (responds immediately by radio)" },
-    { id: "cleaner", name: "Cleaner", emoji: "🧹", "wage/day": 50, hireCost: 100, effect: "Sweeps paths and empties bins" },
-    { id: "guide", name: "Guide", emoji: "🧭", "wage/day": 55, hireCost: 150, effect: "Boosts guest happiness" },
-    { id: "security", name: "Security guard", emoji: "🛡️", "wage/day": 70, hireCost: 200, effect: "Recaptures escaped dinosaurs" },
-    { id: "scientist", name: "Scientist", emoji: "🔬", wage: 40, perSkill: true, hireCost: 500, effect: "Runs amber extraction experiments in research labs; daily pay is the base wage times skill" }
+    { id: "keeper", name: "Ranger", emoji: "🧑‍🌾", "wage/day": 60, hireCost: 150, badge: "Care",
+      tagline: "Keeps your dinosaurs fed, clean, and safely contained.",
+      duties: "Feeds & waters enclosures, cleans poop, and repairs broken fences by radio (32t range; 48t with a Ranger station).",
+      effect: "Keeps your dinosaurs fed, clean, and safely contained. Feeds & waters enclosures, cleans poop, and repairs broken fences by radio (32t range; 48t with a Ranger station)." },
+    { id: "vet", name: "Vet", emoji: "🩺", "wage/day": 120, hireCost: 800, badge: "Medical",
+      tagline: "Essential medical care when dinosaurs fall ill or fight.",
+      duties: "Responds park-wide by radio to heal sick and injured dinosaurs (faster triage near a Vet clinic).",
+      effect: "Essential medical care when dinosaurs fall ill or fight. Responds park-wide by radio to heal sick and injured dinosaurs (faster triage near a Vet clinic)." },
+    { id: "cleaner", name: "Cleaner", emoji: "🧹", "wage/day": 50, hireCost: 100, badge: "Clean",
+      tagline: "Keeps paths spotless so guests stay happy and avoid fines.",
+      duties: "Sweeps litter off paths and empties overflowing bins before grime hurts your park rating.",
+      effect: "Keeps paths spotless so guests stay happy and avoid fines. Sweeps litter off paths and empties overflowing bins before grime hurts your park rating." },
+    { id: "guide", name: "Guide", emoji: "🧭", "wage/day": 55, hireCost: 150, badge: "Guests",
+      tagline: "Turns casual visitors into thrilled fans.",
+      duties: "Patrols paths giving talks that boost nearby guest happiness and park reputation.",
+      effect: "Turns casual visitors into thrilled fans. Patrols paths giving talks that boost nearby guest happiness and park reputation." },
+    { id: "security", name: "Security guard", emoji: "🛡️", "wage/day": 70, hireCost: 200, badge: "Safety",
+      tagline: "First responder when a dangerous dinosaur breaks out.",
+      duties: "Chases down and recaptures escaped dinosaurs fast, ending park lockdowns before guests get hurt.",
+      effect: "First responder when a dangerous dinosaur breaks out. Chases down and recaptures escaped dinosaurs fast, ending park lockdowns before guests get hurt." },
+    { id: "handyman", name: "Handyman", emoji: "🛠️", wage: 55, hireCost: 140, badge: "All-round",
+      tagline: "Slow but dependable: handles all your park's odd jobs on a budget.",
+      duties: "Repairs broken fences, rollercoasters (to 90%), and power faults slowly, and tidies paths & bins when free.",
+      effect: "Slow but dependable: handles all your park's odd jobs on a budget. Repairs broken fences, rollercoasters (to 90%), and power faults slowly, and tidies paths & bins when free." },
+    { id: "electrician", name: "Electrician", emoji: "⚡", wage: 90, hireCost: 350, badge: "Power",
+      tagline: "Trusted expert for your park's power grid and electric fences.",
+      duties: "Fastest fix for power cuts, downed substations, broken generators, and breached fences, plus 1.5× grid reliability.",
+      effect: "Trusted expert for your park's power grid and electric fences. Fastest fix for power cuts, downed substations, broken generators, and breached fences, plus 1.5× grid reliability." },
+    { id: "scientist", name: "Scientist", emoji: "🔬", wage: 40, perSkill: true, hireCost: 500, badge: "Lab",
+      tagline: "Unlocks new dinosaurs and stronger genetics.",
+      duties: "Runs amber extractions, DNA sequencing, and genome splicing in Research Labs (daily pay is base wage times skill).",
+      effect: "Unlocks new dinosaurs and stronger genetics. Runs amber extractions, DNA sequencing, and genome splicing in Research Labs (daily pay is base wage times skill)." }
   ],
 
   equipment: [
@@ -1100,7 +1126,11 @@ window.Z.DATA.donors = [
 (function (D) {
   D.boats = {
     fare: 6, fareMax: 25, fareRef: 6,                      // default boat fare, slider maximum, fare guests consider "standard"
-    speed: 5, minTrip: 8,                                  // boat speed (units/s); shortest trip length counted (units)
+    speed: 5, minTrip: 8,                                  // ferry speed (units/s); shortest trip length counted (units)
+    ferryCap: 16, ferryDwell: 6, ferryMax: 4,              // big guest ferry: capacity, pier wait (s), max ferries per water body
+    largeFerryCap: 48, largeFerryMax: 6, largeFerrySpeed: 6.5, // double-deck ferry (when a Large Ferry Terminal is on the water)
+    servicePerPier: 2, serviceMaxPerBody: 6, serviceSpeed: 6.5,   // smaller service boats: per service pier, cap per water body, speed (units/s)
+    queueLimit: 75,                                        // max queue wait (s) at a guest pier before a guest gives up
     airSpeed: 14, airAlt: 14,                              // staff helicopter hop: speed (units/s), cruising height
     vip: { fee: 150, every: [50, 110], spend: 5, demand: 8, flyIn: 7, flyOut: 6 }   // arrival fee, seconds between arrivals (before rating), spending multiple, happiness they demand, rotor times
   };
@@ -1109,7 +1139,11 @@ window.Z.DATA.donors = [
   );
   D.buildings.push(
     { id: 'guest_pier', name: 'Guest pier', emoji: '⛴️', cost: 3200, upkeep: 20, type: 'transport', price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 1, boats: 'guest',
-      info: 'A landing for guest boats. It must touch the shore with a path at its entrance. Piers on the same water carry guests between separate parts of the park.' },
+      desc: '16-guest ferries between piers on the same water (max 4 shared across all guest piers on this water).',
+      info: 'A landing for 16-guest ferries (max 4 shared across all guest piers on this water). Must touch the shore with a path at its entrance.' },
+    { id: 'large_guest_pier', name: 'Large Ferry Terminal', emoji: '🚢', cost: 7500, upkeep: 45, type: 'transport', price: 0, capacity: 0, w: 3, h: 3, satisfies: {}, star: 2, boats: 'guest', largePier: true,
+      desc: 'Upgrades this water to 48-guest double-deck ferries (up to 6 shared across all guest piers on the same water).',
+      info: 'Upgrades this water to 48-guest double-deck ferries (up to 6 shared across all guest piers on the same water). Must touch the shore with a path at its entrance.' },
     { id: 'service_pier', name: 'Service pier', emoji: '🚤', cost: 2400, upkeep: 12, type: 'transport', price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 2, boats: 'service',
       info: 'A staff-only landing. Keepers, vets, cleaners and mechanics use it to reach paths that cannot be walked to. Guests never use it.' },
     { id: 'staff_helipad', name: 'Staff helipad', emoji: '🚁', cost: 4500, upkeep: 25, type: 'transport', price: 0, capacity: 0, w: 3, h: 3, satisfies: {}, star: 2, boats: 'staff',
@@ -1157,8 +1191,8 @@ window.Z.DATA.donors = [
   D.buildings.push(
     { id: 'substation', name: 'Substation', emoji: '🔌', cost: 2200, upkeep: 14, type: 'utility', utility: true, price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 0, powerNode: { radius: 11 },
       info: 'Hands mains power to everything within 11 tiles. The island is one grid: sources feed every substation.' },
-    { id: 'power_pylon', name: 'Power pylon', emoji: '🗼', cost: 750, upkeep: 4, type: 'utility', utility: true, price: 0, capacity: 0, w: 1, h: 1, satisfies: {}, star: 0, powerNode: { radius: 6 },
-      info: 'A small relay: hands mains power to everything within 6 tiles.' },
+    { id: 'power_pylon', name: 'Power pylon', emoji: '🗼', cost: 750, upkeep: 4, type: 'utility', utility: true, price: 0, capacity: 0, w: 1, h: 1, satisfies: {}, star: 0, inEnclosure: true, allowSea: true, powerNode: { radius: 6 },
+      info: 'A small relay: hands mains power to everything within 6 tiles. Can be placed inside enclosures, domes and zones, or deployed at sea.' },
     { id: 'diesel_gen', name: 'Diesel generator', emoji: '🛢️', cost: 3500, upkeep: 24, type: 'utility', utility: true, price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 0,
       gen: { kind: 'diesel', kw: 45, noise: 8 }, info: 'Generates up to 45 kW on demand (burns £1.15/kWh of fuel, paid daily). Noisy and ugly: lowers scenery appeal nearby.' },
     { id: 'solar_field', name: 'Solar field', emoji: '☀️', cost: 5200, upkeep: 12, type: 'utility', utility: true, price: 0, capacity: 0, w: 3, h: 3, satisfies: {}, star: 1,
@@ -1175,7 +1209,10 @@ window.Z.DATA.donors = [
   // existing buildings and scenery that plausibly use mains power
   D.buildings.forEach(function (b) { var kw = D.power.draws[b.id]; if (kw && !b.powerDraw) { b.needsPower = true; b.powerDraw = kw; } });
   D.scenery.forEach(function (s) { var kw = D.power.sceneryDraws[s.id]; if (kw && !s.powerDraw) { s.needsPower = true; s.powerDraw = kw; } });
-  D.staff.push({ id: 'mechanic', name: 'Mechanic', emoji: '🔧', 'wage/day': 75, hireCost: 300, effect: 'Keeps generators & pumps running (fewer breakdowns, faster power repairs) and inspects & repairs rollercoasters across reachable paths' });
+  D.staff.push({ id: 'mechanic', name: 'Mechanic', emoji: '🔧', 'wage/day': 75, hireCost: 300, badge: 'Rides',
+    tagline: 'Ride & machinery specialist who keeps attractions running smoothly.',
+    duties: 'Rapidly repairs & services rollercoasters (to 100%), fixes broken generators, cuts breakdown rates, and patches fences.',
+    effect: 'Ride & machinery specialist who keeps attractions running smoothly. Rapidly repairs & services rollercoasters (to 100%), fixes broken generators, cuts breakdown rates, and patches fences.' });
   D.goals.push({ id: 'power_backup', text: 'Build a backup generator and a battery bank', type: 'powerBackup', target: 1, reward: 2200 });
   D.guestThoughts.blackout = [
     "Why has it gone so dark?", "Is the power off? I can't see the menu!", "No lights, no ice lollies... this is grim.", "Somebody call an electrician!",
@@ -1239,7 +1276,7 @@ window.Z.DATA.donors = [
   };
 })(window.Z.DATA);
 
-// ===== realms package (marine tanks and sea pens, the Thunder Dome aviary, virtual tagged enclosures, viewing structures) =====
+// ===== realms package (marine tanks and sea pens, the Aviary dome, virtual tagged enclosures, viewing structures) =====
 (function (D) {
   // special fence types: sea nets (style 'net'). Hidden from the land Fences tab (special:true), sold in the Marine tab.
   D.fences.push(
@@ -1271,19 +1308,19 @@ window.Z.DATA.donors = [
     pen: { maxTiles: 420, upkeepTile: 1 },
     dome: {
       heights: [
-        { id: 1, name: 'Low dome', h: 4.0, cost: 55, label: '10 m' },
-        { id: 2, name: 'Standard dome', h: 7.0, cost: 80, label: '18 m' },
-        { id: 3, name: 'Grand dome', h: 10.0, cost: 115, label: '28 m' }
+        { id: 1, name: 'Standard aviary', h: 6.5, cost: 55, label: '16 m' },
+        { id: 2, name: 'Tall aviary', h: 10.5, cost: 80, label: '28 m' },
+        { id: 3, name: 'Grand aviary', h: 15.0, cost: 115, label: '42 m' }
       ],
       meshes: [
         { id: 1, name: 'Light mesh', strength: 2, mult: 1.0 },
         { id: 2, name: 'Steel mesh', strength: 3, mult: 1.35 },
         { id: 3, name: 'Reinforced mesh', strength: 4, mult: 1.85 }
       ],
-      maxTiles: 380, upkeepTile: 2
+      maxTiles: 900, upkeepTile: 2
     },
     virtual: {
-      tileCost: { land: 140, sea: 160, sky: 120 }, maxTiles: 360, upkeepTile: 6, tagUpkeep: 6,
+      tileCost: { land: 140, sea: 160, sky: 120 }, maxTiles: 1200, upkeepTile: 6, tagUpkeep: 6,
       bands: [
         { id: 1, name: 'Low airspace', h0: 0, h1: 4.5, mul: 1.0, label: 'to 12 m' },
         { id: 2, name: 'Mid airspace', h0: 0, h1: 8.0, mul: 1.5, label: 'to 22 m' },
@@ -1319,9 +1356,9 @@ window.Z.DATA.donors = [
     { id: 'feeding_grandstand', name: 'Feeding-show grandstand', emoji: '🎪', cost: 12500, upkeep: 90, type: 'info', price: 0, capacity: 60, w: 4, h: 2, satisfies: { fun: 0.6 }, star: 3, plat: true, realm: 'grandstand',
       info: 'Tiered seating beside a tank or sea pen (capacity 60, +60% fun). Rangers run feeding shows twice a day, boosting mood and spending.' },
     { id: 'canopy_tower', name: 'Canopy observation tower', emoji: '🗼', cost: 8500, upkeep: 55, type: 'info', price: 0, capacity: 16, w: 2, h: 2, satisfies: { fun: 0.4 }, star: 3, plat: true, realm: 'tower',
-      info: 'Tall lookout beside the Thunder Dome (capacity 16, +40% fun). Guests watch pterosaurs soar at eye level.' },
-    { id: 'tagging_tower', name: 'Tagging control tower', emoji: '📡', cost: 26000, upkeep: 140, type: 'utility', utility: true, price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 3, needsPower: true, powerDraw: 25, powerClass: 'containment', realm: 'tower',
-      info: 'Projects an invisible geofence (10-tile range, 6 tags, strength 3 at level 1; upgradable). Draws 25 kW; power loss drops the fence.' },
+      info: 'Tall lookout beside the Aviary (capacity 16, +40% fun). Guests watch pterosaurs soar at eye level.' },
+    { id: 'tagging_tower', name: 'Tagging control tower', emoji: '📡', cost: 26000, upkeep: 140, type: 'utility', utility: true, price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 3, inEnclosure: true, allowSea: true, needsPower: true, powerDraw: 25, powerClass: 'containment', realm: 'tower',
+      info: 'Projects an invisible geofence (10-tile range, 6 tags, strength 3 at level 1; upgradable). Draws 25 kW; power loss drops the fence. Can be built right inside a zone or deployed at sea.' },
     { id: 'boathouse', name: 'Recovery boathouse', emoji: '🚤', cost: 6000, upkeep: 45, type: 'utility', utility: true, price: 0, capacity: 0, w: 3, h: 2, satisfies: {}, star: 2, realm: 'boat',
       info: 'Keeps a rescue boat and divers. Escaped marine animals are recovered much faster. Build near the shore.' },
     { id: 'drone_hangar', name: 'Net-gun drone hangar', emoji: '🛸', cost: 7000, upkeep: 55, type: 'utility', utility: true, price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 3, realm: 'drone',
@@ -1331,13 +1368,13 @@ window.Z.DATA.donors = [
     { id: 'kelp_bed', name: 'Kelp bed', emoji: '🌿', cost: 120, kind: 'deco', biome: 'water', aesthetic: 2, inEnclosure: true, aquatic: true, marine: 'kelp', info: 'Swaying kelp for tanks and sea pens. Enrichment for every marine animal (one per 10 water tiles).' },
     { id: 'reef_block', name: 'Reef block', emoji: '🪸', cost: 260, kind: 'deco', biome: 'water', aesthetic: 3, inEnclosure: true, aquatic: true, marine: 'reef', info: 'Coral-covered blocks that give fish and reptiles somewhere to hide. Enrichment (one per 14 water tiles).' },
     { id: 'fish_feeder', name: 'Fish feeder', emoji: '🐟', cost: 450, kind: 'toy', biome: 'water', aesthetic: 1, inEnclosure: true, aquatic: true, marine: 'feeder', info: 'A floating feeder that drops fish on the hour. Piscivores and predators in tanks and pens need one.' },
-    { id: 'perch_crag', name: 'Perch crag', emoji: '🪨', cost: 160, kind: 'rock', biome: 'rock', aesthetic: 2, inEnclosure: true, air: 'perch', info: 'A craggy outcrop with a flat top. Pterosaurs land and perch on it; counts as rocks and perches in the Thunder Dome.' },
-    { id: 'perch_pole', name: 'Perch pole', emoji: '🪵', cost: 90, kind: 'deco', biome: 'any', aesthetic: 1, inEnclosure: true, air: 'perch', info: 'A stout pole with a crossbar for resting. Counts as a perch in the Thunder Dome.' },
-    { id: 'fish_pool', name: 'Fish pool', emoji: '🐠', cost: 380, kind: 'toy', biome: 'water', aesthetic: 2, inEnclosure: true, air: 'pool', info: 'A small stocked pool. Fish-eating fliers dive into it; counts as water and a fish supply in the Thunder Dome.' }
+    { id: 'perch_crag', name: 'Perch crag', emoji: '🪨', cost: 160, kind: 'rock', biome: 'rock', aesthetic: 2, inEnclosure: true, air: 'perch', info: 'A craggy outcrop with a flat top. Pterosaurs land and perch on it; counts as rocks and perches in the Aviary.' },
+    { id: 'perch_pole', name: 'Perch pole', emoji: '🪵', cost: 90, kind: 'deco', biome: 'any', aesthetic: 1, inEnclosure: true, air: 'perch', info: 'A stout pole with a crossbar for resting. Counts as a perch in the Aviary.' },
+    { id: 'fish_pool', name: 'Fish pool', emoji: '🐠', cost: 380, kind: 'toy', biome: 'water', aesthetic: 2, inEnclosure: true, air: 'pool', info: 'A small stocked pool. Fish-eating fliers dive into it; counts as water and a fish supply in the Aviary.' }
   );
   D.goals.push(
     { id: 'realm_marine', text: 'Keep your first marine reptile in a tank or sea pen', type: 'realm', what: 'marine', target: 1, reward: 4000 },
-    { id: 'realm_ptero', text: 'Fly your first pterosaur in the Thunder Dome', type: 'realm', what: 'ptero', target: 1, reward: 5000 },
+    { id: 'realm_ptero', text: 'Fly your first pterosaur in the Aviary', type: 'realm', what: 'ptero', target: 1, reward: 5000 },
     { id: 'realm_tunnel', text: 'Send 500 guests through a transparent tunnel', type: 'realm', what: 'tunnel', target: 500, reward: 6000 },
     { id: 'realm_virtual', text: 'Hold 5 animals in a virtual enclosure for 5 days with no escapes', type: 'realm', what: 'virtual', target: 5, reward: 9000 }
   );
@@ -1362,13 +1399,13 @@ window.Z.DATA.donors = [
 // ===== safari package (open-range zones, trucks and boats, wildlife from the mainland) =====  See notes/safari.md
 (function (D) {
   D.safari = {
-    trackCost: 5, waterTrackCost: 7, refund: 0.5,            // per route tile (dirt track) / per buoyed tile at sea; removal refunds 50%
+    trackCost: 5, waterTrackCost: 7, airTrackCost: 3, refund: 0.5,            // per route tile (dirt track) / per buoyed tile at sea; removal refunds 50%
     truckCost: 7500, boatCost: 6200, balloonCost: 9800, upkeep: { land: 24, sea: 20, air: 26 }, refundVeh: 0.6,
     capacity: { land: 8, sea: 10, air: 6 }, maxVeh: 4,   // seats, vehicles per depot / harbour
-    speed: { land: 4.2, sea: 3.4, air: 1.6 }, accel: 1.8, dwell: 6,   // units per second
-    fare: 6, fareMax: 25, fareRef: 6,
-    minZone: 36, minInside: 7, viewR: 15, closeR: 5,         // smallest zone (tiles), tiles of route inside the zone, view radius / close-encounter radius (world units)
-    gateTime: 0.9, nudgeChance: 0.0012, strandHours: 2.2, injuryChance: 0.00045,
+    speed: { land: 5.0, sea: 3.8, air: 2.0 }, accel: 2.1, dwell: 4.5,   // units per second
+    fare: 8, fareMax: 30, fareRef: 8,
+    minZone: 36, minInside: 7, viewR: 16, closeR: 5.5,         // smallest zone (tiles), tiles of route inside the zone, view radius / close-encounter radius (world units)
+    gateTime: 0.7, nudgeChance: 0.0012, strandHours: 2.2, injuryChance: 0.00045,
     breakdownPerHour: 0.01, fixTime: [20, 60],
     wild: { cap: { land: 7, sea: 4, air: 5 }, perHour: 1.1, stayHours: [5, 14], pingerMul: 0.3, scareMul: 0.35, fearR: 9, corridorFee: 0, pingerUp: 4, scareUp: 3 },
     escape: { shutterSec: 140, lockdownCost: 600, rangerBonus: 0.6, reconCost: 6500, reconDays: 3, finePer: 1800, closeDays: 2, mainlandLossRep: 12 }
@@ -1379,11 +1416,13 @@ window.Z.DATA.donors = [
     { id: 'safari_harbour', name: 'Safari harbour', emoji: '⛵', cost: 8000, upkeep: 36, type: 'transport', price: 0, capacity: 0, w: 3, h: 2, satisfies: {}, star: 3, safari: 'sea',
       info: 'A boarding jetty with a boathouse for glass-bottom tour boats. Build on the shore with a path at the entrance, then draw a buoyed route out through a sea zone.' },
     { id: 'safari_balloon', name: 'Balloon pad', emoji: '🎈', cost: 7000, upkeep: 30, type: 'transport', price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 4, safari: 'air',
-      info: 'Tethered viewing balloons that drift over a sky zone or a Thunder Dome on a drawn flight route. Entrance must touch a path.' },
+      info: 'Tethered viewing balloons that drift over a sky zone or an Aviary on a drawn flight route. Entrance must touch a path.' },
     { id: 'safari_portal', name: 'Geofence portal', emoji: '🚧', cost: 4500, upkeep: 22, type: 'utility', utility: true, price: 0, capacity: 0, w: 2, h: 1, satisfies: {}, star: 3, needsPower: true, powerDraw: 0.15, powerClass: 'life', safariPortal: true,
       info: 'Cattle grid, bollards and a boom barrier at the edge of a virtual zone. Vehicles cross here; the boom locks shut if the power fails.' },
     { id: 'ranger_post', name: 'Ranger post', emoji: '🏕️', cost: 5500, upkeep: 50, type: 'utility', utility: true, price: 0, capacity: 0, w: 2, h: 2, satisfies: {}, star: 3, safariRanger: true,
-      info: 'Rangers with a jeep and a hailer. They haze wildlife, tow stranded safari vehicles and cut recapture time on the mainland side.' }
+      info: 'Rangers with a jeep and a hailer. They haze wildlife, tow stranded safari vehicles and cut recapture time on the mainland side.' },
+    { id: 'safari_tent_camp', name: 'Game Reserve Tent Camp', emoji: '⛺', cost: 14000, upkeep: 140, type: 'shop', price: 550, capacity: 6, w: 3, h: 3, satisfies: { fun: 25, energy: 45 }, star: 3, resortRole: 'lodging', safariReserve: true, inEnclosure: true, prestige: 950,
+      info: 'Luxury glamping camp placed inside or beside a safari reserve. VIP guests pay huge nightly rates to sleep among dinosaurs under armed bodyguard protection. Connect by path or pass a Safari route within 6 tiles.' }
   );
   D.fences.push(
     { id: 'safari_gate', name: 'Safari airlock gate', cost: 5500, strength: 6, height: 2.6, seeThrough: true, style: 'gate', special: true, safariGate: 'land',
@@ -1416,6 +1455,15 @@ window.Z.DATA.donors = [
   D.guestThoughts.safariKill = ["I saw a hunt! Incredible!", "It caught a {animal} right in front of us.", "Nature is brutal, and brilliant.", "That was better than any film."];
   D.guestThoughts.safariKillSad = ["Poor {animal}...", "I cannot watch this.", "Take me away from here, the children are crying.", "Why do they let that happen?"];
   D.guestThoughts.safariWild = ["Wild {animal} came in from the mainland!", "A wild {animal} in the zone, how lovely.", "Look, a {animal} just wandered in."];
+  D.guestThoughts.safariCamp = [
+    "Sleeping in a luxury tent with a {animal} roaring outside — worth every penny!",
+    "The camp bodyguards kept us safe all night. Best stay of my life!",
+    "Woke up to a {animal} strolling past the game reserve campfire!"
+  ];
+  D.guestThoughts.safariCampDanger = [
+    "A {animal} is prowling right outside our tent! Where are the bodyguards?!",
+    "This game reserve camp needs more armed bodyguards!"
+  ];
   D.news.kinds.safari_open = { mood: 'good', head: ['Safari opens at {park}: trucks roll into the open range', '{park} unveils its safari: "no bars between you and the beasts"'], sub: ['The first passengers called it "the best seat on the island".'] };
   D.news.kinds.safari_doc = { mood: 'good', head: ['Nature documentary: {sp} hunt filmed from a {park} safari truck', 'Red in tooth and claw: {park} safari guests witness a hunt', 'Wild encounter at {park}: a {sp} falls to a predator'], sub: ['Visitors said it was "better than the telly".', 'A passing crew filmed the whole thing from the truck.'] };
   D.news.kinds.safari_protest = { mood: 'bad', head: ['Animal welfare groups protest {park}: "safari or slaughterhouse?"', 'Hunts in full view: {park} accused of staging kills for tourists'], sub: ['Campaigners say the wildlife corridor is a trap.'] };
@@ -1437,4 +1485,63 @@ window.Z.DATA.donors = [
     { id: 'seal_blubber', name: 'Seal blubber', emoji: '🦭', cost: 5800, donor: 'seal', effect: 'Sturdier health and amphibious habits.', fx: { sick: 0.85, life: 1.1, swim: 1 }, look: { tint: [0.85, 0.9, 0.95] } },
     { id: 'gull_hardy', name: 'Scavenger constitution', emoji: '🐦', cost: 4600, donor: 'seagull', effect: 'Eats anything: cheaper to keep and rarely ill.', fx: { sick: 0.75, upkeep: 0.9, q: 6 }, look: { tint: [1.15, 1.15, 1.15] } }
   ].forEach(function (g) { D.traits.push(g); });
+})(window.Z.DATA);
+
+// ===== luxury resort package (overnight villas & hotels, fine dining, wellness, luxury enclosures, VIP security) =====
+(function (D) {
+  D.buildings.push(
+    { id: 'private_villa', name: 'Private Amber Villa', emoji: '🏡', cost: 5200, upkeep: 95, type: 'shop', price: 420, capacity: 4, w: 3, h: 3, satisfies: { energy: 0.8, fun: 0.5 }, star: 1, resort: true, resortRole: 'lodging', resortTab: 'stays',
+      info: 'Secluded ultra-private overnight villa with plunge pool. Rich guests stay 1–3 nights!' },
+    { id: 'luxury_hotel', name: 'Grand Palatial Hotel', emoji: '🏨', cost: 8500, upkeep: 180, type: 'shop', price: 320, capacity: 12, w: 4, h: 3, satisfies: { energy: 0.9, fun: 0.55 }, star: 2, resort: true, resortRole: 'lodging', resortTab: 'stays',
+      info: 'Flagship 5-star overnight resort hotel. Houses up to 12 wealthy overnight guests.' },
+    { id: 'sky_lodge', name: 'Amber Cliffside Suite', emoji: '🛖', cost: 6800, upkeep: 135, type: 'shop', price: 380, capacity: 6, w: 3, h: 2, satisfies: { energy: 0.85, fun: 0.65 }, star: 2, resort: true, resortRole: 'lodging', resortTab: 'stays',
+      info: 'Elevated panoramic overnight lodge overlooking dinosaur enclosures.' },
+    { id: 'michelin_restaurant', name: 'Five-Star Gastronomy', emoji: '🍽️', cost: 4800, upkeep: 110, type: 'food', price: 85, capacity: 12, w: 3, h: 2, satisfies: { hunger: 0.92, thirst: 0.45, fun: 0.35 }, star: 1, resort: true, resortRole: 'dining', resortTab: 'dining',
+      info: 'Michelin-starred fine dining terrace loved by wealthy resort guests.' },
+    { id: 'champagne_lounge', name: 'Champagne Rooftop Bar', emoji: '🥂', cost: 3600, upkeep: 85, type: 'drink', price: 55, capacity: 10, w: 2, h: 2, satisfies: { thirst: 0.9, fun: 0.45 }, star: 2, resort: true, resortRole: 'dining', resortTab: 'dining',
+      info: 'Exclusive bubbly & cocktail bar with huge profit margins.' },
+    { id: 'infinity_pool', name: 'Infinity Swimming Pool', emoji: '🏊', cost: 5500, upkeep: 120, type: 'ride', price: 60, capacity: 16, w: 4, h: 3, satisfies: { energy: 0.55, fun: 0.75, thirst: 0.25 }, star: 1, thrill: 1, resort: true, resortRole: 'wellness', resortTab: 'dining',
+      info: 'Shimmering turquoise infinity pool with sun loungers and cabanas.' },
+    { id: 'luxury_spa', name: 'Thermal Spa & Sauna', emoji: '🧖', cost: 4500, upkeep: 100, type: 'ride', price: 95, capacity: 8, w: 3, h: 2, satisfies: { energy: 0.95, fun: 0.55 }, star: 2, thrill: 0, resort: true, resortRole: 'wellness', resortTab: 'dining',
+      info: 'Steaming cedar & stone thermal sanctuary that fully restores guest energy.' },
+    { id: 'vip_viewing_lounge', name: 'Private VIP Viewing Lounge', emoji: '🔭', cost: 6200, upkeep: 125, type: 'ride', price: 110, capacity: 10, w: 3, h: 2, satisfies: { fun: 0.8, energy: 0.35 }, star: 1, thrill: 1, resort: true, resortRole: 'viewing', resortTab: 'enclosures',
+      info: 'Climate-controlled glass VIP deck. Upgrades nearby enclosures to Luxury status!' },
+    { id: 'grand_conservatory', name: 'Amber Crystal Sanctuary', emoji: '💎', cost: 9500, upkeep: 190, type: 'ride', price: 140, capacity: 16, w: 4, h: 3, satisfies: { fun: 0.95, energy: 0.4 }, star: 2, thrill: 2, resort: true, resortRole: 'enclosure_pavilion', resortTab: 'enclosures',
+      info: 'Ultra-expensive domed crystal biosphere pavilion with waterfall and private gallery.' },
+    { id: 'vip_gatehouse', name: 'VIP Security Gatehouse', emoji: '🛡️', cost: 3200, upkeep: 75, type: 'info', price: 0, capacity: 6, w: 2, h: 2, satisfies: { fun: 0.15 }, star: 1, resort: true, resortRole: 'security', resortTab: 'security',
+      info: 'Velvet-rope private security checkpoint. Protects guests in a 16-tile radius and attracts VIPs.' },
+    { id: 'valet_concierge', name: 'Concierge & Valet Pavilion', emoji: '🛎️', cost: 3800, upkeep: 80, type: 'info', price: 35, capacity: 8, w: 2, h: 2, satisfies: { fun: 0.3, energy: 0.2 }, star: 2, resort: true, resortRole: 'concierge', resortTab: 'security',
+      info: 'White-glove resort concierge boosting VIP happiness, tips, and resort prestige.' }
+  );
+  D.fences.push(
+    { id: 'gilded_glass', name: 'Gilded Panoramic Glass', cost: 180, strength: 5, height: 3.4, seeThrough: true, style: 'glass', star: 1, resort: true, luxury: true,
+      blurb: 'Brass-framed bulletproof viewing glass. Marks enclosures as Luxury!' },
+    { id: 'royal_marble', name: 'Royal Marble Sanctuary Wall', cost: 260, strength: 6, height: 4.0, seeThrough: true, style: 'glass', star: 2, resort: true, luxury: true,
+      blurb: 'Ornate marble & reinforced crystal barrier for top-tier private enclosures.' }
+  );
+  D.paths.push(
+    { id: 'marble_promenade', name: 'Marble Promenade', cost: 45, colour: '#ede6d6', speed: 1.25, star: 1, resort: true, luxury: true,
+      blurb: 'Polished ivory & gold inlaid walkway for your Luxury Resort.' }
+  );
+  D.scenery.push(
+    { id: 'heated_oasis_pool', name: 'Heated Sanctuary Oasis', emoji: '⛲', cost: 1800, kind: 'rock', biome: 'any', aesthetic: 9, inEnclosure: true, star: 1, resort: true, luxury: true,
+      info: 'Heated marble oasis pool inside enclosures. Upgrades enclosure to Luxury status!' },
+    { id: 'marble_pavilion_shelter', name: 'Royal Enclosure Pavilion', emoji: '🏛️', cost: 2400, kind: 'shelter', biome: 'any', aesthetic: 10, inEnclosure: true, star: 1, resort: true, luxury: true,
+      info: 'Colonnaded marble shelter for prized dinosaurs in private luxury enclosures.' },
+    { id: 'golden_enrichment', name: 'Gilded Enrichment Fountain', emoji: '✨', cost: 1400, kind: 'toy', biome: 'any', aesthetic: 8, inEnclosure: true, star: 1, resort: true, luxury: true,
+      info: 'Luxury enrichment centerpiece that delights animals and boosts enclosure prestige.' },
+    { id: 'cabana_lounger', name: 'Poolside Cabana', emoji: '🏖️', cost: 450, kind: 'deco', biome: 'any', aesthetic: 6, inEnclosure: false, star: 1, resort: true, luxury: true,
+      info: 'Plush shaded resort cabana where rich guests rest and recharge.' },
+    { id: 'gold_fountain', name: 'Grand Chandelier Fountain', emoji: '⛲', cost: 1200, kind: 'deco', biome: 'any', aesthetic: 12, inEnclosure: false, star: 1, resort: true, luxury: true,
+      info: 'Illuminated marble & gold centerpiece fountain.' },
+    { id: 'palm_colonnade', name: 'Illuminated Resort Palm', emoji: '🌴', cost: 350, kind: 'deco', biome: 'any', aesthetic: 5, inEnclosure: false, star: 1, resort: true, luxury: true,
+      info: 'Uplighted palm in a sculpted marble planter.' }
+  );
+  D.staff.push(
+    { id: 'resort_guard', name: 'Resort Bodyguard', emoji: '🕶️', 'wage/day': 140, hireCost: 650, badge: 'VIP Security',
+      tagline: 'Protects luxury resort guests & recaptures threats',
+      duties: 'Patrols luxury resort, shields VIPs from panic, rapid recapture',
+      effect: 'Creates a 12-tile VIP Safe Zone and recaptures escaped animals faster than standard security.',
+      star: 1, resort: true }
+  );
 })(window.Z.DATA);

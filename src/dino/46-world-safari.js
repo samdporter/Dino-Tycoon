@@ -24,9 +24,24 @@
   };
 
   // ---- vehicles
+  var _hazSphGeo = null, _hazDiaGeo = null, _hazRedMat = null, _hazAmbMat = null;
+  function hazRes() {
+    if (!_hazSphGeo) {
+      _hazSphGeo = new THREE.SphereGeometry(0.26, 8, 6);
+      _hazDiaGeo = new THREE.OctahedronGeometry(0.28, 0);
+      _hazRedMat = new THREE.MeshBasicMaterial({ color: 0xff3028, fog: false });
+      _hazAmbMat = new THREE.MeshBasicMaterial({ color: 0xffaa18, fog: false });
+    }
+    return { sphGeo: _hazSphGeo, diaGeo: _hazDiaGeo, red: _hazRedMat, amb: _hazAmbMat };
+  }
   function makeVeh(v) {
     var g = new THREE.Group(), li = (v.id - 1) % 4, body = v.kind === 'sea' ? SM.boat(li) : v.kind === 'air' ? SM.balloon(li) : SM.truck(li);
-    g.add(body); g.userData.body = body; scene.add(g); return g;
+    g.add(body); g.userData.body = body;
+    var hr = hazRes(), beacon = new THREE.Group(), bSph = new THREE.Mesh(hr.sphGeo, hr.red), bDia = new THREE.Mesh(hr.diaGeo, hr.red);
+    bDia.position.y = 0.58; beacon.position.y = v.kind === 'air' ? 9.0 : v.kind === 'sea' ? 2.9 : 3.2; beacon.visible = false;
+    beacon.add(bSph); beacon.add(bDia); g.add(beacon);
+    g.userData.beacon = beacon; g.userData.bSph = bSph; g.userData.bDia = bDia;
+    scene.add(g); return g;
   }
   var _pz = { x: 0, y: 0, z: 0, h: 0 };
   function updateVehicles(dt) {
@@ -40,6 +55,18 @@
       if (v.kind === 'land') { var fx = Math.sin(p.h) * 1.6, fz = Math.cos(p.h) * 1.6, yF = gy(p.x + fx, p.z + fz), yR = gy(p.x - fx, p.z - fz); g.position.y = (yF + yR) / 2; g.rotation.x = -Math.atan2(yF - yR, 3.2) * 0.9; g.rotation.z = Math.sin(t0 * 9 + v.id) * 0.006 * Math.min(1, p.v); }
       else if (v.kind === 'sea') { g.position.y = SEA_Y + 0.08 + Math.sin(t0 * 1.6 + v.id) * 0.05; g.rotation.x = Math.sin(t0 * 1.1 + v.id) * 0.03; g.rotation.z = Math.sin(t0 * 0.9 + v.id * 2) * 0.04; }
       else { g.rotation.x = 0; g.rotation.z = Math.sin(t0 * 0.6 + v.id) * 0.03; }
+      var bcn = g.userData.beacon, stBad = v.st === 'broken' || v.st === 'stuck';
+      if (bcn) {
+        bcn.visible = stBad && SW.rideId !== v.id;
+        if (bcn.visible) {
+          var hr = hazRes(), hm = v.st === 'broken' ? hr.red : hr.amb;
+          g.userData.bSph.material = hm; g.userData.bDia.material = hm;
+          var blink = Math.sin(t0 * 9 + v.id) > -0.2, pulse = 0.5 + 0.5 * Math.sin(t0 * 7 + v.id);
+          g.userData.bSph.scale.setScalar(blink ? 0.85 + 0.4 * pulse : 0.4);
+          g.userData.bDia.position.y = 0.58 + Math.sin(t0 * 4 + v.id) * 0.14;
+          g.userData.bDia.rotation.y = t0 * 2.5;
+        }
+      }
     });
     for (var id in VM) if (!seen[id]) { scene.remove(VM[id]); delete VM[id]; }
   }
@@ -73,24 +100,31 @@
     for (var q in PM) if (!pseen[q]) { scene.remove(PM[q]); delete PM[q]; }
   }
 
-  // ---- route decals: dirt track, buoys, balloon flight line
+  // ---- route decals: dirt track, buoys, balloon flight line (renders both complete and in-progress partial routes)
   function buildRoutes() {
     if (routeGrp) { scene.remove(routeGrp); routeGrp.traverse(function (o) { if (o.geometry) o.geometry.dispose(); }); routeGrp = null; }
     var SA = Z.Safari, s = S(); if (!SA || !s || !s.safari) return;
     var gb = new GB(), gy = Z.World.groundY, any = false;
     s.safari.routes.forEach(function (r) {
-      var P = SA.route(r.id); if (!P || !P.ok) return; any = true;
-      var pts = P.pts, n = pts.length, k;
+      var P = SA.route(r.id); if (!P || (!P.ok && !P.partial)) return;
+      var pts = P.pts, n = pts ? pts.length : 0, k;
+      if (n < 2) return;
+      any = true;
+      var isOpen = !P.ok;
+      var lim = isOpen ? n - 1 : n;
       if (P.kind === 'land') {
-        for (k = 0; k < n; k++) {
+        for (k = 0; k < lim; k++) {
           var a = pts[k], b = pts[(k + 1) % n], dx = b.x - a.x, dz = b.z - a.z, l = Math.hypot(dx, dz) || 1, rx = dz / l, rz = -dx / l;
-          var ya = gy(a.x, a.z) + 0.07, yb = gy(b.x, b.z) + 0.07, w = 1.15, tint = ((k * 7) % 5) * 0.012;
-          gb.quad([a.x - rx * w, ya, a.z - rz * w], [a.x + rx * w, ya, a.z + rz * w], [b.x + rx * w, yb, b.z + rz * w], [b.x - rx * w, yb, b.z - rz * w], tint > 0.03 ? 0x9b7d52 : 0xa4865a);
-          var w2 = 0.18; for (var sgn = -1; sgn <= 1; sgn += 2) { var cx = sgn * 0.5; gb.quad([a.x + rx * (cx - w2), ya + 0.012, a.z + rz * (cx - w2)], [a.x + rx * (cx + w2), ya + 0.012, a.z + rz * (cx + w2)], [b.x + rx * (cx + w2), yb + 0.012, b.z + rz * (cx + w2)], [b.x + rx * (cx - w2), yb + 0.012, b.z + rz * (cx - w2)], 0x7d6342); }
+          var ya = gy(a.x, a.z) + 0.07, yb = gy(b.x, b.z) + 0.07, w = isOpen ? 0.95 : 1.15, tint = ((k * 7) % 5) * 0.012;
+          var baseCol = isOpen ? ((k & 1) ? 0xcbb07c : 0xb59866) : (tint > 0.03 ? 0x9b7d52 : 0xa4865a);
+          gb.quad([a.x - rx * w, ya, a.z - rz * w], [a.x + rx * w, ya, a.z + rz * w], [b.x + rx * w, yb, b.z + rz * w], [b.x - rx * w, yb, b.z - rz * w], baseCol);
+          if (!isOpen) {
+            var w2 = 0.18; for (var sgn = -1; sgn <= 1; sgn += 2) { var cx = sgn * 0.5; gb.quad([a.x + rx * (cx - w2), ya + 0.012, a.z + rz * (cx - w2)], [a.x + rx * (cx + w2), ya + 0.012, a.z + rz * (cx + w2)], [b.x + rx * (cx + w2), yb + 0.012, b.z + rz * (cx + w2)], [b.x + rx * (cx - w2), yb + 0.012, b.z + rz * (cx - w2)], 0x7d6342); }
+          }
         }
       } else if (P.kind === 'sea') {
         var acc = 0;
-        for (k = 0; k < n; k++) {
+        for (k = 0; k < lim; k++) {
           var a2 = pts[k], b2 = pts[(k + 1) % n], seg = Math.hypot(b2.x - a2.x, b2.z - a2.z); acc += seg;
           if (acc < 4.5) continue; acc = 0;
           var dx2 = b2.x - a2.x, dz2 = b2.z - a2.z, l2 = Math.hypot(dx2, dz2) || 1, side = (k & 1) ? 1 : -1, bx = a2.x + dz2 / l2 * 1.6 * side, bz = a2.z - dx2 / l2 * 1.6 * side, col = (k & 1) ? 0xe8402e : 0xf4f1e6, h = 0.34;
@@ -98,7 +132,7 @@
           gb.quad([bx - 0.12, SEA_Y + h, bz - 0.12], [bx + 0.12, SEA_Y + h, bz - 0.12], [bx + 0.12, SEA_Y + h, bz + 0.12], [bx - 0.12, SEA_Y + h, bz + 0.12], 0xffd24a);
         }
       } else {
-        for (k = 0; k < n; k += 2) { var a3 = pts[k], b3 = pts[(k + 1) % n], ya3 = gy(a3.x, a3.z) + 7.5; gb.quad([a3.x - 0.08, ya3, a3.z], [a3.x + 0.08, ya3, a3.z], [b3.x + 0.08, ya3, b3.z], [b3.x - 0.08, ya3, b3.z], 0xffd24a); }
+        for (k = 0; k < lim; k += 2) { var a3 = pts[k], b3 = pts[(k + 1) % n], ya3 = gy(a3.x, a3.z) + 7.5; gb.quad([a3.x - 0.08, ya3, a3.z], [a3.x + 0.08, ya3, a3.z], [b3.x + 0.08, ya3, b3.z], [b3.x - 0.08, ya3, b3.z], 0xffd24a); }
       }
     });
     if (!any) return;
@@ -106,7 +140,7 @@
     routeGrp = new THREE.Mesh(gb.geo(), _routeMat); routeGrp.frustumCulled = false; routeGrp.renderOrder = 1; scene.add(routeGrp);
   }
 
-  // ---- overlay: zones (connected / closed / unpowered), corridor markers, gates; ghost for the route tool
+  // ---- overlay: zones (connected / closed / unpowered), corridor markers, gates, depot rear exits; ghost for the route tool
   SW.setOverlay = function (on) { SW.overlayOn = !!on; ovDirty = true; if (ovMesh) ovMesh.visible = SW.overlayOn; };
   function buildOverlay() {
     if (ovMesh) { scene.remove(ovMesh); ovMesh.geometry.dispose(); ovMesh = null; }
@@ -130,18 +164,32 @@
         if (Z.OvPat && !pw) Z.OvPat.mark(gb, pt, 'dots', 0.16 + gyAt(pt));
       }
     });
-    s.safari.routes.forEach(function (r) { var P = SA.route(r.id); r.tiles.forEach(function (t) { tile(t, P && P.ok ? 0x46e08a : 0xe0614a, 0.45, 0.14); if (Z.OvPat && !(P && P.ok)) Z.OvPat.mark(gb, t, 'x', 0.14 + gyAt(t)); }); });
+    // Highlight depot rear-exit launch tiles so players clearly see track leads out the back
+    if (SA.depotEnds) {
+      s.objects.forEach(function (o) {
+        var d = D.buildings.find(function (b) { return b.id === o.type; });
+        if (!d || !d.safari) return;
+        var de = SA.depotEnds(o); if (!de) return;
+        de.backTiles.forEach(function (bt) {
+          tile(bt, bt === de.backCenter ? 0x46e08a : 0x7be8b0, 0.35, 0.18);
+          var bi = bt % N, bj = (bt - bi) / N, cx = (bi + 0.5) * T, cz = (bj + 0.5) * T, y = gy(cx, cz) + 0.24;
+          var fx = de.backDir[0], fz = de.backDir[1], rx = -fz, rz = fx;
+          gb.tri([cx + fx * 0.65, y, cz + fz * 0.65], [cx - fx * 0.35 + rx * 0.45, y, cz - fz * 0.35 + rz * 0.45], [cx - fx * 0.35 - rx * 0.45, y, cz - fz * 0.35 - rz * 0.45], 0xffffff);
+        });
+      });
+    }
+    s.safari.routes.forEach(function (r) { var P = SA.route(r.id); r.tiles.forEach(function (t, idx) { var c = P && P.ok ? 0x46e08a : (P && P.partial ? 0xe8c23a : 0xe0614a); tile(t, idx === r.tiles.length - 1 && P && P.partial ? 0x52c7ff : c, 0.45, 0.14); if (Z.OvPat && !(P && (P.ok || P.partial))) Z.OvPat.mark(gb, t, 'x', 0.14 + gyAt(t)); }); });
     if (!gb.p.length) return;
-    if (!_ovMat) _ovMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.5, depthWrite: false });
+    if (!_ovMat) _ovMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.52, depthWrite: false });
     ovMesh = new THREE.Mesh(gb.geo(), _ovMat); ovMesh.frustumCulled = false; ovMesh.renderOrder = 5; scene.add(ovMesh);
   }
   SW.setGhost = function (plan) {
     if (!scene) { try { scene = Z.World.scene(); } catch (e) { return; } }
-    var sig = plan && plan.ghost ? (plan.ok ? 'o' : 'x') + plan.ghost.tiles.join(',') : '';
+    var sig = plan && plan.ghost ? (plan.ok ? (plan.partial ? 'p' : 'o') : (plan.partial ? 'a' : 'x')) + plan.ghost.tiles.join(',') : '';
     if (sig === ghostSig) return; ghostSig = sig;
     if (ghostMesh) { scene.remove(ghostMesh); ghostMesh.geometry.dispose(); ghostMesh = null; }
     if (!plan || !plan.ghost || !plan.ghost.tiles.length) return;
-    var gb = new GB(), gy = Z.World.groundY, col = plan.ok ? 0x46e08a : (plan.partial ? 0xe8c23a : 0xe0614a);
+    var gb = new GB(), gy = Z.World.groundY, col = plan.ok ? (plan.partial ? 0x52c7ff : 0x46e08a) : (plan.partial ? 0xe8c23a : 0xe0614a);
     plan.ghost.tiles.forEach(function (t) { var i = t % N, j = (t - i) / N, x0 = i * T + 0.3, z0 = j * T + 0.3, x1 = (i + 1) * T - 0.3, z1 = (j + 1) * T - 0.3, y = Math.max(gy((x0 + x1) / 2, (z0 + z1) / 2), -0.05) + 0.2; gb.quad([x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0], col); });
     if (!_ghostMat) _ghostMat = new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false });
     ghostMesh = new THREE.Mesh(gb.geo(), _ghostMat); ghostMesh.frustumCulled = false; ghostMesh.renderOrder = 6; scene.add(ghostMesh);
@@ -179,7 +227,7 @@
     if (ovDirty && (SW.overlayOn || ovMesh)) { ovDirty = false; buildOverlay(); } else ovDirty = false;
     updateVehicles(dt); updateGates(); updateCamera();
   }
-  function resetAll() { builtVer = -1; ovDirty = true; for (var id in VM) { scene && scene.remove(VM[id]); delete VM[id]; } for (var k in GM) { scene && scene.remove(GM[k]); delete GM[k]; } for (var q in PM) { scene && scene.remove(PM[q]); delete PM[q]; } SW.rideId = 0; SW.followId = 0; ghostSig = ''; }
+  function resetAll() { builtVer = -1; ovDirty = true; for (var id in VM) { scene && scene.remove(VM[id]); delete VM[id]; } for (var k in GM) { scene && scene.remove(GM[k]); delete GM[k]; } for (var q in PM) { scene && scene.remove(PM[q]); delete PM[q]; } if (ghostMesh) { scene && scene.remove(ghostMesh); ghostMesh.geometry.dispose(); ghostMesh = null; } SW.rideId = 0; SW.followId = 0; ghostSig = ''; }
   Z.bus.on('reset', resetAll); Z.bus.on('safari', function () { ovDirty = true; }); Z.bus.on('enclosures', function () { ovDirty = true; }); Z.bus.on('fence', function () { ovDirty = true; }); Z.bus.on('power', function () { ovDirty = true; });
   if (Z.World && Z.World.frame) { var ofr = Z.World.frame; Z.World.frame = function (dt) { try { frame(dt); } catch (e) { if (!SW._err) { SW._err = 1; console.error('safari world', e); } } return ofr.apply(this, arguments); }; }
   if (Z.World && Z.World.pickEntity) {
