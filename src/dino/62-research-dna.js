@@ -38,7 +38,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   function fmtH(x) { if (x === null || x === undefined || !isFinite(x)) return '-'; if (x < 1) return '< 1 h'; if (x < 24) return Math.round(x) + ' h'; var d = Math.floor(x / 24), r = Math.round(x - d * 24); return d + ' d' + (r ? ' ' + r + ' h' : ''); }
   function starsTxt(n) { return '★★★'.slice(0, n) + '☆☆☆'.slice(0, 3 - n); }
   function toast(t, k) { UI.toast(t, k || 'info'); }
-  var LOOKS = { shift: 'Skin colours drift', fan: 'Display fan', crest: 'Head crest', spikes: 'Back spikes', spots: 'Spotted coat', shell: 'Bony shell', ears: 'Big ears', glow: 'Glows (brightest at dusk)', tint: 'New colouring', scale: 'Bigger frame', frill: 'Neck frill', sail: 'Back sail' };
+  var LOOKS = { shift: 'Skin colours drift', fan: 'Display fan', crest: 'Head crest', spikes: 'Back spikes', spots: 'Spotted coat', shell: 'Bony shell', ears: 'Big ears', glow: 'Glows (brightest at dusk)', tint: 'New colouring', scale: 'Bigger frame', frill: 'Neck frill', sail: 'Back sail', antlers: 'branching antlers', mane: 'arctic fur ruff', plumes: 'feather plumes', amphib: 'amphibious markings', dorsalFin: 'marine dorsal fin', gullPlumes: 'coastal plumage', vivid: 'vivid colours' };
   function geneLines(t) {
     var f = t.fx, o = [], g = function (txt) { o.push({ k: 'good', t: txt }); }, b = function (txt) { o.push({ k: 'bad', t: txt }); }, p = function (x) { return Math.round(Math.abs(x) * 100) + '%'; };
     if (!f) { o.push({ k: 'good', t: t.effect }); return o; }
@@ -232,7 +232,10 @@ window.Z = window.Z || {}; var Z = window.Z;
   function previewThumb(def) {
     var A = D.animals, had = A.indexOf(def) >= 0 || A.some(function (x) { return x.id === def.id; }), url = null;
     if (!had) A.push(def);
-    try { url = Z.Models && Z.Models.thumbnail ? Z.Models.thumbnail('animal', def.id, 128) : null; } catch (e) { url = null; } finally { if (!had) A.splice(A.indexOf(def), 1); }
+    try {
+      var tr = had && S().research && S().research.traits && S().research.traits[def.id];
+      url = Z.Models && Z.Models.thumbnail ? Z.Models.thumbnail('animal', def.id, 128, tr && tr.length ? { traits: tr } : undefined) : null;
+    } catch (e) { url = null; } finally { if (!had) A.splice(A.indexOf(def), 1); }
     return url;
   }
   function statLine(def, a, b) {
@@ -267,7 +270,8 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (!hs.length) c.appendChild(note('None yet.'));
     hs.forEach(function (x) {
       var d = sp(x.id), box = h('div.rcard.gcard', { on: { click: function () { UI.snd('click'); UI.Panel.species(x.id); } } }), th = h('div.rth');
-      if (UI.Portrait && UI.Portrait.mount && UI.Portrait.supported && UI.Portrait.supported(x.id)) { try { UI.Portrait.mount(th, { species: x.id }); } catch (e) { UI.lazyThumb(th, 'animal', x.id, '', 96); } } else UI.lazyThumb(th, 'animal', x.id, '', 96);
+      var tr = S().research && S().research.traits && S().research.traits[x.id];
+      if (UI.Portrait && UI.Portrait.mount && UI.Portrait.supported && UI.Portrait.supported(x.id)) { try { UI.Portrait.mount(th, { species: x.id, traits: tr && tr.length ? tr : undefined }); } catch (e) { UI.lazyThumb(th, 'animal', x.id, '', 96); } } else UI.lazyThumb(th, 'animal', x.id, '', 96);
       box.appendChild(th); box.appendChild(h('div.gi', h('b', { text: x.name }), h('span.rsub', { text: (sp(x.a) || {}).name + ' × ' + (sp(x.b) || {}).name + ', day ' + x.day }), h('div.genrow', UI.genomeBar ? UI.genomeBar(x.genome, false) : null, h('b.num', { text: Math.round(x.genome) + '%' }))));
       c.appendChild(box);
     });

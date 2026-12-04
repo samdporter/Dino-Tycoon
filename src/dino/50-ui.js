@@ -412,8 +412,22 @@ window.Z = window.Z || {}; var Z = window.Z;
   UI.swatch = function (kind, def) { return kind === 'terrain' ? terrainSwatch(def) : kind === 'path' ? pathSwatch(def) : fenceSwatch(def); };
 
   var thumbQ = [], thumbBusy = false;
-  UI.thumbData = function (kind, id, size) {
-    try { return Z.Models && Z.Models.thumbnail ? Z.Models.thumbnail(kind, id, size || 96) : null; } catch (e) { return null; }
+  function animalTraitSig(id) {
+    var tr = Z.state && Z.state.research && Z.state.research.traits && Z.state.research.traits[id];
+    return (tr && tr.length) ? '|' + tr.slice().sort().join(',') : '';
+  }
+  function thumbKey(kind, id, size) {
+    return kind + '|' + id + '|' + (size || 96) + (kind === 'animal' ? animalTraitSig(id) : '');
+  }
+  UI.thumbData = function (kind, id, size, opts) {
+    try {
+      if (!Z.Models || !Z.Models.thumbnail) return null;
+      if (kind === 'animal' && !opts) {
+        var tr = Z.state && Z.state.research && Z.state.research.traits && Z.state.research.traits[id];
+        if (tr && tr.length) opts = { traits: tr };
+      }
+      return opts ? Z.Models.thumbnail(kind, id, size || 96, opts) : Z.Models.thumbnail(kind, id, size || 96);
+    } catch (e) { return null; }
   };
   function lazyThumb(holder, kind, id, fallback, size, prio) {
     var cached = Z.Models && Z.Models.thumbnail && thumbCacheGet(kind, id, size);
@@ -423,12 +437,12 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (!thumbBusy) { thumbBusy = true; setTimeout(pumpThumbs, 10); }
   }
   var tcache = {};
-  function thumbCacheGet(kind, id, size) { return tcache[kind + id + (size || 96)] || null; }
+  function thumbCacheGet(kind, id, size) { return tcache[thumbKey(kind, id, size)] || null; }
   function pumpThumbs() {
     var t = thumbQ.shift(); if (!t) { thumbBusy = false; return; }
     if (document.body.contains(t.holder)) {
       var url = UI.thumbData(t.kind, t.id, t.size);
-      if (url) { tcache[t.kind + t.id + t.size] = url; t.holder.innerHTML = ''; t.holder.appendChild(h('img', { src: url, alt: '', draggable: 'false' })); }
+      if (url) { tcache[thumbKey(t.kind, t.id, t.size)] = url; t.holder.innerHTML = ''; t.holder.appendChild(h('img', { src: url, alt: '', draggable: 'false' })); }
     }
     setTimeout(pumpThumbs, 12);
   }

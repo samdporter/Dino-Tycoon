@@ -420,7 +420,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (sp.modern) { gi = { genome: 100, quality: 'Wild', traits: [] }; locked = true; }   // modern wildlife: never hatched
     var box = h('div.sbox');
     var th = h('div', { style: 'width:120px;height:120px;border-radius:16px;background:radial-gradient(circle at 50% 35%,#fffdf2,var(--paper3));border:2px solid rgba(58,42,26,.25);flex:none;overflow:hidden;display:flex;align-items:center;justify-content:center;font-size:44px' }, thumbBox('animal', id, 192, sp.emoji));
-    if (UI.Portrait && gi.genome > 0) UI.Portrait.mount(th, { species: id, size: 120 });
+    if (UI.Portrait && gi.genome > 0) UI.Portrait.mount(th, { species: id, size: 120, traits: gi && gi.traits ? gi.traits : undefined });
     if (gi.genome <= 0) th.classList.add('sil');
     var top = h('div', { style: 'display:flex;gap:12px;align-items:center' }, th,
       h('div', { style: 'flex:1;min-width:0' }, h('h3.serif', { style: 'margin:0;font-size:24px;line-height:1.1', text: gi.genome > 0 ? sp.name : 'Unknown species' }),

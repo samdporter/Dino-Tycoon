@@ -2040,6 +2040,7 @@ function buildEntitySystem() {
   impA = {};
   for (var ci = 0; ci < IMP_CLS.length; ci++) impA[IMP_CLS[ci]] = mkImp(buildAnimalImpostorGeo(IMP_CLS[ci]), aMat, 300);
 }
+function traitSig(tr) { return (tr && tr.length) ? tr.slice().sort().join(',') : ''; }
 function makeVis(kind, e) {
   var v = null;
   try {
@@ -2074,7 +2075,7 @@ function addEnt(kind, e) {
   var colSeed = kind === 'animal' ? hash32(String(e.species)) : kind === 'guest' ? (e.seed | 0) * 2654435761 : hash32(String(e.type));
   var c = new THREE.Color().setHSL((((colSeed >>> 0) % 360) / 360), kind === 'animal' ? 0.32 : 0.55, kind === 'animal' ? 0.46 : 0.5);
   if (kind === 'animal') { var ac = avgColour(v.group); if (ac) c = ac; }
-  var rec = { kind: kind, id: e.id, ent: e, vis: v, group: v.group, h: fin(e.heading, 0), baby: !!e.baby, acc: 0, phase: (e.id | 0) % 3, ht: ht, rad: rad, shW: shW, shL: shL, shZ: shZ, impCls: kind === 'animal' ? animalImpCls(e.species) : null, isSea: !!(am && am.realm === 'sea'), bad: false, fresh: true, stamp: 0, thought: null, cat: 'happy', mc: Math.max(1, mc), sz: (am && am.size) || 1, len: (am && am.length) || 0, col: c, imp: false, d2: 0, gy: 0 };
+  var rec = { kind: kind, id: e.id, ent: e, vis: v, group: v.group, h: fin(e.heading, 0), baby: !!e.baby, traitSig: kind === 'animal' ? traitSig(e.traits) : '', acc: 0, phase: (e.id | 0) % 3, ht: ht, rad: rad, shW: shW, shL: shL, shZ: shZ, impCls: kind === 'animal' ? animalImpCls(e.species) : null, isSea: !!(am && am.realm === 'sea'), bad: false, fresh: true, stamp: 0, thought: null, cat: 'happy', mc: Math.max(1, mc), sz: (am && am.size) || 1, len: (am && am.length) || 0, col: c, imp: false, d2: 0, gy: 0 };
   enableShadows(v.group, true, true);
   v.group.position.set(fin(e.x, 0), 0, fin(e.z, 0));
   entGroup.add(v.group);
@@ -2122,7 +2123,7 @@ function updateEntities(dt, dtGame) {
       if (!rec) rec = addEnt(kind, e);
       else {
         rec.ent = e;
-        if (kind === 'animal' && !!e.baby !== rec.baby) { entGroup.remove(rec.group); map.delete(e.id); rec = addEnt(kind, e); }
+        if (kind === 'animal' && (!!e.baby !== rec.baby || traitSig(e.traits) !== rec.traitSig)) { entGroup.remove(rec.group); map.delete(e.id); rec = addEnt(kind, e); }
       }
       rec.stamp = G.frameNo;
       if (kind === 'guest' && e.state === 'resort_sleep') { rec.vis_ = false; rec.imp = false; rec.group.visible = false; continue; }
@@ -2880,14 +2881,15 @@ function fillEdges(mesh, list, cap, hh, thick) {
   mesh.count = n; mesh.visible = n > 0; mesh.instanceMatrix.needsUpdate = true;
 }
 function ghostMake(kind, id, sea) {
-  var key = kind + ':' + id + (sea ? ':sea' : ''), c = pv.ghostCache[key];
+  var tr = kind === 'animal' ? (Z.state && Z.state.research && Z.state.research.traits && Z.state.research.traits[id]) : null;
+  var key = kind + ':' + id + (sea ? ':sea' : '') + (kind === 'animal' ? ':' + traitSig(tr) : ''), c = pv.ghostCache[key];
   if (c) return c;
   var g = null, upd = null;
   try {
     var m = M();
     if (kind === 'building') g = makeBuildingGroup(id, sea ? { sea: true } : undefined);
     else if (kind === 'scenery') g = makeSceneryGroup(id);
-    else if (kind === 'animal') { var v = m.createAnimal ? m.createAnimal(id, {}) : null; if (v && v.group) { g = v.group; upd = v.update; } else g = fallbackAnimal(id).group; }
+    else if (kind === 'animal') { var v = m.createAnimal ? m.createAnimal(id, { traits: tr }) : null; if (v && v.group) { g = v.group; upd = v.update; } else g = fallbackAnimal(id).group; }
     else if (kind === 'staff') { var v2 = m.createStaff ? m.createStaff(id) : null; if (v2 && v2.group) { g = v2.group; upd = v2.update; } else g = fallbackStaff(id).group; }
   } catch (e) { g = null; }
   if (!g) g = new THREE.Group();

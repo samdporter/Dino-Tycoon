@@ -607,7 +607,7 @@ window.Z.DATA = {
 
   traits: [
     { id: "docile", name: "Docile", emoji: "🕊️", cost: 6000, effect: "Easier to keep: lowers the fence strength needed and the danger rating by one" },
-    { id: "vivid", name: "Vivid", emoji: "🌈", cost: 5000, effect: "Adds 25% to the appeal of the dinosaur" },
+    { id: "vivid", name: "Vivid", emoji: "🌈", cost: 5000, effect: "Adds 25% to the appeal of the dinosaur", look: { vivid: 1 } },
     { id: "hardy", name: "Hardy", emoji: "🛡️", cost: 7000, effect: "Tolerates poorer terrain and foliage" },
     { id: "fertile", name: "Fertile", emoji: "🌱", cost: 6500, effect: "Breeds more often" },
     { id: "robust", name: "Robust", emoji: "💪", cost: 8000, effect: "Healthier and longer-lived" }
@@ -1027,25 +1027,25 @@ window.Z.DATA.donors = [
     { id: "chameleon_skin", name: "Colour-shifting skin", emoji: "🌈", cost: 5200, donor: "chameleon", effect: "Skin that slowly shifts through new colours. Guests adore it.",
       fx: { appeal: 0.3, sick: 1.15 }, look: { shift: 1 } },
     { id: "frog_repair", name: "Amphibian repair genes", emoji: "🐸", cost: 4800, donor: "frog", effect: "Fills gaps in the genome, so animals are sturdier and can swim.",
-      fx: { q: 12, sick: 0.75, breed: 0.9, swim: 1 }, look: { tint: [0.78, 1.12, 0.7] } },
+      fx: { q: 12, sick: 0.75, breed: 0.9, swim: 1 }, look: { amphib: 1, tint: [0.76, 1.18, 0.68] } },
     { id: "tortoise_shell", name: "Tortoise longevity", emoji: "🐢", cost: 6200, donor: "tortoise", effect: "Far longer lives and tougher health, with a bony shell on the back. Slower.",
       fx: { life: 1.6, sick: 0.9, speed: 0.75 }, look: { shell: 1 } },
     { id: "peacock_fan", name: "Display fan", emoji: "🦚", cost: 6400, donor: "peacock", effect: "A spectacular fan of eyed feathers that raises the appeal of the animal.",
       fx: { appeal: 0.35, upkeep: 1.15 }, look: { fan: 1 } },
     { id: "fox_coat", name: "Arctic coat", emoji: "❄️", cost: 5600, donor: "arctic_fox", effect: "A thick pale coat. The animal is happy on snow as well as its usual ground.",
-      fx: { appeal: 0.1, terrain: { snow: 0.6 } }, look: { tint: [1.45, 1.45, 1.5] } },
+      fx: { appeal: 0.1, terrain: { snow: 0.6 } }, look: { mane: 1, tint: [1.42, 1.45, 1.52] } },
     { id: "croc_hide", name: "Crocodilian hide", emoji: "🐊", cost: 7000, donor: "crocodile", effect: "Armoured, cheaper to keep and long-lived, but a good deal more dangerous.",
       fx: { sick: 0.8, life: 1.15, upkeep: 0.85, danger: 1, fence: 1 }, look: { spikes: 1, tint: [0.78, 0.95, 0.72] } },
     { id: "ostrich_legs", name: "Ostrich legs", emoji: "🪶", cost: 5800, donor: "ostrich", effect: "Longer legs: a little quicker and a lot more fertile, but hungrier.",
-      fx: { speed: 1.15, breed: 1.3, upkeep: 1.1 }, look: { scale: 1.08, crest: 1 } },
+      fx: { speed: 1.15, breed: 1.3, upkeep: 1.1 }, look: { scale: 1.08, plumes: 1 } },
     { id: "bat_sonar", name: "Bat echolocation", emoji: "🦇", cost: 6000, donor: "bat", effect: "Big ears and night vision. Wonderful at dusk, a little sleepy by day.",
       fx: { nightAppeal: 0.5, appeal: -0.1, sick: 0.9 }, look: { ears: 1, tint: [0.82, 0.78, 0.95] } },
     { id: "eagle_eye", name: "Raptor eye and plumage", emoji: "🦅", cost: 6600, donor: "eagle", effect: "A crest of feathers and quick reactions, but it tests every fence.",
-      fx: { appeal: 0.12, speed: 1.12, fence: 1 }, look: { crest: 1 } },
+      fx: { appeal: 0.12, speed: 1.12, fence: 1 }, look: { crest: 1, col: 0xd8a232 } },
     { id: "cheetah_sprint", name: "Sprinter muscle", emoji: "🐆", cost: 7200, donor: "cheetah", effect: "Spotted coat and a big boost in speed, but it tests every fence and burns out sooner.",
-      fx: { speed: 1.4, fence: 1, life: 0.9 }, look: { spots: 1, tint: [1.1, 1.0, 0.78] } },
+      fx: { speed: 1.4, fence: 1, life: 0.9 }, look: { spots: 1, tint: [1.12, 1.0, 0.76] } },
     { id: "glow_protein", name: "Bioluminescence", emoji: "✨", cost: 7800, donor: "jellyfish", effect: "Glowing patches that light up the dusk. A huge draw in the evening.",
-      fx: { nightAppeal: 0.9, upkeep: 1.1 }, look: { glow: [0.3, 1, 0.65] } },
+      fx: { nightAppeal: 0.9, upkeep: 1.1 }, look: { glow: [0.3, 1, 0.65], glowK: 0.45 } },
     { id: "eel_organ", name: "Electric organ", emoji: "⚡", cost: 8200, donor: "electric_eel", effect: "Crackling blue light and a nasty shock. Popular, but dangerous and sterile.",
       fx: { appeal: 0.25, danger: 1, sterile: 1 }, look: { glow: [0.45, 0.8, 1], glowK: 0.55 } }
   ];
@@ -1481,9 +1481,9 @@ window.Z.DATA.donors = [
     { id: 'seagull', name: 'Seagull', emoji: '🐦', price: 1200, star: 0, realm: 'air', gene: 'gull_hardy', blurb: 'Eats anything and survives anything, from a gull sampled over the zone.' }
   );
   [
-    { id: 'deer_legs', name: 'Stag legs and antlers', emoji: '🦌', cost: 5400, donor: 'deer', effect: 'Longer legs and a crest of antlers: quicker and prettier.', fx: { speed: 1.12, appeal: 0.1, upkeep: 1.05 }, look: { crest: 1 } },
-    { id: 'seal_blubber', name: 'Seal blubber', emoji: '🦭', cost: 5800, donor: 'seal', effect: 'Sturdier health and amphibious habits.', fx: { sick: 0.85, life: 1.1, swim: 1 }, look: { tint: [0.85, 0.9, 0.95] } },
-    { id: 'gull_hardy', name: 'Scavenger constitution', emoji: '🐦', cost: 4600, donor: 'seagull', effect: 'Eats anything: cheaper to keep and rarely ill.', fx: { sick: 0.75, upkeep: 0.9, q: 6 }, look: { tint: [1.15, 1.15, 1.15] } }
+    { id: 'deer_legs', name: 'Stag legs and antlers', emoji: '🦌', cost: 5400, donor: 'deer', effect: 'Longer legs and a crest of antlers: quicker and prettier.', fx: { speed: 1.12, appeal: 0.1, upkeep: 1.05 }, look: { antlers: 1 } },
+    { id: 'seal_blubber', name: 'Seal blubber', emoji: '🦭', cost: 5800, donor: 'seal', effect: 'Sturdier health and amphibious habits.', fx: { sick: 0.85, life: 1.1, swim: 1 }, look: { dorsalFin: 1, tint: [0.82, 0.9, 0.98] } },
+    { id: 'gull_hardy', name: 'Scavenger constitution', emoji: '🐦', cost: 4600, donor: 'seagull', effect: 'Eats anything: cheaper to keep and rarely ill.', fx: { sick: 0.75, upkeep: 0.9, q: 6 }, look: { gullPlumes: 1, tint: [1.18, 1.18, 1.2] } }
   ].forEach(function (g) { D.traits.push(g); });
 })(window.Z.DATA);
 

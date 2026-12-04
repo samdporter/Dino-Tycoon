@@ -295,7 +295,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     var c = queue.shift(); if (!c) { cardEl = null; rootEl.innerHTML = ''; return; }
     rootEl.innerHTML = '';
     var art = h('div.rv-art');
-    if (c.species) { var rt = thumb(c.species, 128, c.plain); art.appendChild(rt); if (UI.Portrait && !rt.classList.contains('sil')) UI.Portrait.mount(rt, { species: c.species, size: 96 }); } else art.innerHTML = c.svg || '';
+    if (c.species) { var rt = thumb(c.species, 128, c.plain); art.appendChild(rt); var tr = c.traits || (Z.state && Z.state.research && Z.state.research.traits && Z.state.research.traits[c.species]) || undefined; if (UI.Portrait && !rt.classList.contains('sil')) UI.Portrait.mount(rt, { species: c.species, size: 96, traits: tr }); } else art.innerHTML = c.svg || '';
     var el = h('div.rvcard.' + c.cls,
       h('button.x', { html: ic('close'), 'aria-label': 'Dismiss', on: { click: function () { UI.snd('click'); next(); } } }),
       h('div.vial', { html: '<svg viewBox="0 0 40 60" width="46" height="70"><rect x="12" y="2" width="16" height="6" rx="2" fill="#8a6a3a"/><path d="M14 8h12v32a6 6 0 01-12 0z" fill="#fffbe8" stroke="#3b2204" stroke-width="2"/><path d="M14 30h12v10a6 6 0 01-12 0z" fill="#f2a81d"/></svg>' }),
@@ -320,7 +320,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       }
       if (job.kind === 'splice') {
         var td = UI.byId(D.traits, e.trait || job.trait) || {};
-        if (o === 'success') push({ cls: 'good', species: e.species, plain: true, title: 'New trait: ' + td.name, text: 'Every ' + (spd ? spd.name : 'animal') + ' hatched from now on carries it.' + (td.effect ? ' ' + td.effect : ''), open: ['See splicing', function () { Res.open('splice'); }] });
+        if (o === 'success') { var str = Z.state && Z.state.research && Z.state.research.traits && Z.state.research.traits[e.species]; push({ cls: 'good', species: e.species, plain: true, traits: str ? str.slice() : undefined, title: 'New trait: ' + td.name, text: 'Every ' + (spd ? spd.name : 'animal') + ' hatched from now on carries it.' + (td.effect ? ' ' + td.effect : ''), open: ['See splicing', function () { Res.open('splice'); }] }); }
         else if (o === 'critical') push({ cls: 'bad', svg: HAZARD, title: 'The splice went wrong', text: 'The ' + (spd ? spd.name : '') + ' sequence was damaged: genome -' + (e.loss || 0).toFixed(1) + '%.' });
         else push({ cls: 'neutral', svg: SHARDS, title: 'The splice did not take', text: 'The cells were lost and the reagents are gone.' });
         return;
@@ -342,7 +342,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     b.on('unlock', function (e) { if (e && e.species) { var s = sp(e.species); UI.banner({ title: 'New species: ' + s.name, text: 'Genome 50%. You can now hatch it.', kind: 'good', jump: function () { Res.open('genomes'); } }); UI.snd('unlock'); } });
     b.on('hatch', function (e) {
       if (!e) return; var egg = e.egg || {}; var spd = sp(egg.species); seen();
-      if (e.ok) push({ cls: 'good', species: egg.species, plain: true, title: 'A ' + (spd ? spd.name : 'dinosaur') + ' hatched!', text: 'It has joined your park.', open: ['Find it', function () { if (e.animal) UI.jumpTo('animal', e.animal.id); }] });
+      if (e.ok) { var htr = e.animal && e.animal.traits ? e.animal.traits.slice() : (Z.state && Z.state.research && Z.state.research.traits && Z.state.research.traits[egg.species] ? Z.state.research.traits[egg.species].slice() : undefined); push({ cls: 'good', species: egg.species, plain: true, traits: htr, title: 'A ' + (spd ? spd.name : 'dinosaur') + ' hatched!', text: 'It has joined your park.', open: ['Find it', function () { if (e.animal) UI.jumpTo('animal', e.animal.id); }] }); }
       else push({ cls: 'bad', svg: SHARDS, title: 'The egg did not hatch', text: '30% of the cost was refunded (' + fmt(e.refund || 0) + ').' });
     });
     b.on('expedition', function (e) { if (!e) return; seen(); push({ cls: 'good', svg: ic('mount'), title: 'Expedition returned', text: (e.samples ? e.samples.length : 0) + ' samples from ' + ((site(e.site) || {}).name || 'the field') + '.' + (e.lost ? ' Some were lost.' : ''), open: ['Open lab', function () { Res.open('lab'); }] }); });

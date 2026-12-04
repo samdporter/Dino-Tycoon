@@ -3189,12 +3189,16 @@ API.measure = function (obj) {
   return { cx: cx, cy: cy, cz: cz, r: Math.sqrt(r2), rh: Math.sqrt(rh2), minY: mn[1], maxY: mx[1] };
 };
 API.thumbRenderer = function () { return thumbInit() ? thumbR : null; };
-API.thumbnail = function (kind, id, size) {
-  size = size || 96; var key = kind + '|' + id + '|' + size; if (thumbCache[key]) return thumbCache[key];
+API.thumbnail = function (kind, id, size, opts) {
+  size = size || 96;
+  var tr = (opts && opts.traits) || (kind === 'animal' && Z.state && Z.state.research && Z.state.research.traits && Z.state.research.traits[id]) || null;
+  var tkey = (tr && tr.length) ? '|' + tr.slice().sort().join(',') : '';
+  var key = kind + '|' + id + '|' + size + tkey;
+  if (thumbCache[key]) return thumbCache[key];
   if (!thumbInit()) return null;
   var obj = null;
   try {
-    if (kind === 'animal') { var a = API.createAnimal(id, { sex: 'm' }); if (!a) return null; obj = a.group; for (var i = 0; i < 8; i++) a.update(0.05, { state: 'idle', speed: 0 }); }
+    if (kind === 'animal') { var a = API.createAnimal(id, { sex: 'm', traits: tr }); if (!a) return null; obj = a.group; for (var i = 0; i < 8; i++) a.update(0.05, { state: 'idle', speed: 0 }); }
     else if (kind === 'scenery') obj = API.createScenery(id);
     else if (kind === 'building') obj = API.createBuilding(id);
     else if (kind === 'guest') { var gu = API.createGuest(+id || 1); obj = gu.group; gu.update(0.05, { state: 'idle', speed: 0 }); }
@@ -3238,7 +3242,7 @@ API.setDetail = function (d) {
 };
 API.getDetail = function () { return DETAIL; };
 // helper kit for sibling model modules (31-models-extra.js builds the sea/air/modern creatures from these)
-API.kit = { T: T, B: B, mesh: mesh, grp: grp, gable: gable, windowAt: windowAt, labelMesh: labelMesh, VC: VC, mat: mat, skin: skin, profAt: profAt, clamp: clamp, lerp: lerp, damp: damp, smooth: smooth, mixHex: mixHex, shade: shade, hash3: hash3, fract: fract, eye: eye, fixZ: fixZ, detail: function () { return DETAIL; } };
+API.kit = { T: T, B: B, mesh: mesh, grp: grp, gable: gable, windowAt: windowAt, labelMesh: labelMesh, VC: VC, mat: mat, skin: skin, profAt: profAt, clamp: clamp, lerp: lerp, damp: damp, smooth: smooth, mixHex: mixHex, shade: shade, hash3: hash3, fract: fract, eye: eye, fixZ: fixZ, detail: function () { return DETAIL; }, dinoSpec: function (id) { return DINOS[id] || null; }, dinoParts: dinoParts };
 return API;
 })();
 
