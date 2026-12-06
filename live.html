@@ -154,14 +154,14 @@
       </section>
       <section class="market-section">
         <h3>Marketplace</h3>
-        <p>Trade dinosaurs, amber and genome licences. Only dinosaur purchases require a selected enclosure tile. Genome licences copy the advertised genome progress, not genetic traits or exclusive rights.</p>
+        <p>Trade dinosaurs, amber, genome licences, incubating eggs and breeding services. Dinosaur and egg purchases require a selected enclosure tile. Genome licences copy the advertised genome progress, not genetic traits or exclusive rights.</p>
         <form id="sale-form">
-          <label>Asset type <select id="sale-kind"><option value="dinosaur">Dinosaur</option><option value="amber">Amber sample</option><option value="genome">Genome licence</option><option value="egg">Incubating egg</option></select></label>
+          <label>Asset type <select id="sale-kind"><option value="dinosaur">Dinosaur</option><option value="amber">Amber sample</option><option value="genome">Genome licence</option><option value="egg">Incubating egg</option><option value="stud">Breeding service</option></select></label>
           <label>Asset <select id="sale-animal" required></select></label>
           <label>Asking price <input name="price" type="number" min="1" max="1000000" step="1" required></label>
           <button>List for sale</button>
         </form>
-        <p>Egg purchases require a connected hatchery with a free slot and a suitable selected enclosure. Their genetics and remaining incubation travel with them.</p>
+        <p>Egg purchases require a connected hatchery with a free slot and a suitable selected enclosure. Their genetics and remaining incubation travel with them. Breeding services initiate a pregnancy in your selected female; the sire remains with its owner.</p>
         <details><summary>My animal pedigrees</summary><ul id="pedigree-list"></ul></details>
         <button id="refresh-market" class="secondary">Refresh marketplace</button>
         <ul id="market-list"></ul>
