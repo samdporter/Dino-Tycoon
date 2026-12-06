@@ -52,6 +52,8 @@ function createPark({ seed, save } = {}) {
     },
     checkpoint: () => z.Sim.save(),
     // Internal server capability, deliberately unreachable through command().
+    releaseAmber: (sampleId, price) => copy(z.LiveTransfer.releaseAmber(sampleId, price)),
+    receiveAmber: (sample, price) => copy(z.LiveTransfer.receiveAmber(sample, price)),
     releaseForSale: (animalId, price) => copy(z.LiveTransfer.release(animalId, price)),
     receivePurchase: (animal, i, j, price) => copy(z.LiveTransfer.receive(animal, i, j, price)),
     // Deliberately narrow command surface. Never expose arbitrary Sim methods.
