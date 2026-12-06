@@ -128,6 +128,18 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         }));
       });
     },
+    async receipts(token, id) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        const rows = await store.listReceipts(id, actor);
+        return rows.filter(r => r.seller_id === actor || r.buyer_id === actor).map(r => ({
+          id: r.id, direction: r.seller_id === actor ? 'sold' : 'bought',
+          counterparty: w.parks.get(r.seller_id === actor ? r.buyer_id : r.seller_id)?.name || 'Former member',
+          name: r.animal_name, species: r.species, price: r.price, date: r.closed_at
+        }));
+      });
+    },
     async marketCommand(token, id, input) {
       const actor = await store.authenticate(token);
       return serial(id, async () => {
