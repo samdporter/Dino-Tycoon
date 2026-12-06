@@ -58,4 +58,22 @@ function stageGenomeSale({ seller, buyer, offer, makePark = createPark }) {
   return { ok: true, seller: stagedSeller, buyer: stagedBuyer,
     receipt: { kind: 'genome', species: offer.species, quality: received.quality, price: offer.price } };
 }
-module.exports = { stageDinosaurSale, stageAmberSale, stageGenomeSale };
+function stageEggSale({seller,buyer,offer,destination,makePark=createPark}) {
+  if (!seller || !buyer || seller === buyer || !offer || !destination ||
+      !Number.isSafeInteger(offer.eggId) || offer.eggId < 1 ||
+      !Number.isSafeInteger(offer.price) || offer.price < 1 || offer.price > 1000000)
+    return {ok:false,msg:'Invalid egg sale'};
+  const stagedSeller=makePark({save:seller.checkpoint()});
+  const stagedBuyer=makePark({save:buyer.checkpoint()});
+  const released=stagedSeller.releaseEgg(offer.eggId,offer.price);
+  if (!released.ok) return released;
+  const egg=released.egg;
+  const metadata={species:egg.species,lineageId:egg.lineageId,genomeQ:egg.genomeQ,traits:egg.traits,chance:egg.chance};
+  if (!offer.metadata || Object.keys(metadata).some(k=>JSON.stringify(metadata[k])!==JSON.stringify(offer.metadata[k])))
+    return {ok:false,msg:'Egg genetics changed; the seller must relist it'};
+  const received=stagedBuyer.receiveEgg(egg,destination.i,destination.j,offer.price);
+  if (!received.ok) return received;
+  return {ok:true,seller:stagedSeller,buyer:stagedBuyer,
+    receipt:{kind:'egg',egg:metadata,price:offer.price,newEggId:received.id}};
+}
+module.exports = { stageDinosaurSale, stageAmberSale, stageGenomeSale, stageEggSale };
