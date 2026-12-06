@@ -90,9 +90,16 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       });
     },
     async companyView(worldId,actorId) {
-      return request('/rest/v1/rpc/live_company_view',serverHeaders,{p_world:worldId,p_actor:actorId});
+      return request('/rest/v1/rpc/live_company_market_view',serverHeaders,{p_world:worldId,p_actor:actorId});
     },
     async companyAction(worldId,actorId,revision,action) {
+      if(['listShares','buyShares','cancelShares'].includes(action.type)) {
+        return request('/rest/v1/rpc/live_share_action',serverHeaders,{
+          p_world:worldId,p_actor:actorId,p_revision:revision,p_action:action.type,
+          p_company:action.companyId,p_offer:action.offerId??null,
+          p_quantity:action.quantity??null,p_price:action.price??null
+        });
+      }
       return request('/rest/v1/rpc/live_company_action',serverHeaders,{
         p_world:worldId,p_actor:actorId,p_revision:revision,p_action:action.type,
         p_company:action.companyId??null,p_proposal:action.proposalId??null,
