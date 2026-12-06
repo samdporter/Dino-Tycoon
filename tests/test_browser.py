@@ -1598,3 +1598,44 @@ def test_dino_live_research_contract_board(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_contract_default_and_debt(browser):
+    context = browser.new_context()
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createContractPanel} = await import('./src/live/contracts-ui.mjs');
+            window.debtActions = [];
+            const records = [{id:'defaulted',species:'dryosaurus',target:85,reward:250,
+                status:'defaulted',customer:'Customer',provider:'My lab',mine:false,assigned:true,
+                minutesLeft:0,deadlineAt:'2026-12-06T12:00:00Z',penaltyDue:25,penaltyPaid:10,defaultReason:'expired'},
+                {id:'open',species:'dryosaurus',target:90,reward:300,status:'open',
+                customer:'Other park',mine:false,assigned:false,minutesLeft:60}];
+            const panel = createContractPanel({
+                run: fn => fn(),getWorld:()=> 'world',
+                api:{contracts:async()=>records,contractCommand:async(id,action)=>{
+                    window.debtActions.push(action);
+                    records[0].penaltyPaid=25;
+                    return {commercial:{delivered:0,defaults:1,debt:0}};
+                }},
+                applySnapshot:s=>panel.update(s),status:()=>{}
+            });
+            document.querySelector('#park').hidden=false;
+            panel.update({commercial:{delivered:0,defaults:1,debt:15}});
+            await panel.refresh();
+        }""")
+        panel = page.locator("#contracts-panel")
+        assert "Compensation owed: £15" in panel.locator("#commercial-profile").inner_text()
+        assert "Compensation £10 / £25" in panel.locator("#contract-list").inner_text()
+        assert panel.get_by_role("button", name="Claim contract").count() == 0
+        panel.get_by_role("button", name="Pay compensation debt").click()
+        panel.get_by_role("button", name="Claim contract").wait_for()
+        assert page.evaluate("window.debtActions") == [{"type": "repay", "contractId": "defaulted"}]
+        assert "Compensation owed: £0" in panel.locator("#commercial-profile").inner_text()
+        assert not errors, errors
+    finally:
+        context.close()
