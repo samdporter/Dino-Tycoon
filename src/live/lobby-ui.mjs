@@ -1,10 +1,12 @@
 import { config } from './config.mjs';
 import { createApi } from './api.mjs';
 import { createResearchPanel } from './research-ui.mjs';
+import { createContractPanel } from './contracts-ui.mjs';
 
 const api = createApi(config);
 const $ = id => document.getElementById(id);
 const researchPanel = createResearchPanel(action => run(() => sendCommand(action)));
+const contractPanel = createContractPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 let busy = false, catalogSignature = '', saleSignature = '', activeWorld = null, latest = null, tile = null, viewerReady = false, poll = null;
 function status(message, error = false) {
   $('status').textContent = message;
@@ -80,6 +82,7 @@ function applySnapshot(snapshot) {
   updateBuildItems();
   updateSaleAnimals();
   researchPanel.update(snapshot);
+  contractPanel.update(snapshot);
   sendSnapshot();
 }
 function leavePark() {
@@ -87,6 +90,7 @@ function leavePark() {
   poll = null;
   activeWorld = latest = tile = null;
   researchPanel.update(null);
+  contractPanel.update(null);
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
