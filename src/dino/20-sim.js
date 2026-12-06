@@ -6451,6 +6451,25 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function tradePrice(price) { return Number.isSafeInteger(price) && price > 0 && price <= 1000000; }
   function tradeSpecies(sp) { return sp && !sp.modern && !sp.hybrid && (!sp.realm || sp.realm === 'land'); }
   Z.LiveTransfer = {
+    contractSpecies: function (species) { return !!tradeSpecies(SP[species]) && Number.isFinite(S.research.genomes[species]); },
+    reserveEscrow: function (amount) {
+      if (!tradePrice(amount) || S.money < amount) return fail('Not enough money to fund escrow');
+      spend(amount, 'research');
+      return okr(amount);
+    },
+    creditEscrow: function (amount) {
+      if (!tradePrice(amount)) return fail('Invalid escrow amount');
+      earn(amount, 'research');
+      return okr(0);
+    },
+    deliverGenome: function (species, quality) {
+      var q = S.research.genomes[species];
+      if (!tradeSpecies(SP[species]) || !Number.isFinite(q) || !Number.isInteger(quality) ||
+          quality < RC.unlockGenome || quality > 100) return fail('Invalid contracted genome');
+      if (q < quality) addGenome(species, quality - q);
+      bus.emit('research');
+      return okr(0);
+    },
     licenseGenome: function (species, quality, price) {
       var sp = SP[species], q = S.research.genomes[species];
       if (!tradePrice(price) || !tradeSpecies(sp) || !Number.isFinite(quality) ||
