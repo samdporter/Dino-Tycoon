@@ -2,34 +2,58 @@
 
 A persistent shared dinosaur industry, alongside the existing offline Dino Tycoon and Zoo Tycoon games.
 
-## First milestone
+## Current foundation
 
-The server runs a separate instance of the existing simulation for each park. A world owns the clock and routes validated commands to the authenticated player's park. No simulation logic is duplicated, and the browser save format is unchanged.
+The server runs separate instances of the existing simulation. A world routes validated commands to each player's park and advances a fixed simulation step. The browser save format is unchanged.
 
-Run the foundation tests with Node.js 20+:
+The Supabase migration adds private worlds, membership and v2 park checkpoints. The lobby verifies Supabase Auth tokens before listing, creating or joining worlds. Only the server can access the database; invitation codes are generated randomly and stored as SHA-256 digests. Save the invitation when creating a world; rotation/recovery is not implemented yet.
+
+## Run the development lobby
+
+Node.js 20+; no npm dependencies. Apply the SQL migration in `supabase/migrations/` to your own Supabase project (the hosted Dino-Live project already has it).
+
+Set these environment variables using the project's API settings:
+
+- `SUPABASE_URL`
+- `SUPABASE_PUBLISHABLE_KEY`
+- `SUPABASE_SECRET_KEY` (server only; never commit or expose in browser code)
+- `DINO_LIVE_ORIGIN` (optional exact browser origin for cross-origin requests)
+
+Run:
 
 ```sh
-node --test tests/live-world.test.cjs
+node server/live/http.cjs
+node --test tests/live-*.test.cjs
 ```
 
-The runtime is currently in-process only. There is no network listener, account system, database, public lobby, automatic clock scheduler or multiplayer UI yet. Checkpoints can be produced and restored by the park adapter but are not persisted by the world.
+The lobby listens on `127.0.0.1:8787` by default. `HOST` and `PORT` are configurable. The server is not ready for public deployment; add HTTPS, request throttling, monitoring and integration tests first.
+
+| Route | Method | Body |
+|---|---|---|
+| /health | GET | None |
+| /worlds | GET | None |
+| /worlds | POST | name, parkName, optional maxPlayers (2–20) |
+| /worlds/join | POST | invite, parkName |
+
+All world routes require an authenticated Supabase access token in the Authorization header. Create returns a world ID and invitation; join returns the world ID. The lobby does not yet initialise or restore simulations. A park's membership is durable, but simulation checkpoints are not yet automatically persisted. No account-registration UI or multiplayer game UI has been built.
 
 ## Next milestones
 
-1. Durable world/park storage, authenticated sessions, private worlds and a server clock.
-2. Connect the existing game UI to a server command/snapshot protocol, preserving the offline mode.
-3. Atomic player-to-player dinosaur trades, ownership, and an auditable currency ledger.
-4. Joint research, contracts, licensing and consortiums.
-5. First-person visits, restricted information, espionage and counter-espionage.
-6. Broader supply chains and specialist businesses.
+1. Registration/sign-in UI and lobby integration; test with two real accounts.
+2. Connect durable checkpoints to the headless engine and schedule world ticks.
+3. Connect the existing 3D game to server commands and snapshots.
+4. Atomic player-to-player dinosaur trades, ownership and currency ledger.
+5. Joint research, contracts, licensing and consortiums.
+6. First-person visits, restricted information, espionage and counter-espionage.
+7. Broader supply chains and specialist businesses.
 
 ## Design rules
 
 - Offline single-player remains available and never requires an account.
-- Multiplayer clients may request actions; only the server decides their outcome.
+- Clients request actions; only the server decides their outcome.
 - Private research and park state are not sent to other players by default.
-- Use real game assets and virtual currency; no real-money trading or pay-to-win.
-- Prefer limited offline exposure and prevent irreversible griefing.
-- Keep the current static Pages deployment separate from the future live server.
+- Use virtual currency; no real-money trading or pay-to-win.
+- Limit offline exposure and irreversible griefing.
+- Keep hosting portable; the static Pages site and server are separate.
 
-The current world model is a development foundation, not a public service. VM contexts separate the existing script globals, not untrusted code. Before public deployment, add persistence, authentication, rate limits, command validation, operational isolation and load tests. The simulation step and player limit are provisional.
+VM contexts isolate the existing simulation's globals, not untrusted code. The fixed step and player limit are provisional. Before public play, add operational isolation, replay/idempotency controls, load tests and persistence failure recovery.
