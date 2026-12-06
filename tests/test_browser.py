@@ -1322,3 +1322,69 @@ def test_dino_tycoon_has_no_play_timer(browser):
         assert_no_browser_errors(problems)
     finally:
         context.close()
+
+
+def test_dino_live_lobby(browser):
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    worlds = []
+    calls = []
+    origin = BASE.rstrip("/")
+    def mock_backend(route):
+        req = route.request
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if req.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        calls.append(req.url)
+        path = req.url.split("?")[0]
+        if path.endswith("/auth/v1/signup"):
+            data = {"id": "test"}
+        elif path.endswith("/auth/v1/token"):
+            data = {"access_token": "test-token", "user": {"email": "player@example.com"}}
+        elif path.endswith("/auth/v1/logout"):
+            data = {}
+        else:
+            assert req.headers.get("authorization") == "Bearer test-token"
+            if path.endswith("/worlds/join"):
+                worlds.append({"id": "2", "name": "Friend world", "parkName": "Second park", "maxPlayers": 8, "isHost": False})
+                data = {"id": "2"}
+            elif path.endswith("/worlds") and req.method == "POST":
+                body = req.post_data_json
+                worlds.append({"id": "1", "name": body["name"], "parkName": body["parkName"], "maxPlayers": body["maxPlayers"], "isHost": True})
+                data = {"id": "1", "invite": "a" * 43}
+            else:
+                data = worlds
+        route.fulfill(status=200, headers=headers, json=data)
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", mock_backend)
+    try:
+        page.goto(BASE + "live.html")
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Create account").click()
+        page.get_by_role("status").get_by_text("Check your email", exact=False).wait_for()
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_text("No worlds yet", exact=False).wait_for()
+        create = page.locator("#create-form")
+        create.get_by_label("World name").fill("Test world")
+        create.get_by_label("Your park name").fill("First park")
+        create.get_by_role("button", name="Create world").click()
+        page.get_by_text("First park", exact=False).wait_for()
+        assert page.locator("#invite-code").input_value() == "a" * 43
+        join = page.locator("#join-form")
+        join.get_by_label("Invitation code").fill("b" * 43)
+        join.get_by_label("Your park name").fill("Second park")
+        join.get_by_role("button", name="Join world").click()
+        page.get_by_text("Second park", exact=False).wait_for()
+        page.get_by_role("button", name="Sign out").click()
+        page.get_by_role("button", name="Sign in", exact=True).wait_for()
+        assert page.locator("#lobby").is_hidden()
+        assert page.get_by_role("link", name="Single-player", exact=False).get_attribute("href") == "index.html"
+        assert not errors, errors
+    finally:
+        context.close()
