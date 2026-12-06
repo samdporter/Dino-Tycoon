@@ -201,8 +201,13 @@ $('staff-form').addEventListener('submit', event => {
 // Marketplace descriptions are explicit public listings, never another park's save.
 function updateSaleAnimals() {
   const animals = latest?.ownPark.s.animals || [];
-  const items = animals.map(a => ({id:a.id, name:a.name + ' (' + a.species + ')'}));
-  const signature = JSON.stringify(items);
+  const kind = $('sale-kind').value;
+  const samples = latest?.ownPark.s.research?.samples || [];
+  const siteName = id => latest?.research?.sites.find(s => s.id === id)?.name || id;
+  const items = kind === 'amber'
+    ? samples.map(a => ({id:a.id,name:siteName(a.site)+' · Grade '+a.grade+(a.degraded?' · Degraded':'')+' · Sample '+a.id}))
+    : animals.map(a => ({id:a.id, name:a.name + ' (' + a.species + ')'}));
+  const signature = JSON.stringify([kind,items]);
   if (signature === saleSignature) return;
   saleSignature = signature;
   const select = $('sale-animal'), old = select.value;
@@ -230,26 +235,26 @@ async function refreshMarket() {
   list.replaceChildren();
   if (!offers.length) {
     const li = document.createElement('li');
-    li.textContent = 'No dinosaurs listed yet.';
+    li.textContent = 'No assets listed yet.';
     list.append(li);
   }
   for (const offer of offers) {
     const li = document.createElement('li');
     const title = document.createElement('strong');
-    title.textContent = offer.name + ' (' + offer.species + ')';
+    title.textContent = offer.name + ' (' + offer.species + ')' + (offer.metadata?.degraded ? ' · Degraded' : '');
     const detail = document.createElement('span');
     detail.textContent = offer.seller + ' · £' + offer.price.toLocaleString('en-GB');
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = offer.mine ? 'Cancel listing' : 'Buy dinosaur';
+    button.textContent = offer.mine ? 'Cancel listing' : offer.kind === 'amber' ? 'Buy amber' : 'Buy dinosaur';
     button.addEventListener('click', () => run(async () => {
-      if (!offer.mine && !tile) { status('Select a destination enclosure tile first.', true); return; }
+      if (!offer.mine && offer.kind !== 'amber' && !tile) { status('Select a destination enclosure tile first.', true); return; }
       if (!offer.mine && !confirm('Buy ' + offer.name + ' for £' + offer.price + ' in game currency?')) return;
       const result = await api.marketCommand(activeWorld, offer.mine
         ? {type:'cancel', offerId:offer.id}
-        : {type:'buy', offerId:offer.id, i:tile.i, j:tile.j});
+        : {type:'buy', offerId:offer.id, ...(offer.kind === 'amber' ? {} : {i:tile.i, j:tile.j})});
       if (result.ownPark) applySnapshot(result);
-      status(offer.mine ? 'Listing cancelled.' : 'Dinosaur purchased and both parks saved.');
+      status(offer.mine ? 'Listing cancelled.' : 'Purchase completed and both parks saved.');
       await refreshMarket();
     }));
     li.append(title, detail, button);
@@ -257,14 +262,16 @@ async function refreshMarket() {
   }
 }
 $('refresh-market').addEventListener('click', () => run(refreshMarket));
+$('sale-kind').addEventListener('change', updateSaleAnimals);
 $('sale-form').addEventListener('submit', event => {
   event.preventDefault();
-  const animalId = Number($('sale-animal').value);
+  const assetId = Number($('sale-animal').value);
+  const kind = $('sale-kind').value;
   const price = Number(new FormData(event.currentTarget).get('price'));
-  if (!animalId) { status('Select a dinosaur to list.', true); return; }
+  if (!assetId) { status('Select an asset to list.', true); return; }
   run(async () => {
-    await api.marketCommand(activeWorld, {type:'list', animalId, price});
-    status('Dinosaur listed for sale.');
+    await api.marketCommand(activeWorld, kind === 'amber' ? {type:'listAmber', sampleId:assetId, price} : {type:'list', animalId:assetId, price});
+    status('Asset listed for sale.');
     event.target.elements.price.value = '';
     await refreshMarket();
   });
