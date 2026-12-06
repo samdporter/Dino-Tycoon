@@ -8,7 +8,7 @@ function terms(input) {
     if(typeof input.name!=='string'||!input.name.trim()||input.name.trim().length>60) invalid();
     return {type,name:input.name.trim()};
   }
-  if(!['invite','join','decline','leave','publish','import','contribute','grant','proposeGrant','proposeLeader','vote'].includes(type)||
+  if(!['invite','join','decline','leave','publish','import','contribute','grant','proposeGrant','proposeLeader','vote','proposeExpedition','voteExpedition','launchExpedition','cancelExpedition','claimExpeditionSample'].includes(type)||
       typeof input.groupId!=='string'||!uuid.test(input.groupId)) invalid();
   const result={type,groupId:input.groupId};
   if(['invite','grant','proposeGrant','proposeLeader'].includes(type)) {
@@ -26,6 +26,22 @@ function terms(input) {
   if(type==='vote') {
     if(typeof input.proposalId!=='string'||!uuid.test(input.proposalId)||typeof input.approve!=='boolean') invalid();
     result.proposalId=input.proposalId;result.approve=input.approve;
+  }
+  if(type==='proposeExpedition') {
+    if(typeof input.site!=='string'||!input.site||input.site.length>100) invalid();
+    result.site=input.site;
+  }
+  if(['voteExpedition','launchExpedition','cancelExpedition','claimExpeditionSample'].includes(type)) {
+    if(typeof input.projectId!=='string'||!uuid.test(input.projectId)) invalid();
+    result.projectId=input.projectId;
+  }
+  if(type==='voteExpedition') {
+    if(typeof input.approve!=='boolean') invalid();
+    result.approve=input.approve;
+  }
+  if(type==='claimExpeditionSample') {
+    if(!Number.isSafeInteger(input.sampleId)||input.sampleId<1) invalid();
+    result.sampleId=input.sampleId;
   }
   return result;
 }
