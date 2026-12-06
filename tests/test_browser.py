@@ -1839,7 +1839,16 @@ def test_dino_live_company_board(browser):
                         c.proposals=[{id:'dividend',kind:'dividend',quantity:1500,price:1,status:'voting',
                             deadline_at:new Date(Date.now()+3600000).toISOString(),voted:null}];
                     }
-                    if(action.type==='vote')c.proposals[0].voted=action.yes;
+                    if(action.type==='vote'){
+                        c.proposals[0].voted=action.yes;c.proposals[0].status='rejected';
+                        c.secondaryOffers=[{id:'secondary',seller:'Founder',quantity:100,price:3,mine:false,
+                            status:'offered',deadline_at:new Date(Date.now()+3600000).toISOString()}];
+                    }
+                    if(action.type==='buyShares'){
+                        c.myShares+=action.quantity;c.secondaryOffers[0].status='sold';
+                        c.secondaryOffers[0].buyer='Investor';
+                        c.holders[0].shares-=action.quantity;c.holders[1].shares+=action.quantity;
+                    }
                     return snapshot;
                 }}
             });
@@ -1852,9 +1861,12 @@ def test_dino_live_company_board(browser):
         panel.get_by_text("Issued shares: 1500 · Your holding: 500 (33.33%)", exact=True).wait_for()
         panel.get_by_role("button", name="Vote against").click()
         page.wait_for_function("window.companyActions.length === 2")
+        panel.get_by_role("button", name="Buy existing shares").click()
+        panel.get_by_text("Issued shares: 1500 · Your holding: 600 (40%)", exact=True).wait_for()
         assert page.evaluate("window.companyActions") == [
             {"type": "buy", "companyId": "company", "proposalId": "issue", "quantity": 500, "price": 2},
             {"type": "vote", "companyId": "company", "proposalId": "dividend", "yes": False},
+            {"type": "buyShares", "companyId": "company", "offerId": "secondary", "quantity": 100, "price": 3},
         ]
         assert not errors, errors
     finally:
