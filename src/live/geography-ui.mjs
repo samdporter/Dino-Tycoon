@@ -12,7 +12,7 @@ export function createGeographyPanel() {
     const next=JSON.stringify(geography||null);
     if(next===signature)return;
     signature=next;
-    map.replaceChildren();list.replaceChildren();
+    map.replaceChildren();list.replaceChildren();document.getElementById('world-dig-sites')?.replaceChildren();
     if(!geography)return;
     for(const region of geography.regions) {
       map.append(shape('rect',{x:region.x-250,y:region.y-250,width:500,height:500,class:'region-'+region.id}));
@@ -20,6 +20,12 @@ export function createGeographyPanel() {
       map.append(shape('text',{x:region.x,y:region.y-28,class:'region-name','text-anchor':'middle'},region.name));
     }
     const home=geography.parks.find(p=>p.mine);
+    const digs=document.getElementById('world-dig-sites');digs?.replaceChildren();
+    for(const site of geography.sites||[]){
+      const diamond=shape('path',{d:'M '+site.x+' '+(site.y-13)+' l 13 13 -13 13 -13 -13 Z',fill:site.local?'#f6d17a':'#ad9670',stroke:'#332e23','stroke-width':3});
+      diamond.append(shape('title',{},site.name+(site.local?' · Local expedition discount':'')));map.append(diamond);
+      const li=document.createElement('li');li.textContent=site.name+(site.local?' · Local dig: 20% lower expedition rate':'');digs?.append(li);
+    }
     for(const park of geography.parks) {
       if(home&&!park.mine)map.append(shape('path',{d:'M '+home.x+' '+home.y+' H '+park.x+' V '+park.y,class:'map-route'}));
     }

@@ -44,7 +44,7 @@ export function createResearchPanel(sendCommand) {
     switch (type) {
       case 'researchBuyLot': items = (state.market || []).map(l => ({id:l.id,name:siteName(l.site)+' · Grade '+l.grade+' · '+money(l.price)})); break;
       case 'researchExtract': items = (state.samples || []).map(l => ({id:l.id,name:siteName(l.site)+' · Grade '+l.grade+' · Sample '+l.id})); break;
-      case 'researchExpedition': items = research.sites.filter(s => s.unlocked).map(s => ({id:s.id,name:s.name})); break;
+      case 'researchExpedition': items = research.sites.filter(s => s.unlocked).map(s => ({id:s.id,name:s.name+(s.expedition?' · '+money(s.expedition.cost)+(s.expedition.local?' · Local dig discount':''):'')})); break;
       case 'researchEquipment': items = research.equipment.filter(e => e.level < e.max).map(e => ({id:e.id,name:e.name+' · Level '+(e.level+1)+(e.next?.cost != null ? ' · '+money(e.next.cost):'')})); break;
       case 'researchHire': items = (state.candidates || []).map(c => ({id:c.id,name:c.name+' · Skill '+c.skill+' · '+money(c.hireCost)})); break;
       case 'researchCancel': items = (state.jobs || []).filter(j => j.kind !== 'expedition').map(j => ({id:j.id,name:j.kind+' · '+j.id})); break;

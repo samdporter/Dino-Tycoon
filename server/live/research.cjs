@@ -43,7 +43,11 @@ function researchView(z) {
   const items = list => list.map(({id, name}) => ({id, name}));
   return {
     summary: api.summary(),
-    sites: api.sites(),
+    sites: api.sites().map(site=>{
+      if(!z.state?.liveRegion||!api.expeditionInfo)return site;
+      const q=api.expeditionInfo(site.id);
+      return {...site,expedition:{cost:q.cost,cashCost:q.cashCost,region:q.region,local:q.local,discount:q.discount}};
+    }),
     equipment: api.equipment(),
     traits: items(z.DATA.traits),
     species: items(z.DATA.animals.filter(a => !a.modern))

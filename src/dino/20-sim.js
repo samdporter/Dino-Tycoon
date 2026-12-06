@@ -1709,7 +1709,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     function bad(code, m) { var r = fail(m); r.code = code; r.why = m; return r; }
     if (g < 50) return bad('genome', 'The lab has only pieced together ' + Math.floor(g) + '% of the ' + sp.name + ' genome. It needs 50% to attempt a hatch.');
     if (!RT.hatcheries.length) return bad('no_hatchery', RT.allHatch.length ? "The hatchery isn't connected to a path (its front must touch one)" : 'You need a hatchery to incubate eggs');
-    var slots = RT.hatcheries.length * RC.eggSlots;
+    var slots = eggSlots();
     if (R.eggs.length >= slots) return bad('no_slot', 'All egg slots are in use. Wait for a hatch or build another hatchery.');
     if (typeof i === 'number' && Z.inb(i, j) && !inMap(i, j)) return bad('enclosure', 'Outside your land');
     if (typeof i !== 'number' || !Z.inb(i, j)) return bad('enclosure', 'Pick a spot inside an enclosure');
@@ -4772,7 +4772,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     S.ratingTodayPeak = 0;
     // costs
     for (k = 0; k < S.animals.length; k++) up += (SP[S.animals[k].species] ? SP[S.animals[k].species].upkeep : 10) * (S.animals[k].baby ? 0.5 : 1) * fxOf(S.animals[k]).upkeep;
-    for (k = 0; k < S.objects.length; k++) if (S.objects[k].kind === 'building') up += BD[S.objects[k].type].upkeep;
+    for (k = 0; k < S.objects.length; k++) if (S.objects[k].kind === 'building') {
+      var ob = S.objects[k];
+      up += BD[ob.type].upkeep;
+      if (Z.LiveIndustry && ob.liveCommercial === true && Z.LiveIndustry.upgrades[ob.type]) up += Z.LiveIndustry.upgrades[ob.type].upkeep;
+    }
     var wages = 0; for (k = 0; k < S.staff.length; k++) wages += S.staff[k].type === 'scientist' ? (S.staff[k].wage || 40) : STF[S.staff[k].type].wage;
     up = Math.round(up * DIFF.costs); wages = Math.round(wages * DIFF.costs * (Z.News ? Z.News.wageMul() : 1));   // news package: wage demands after bad press
     if (up) spend(up, 'upkeep'); if (wages) spend(wages, 'wages');
@@ -4987,7 +4991,17 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function roman(n) { return n === 1 ? 'I' : n === 2 ? 'II' : n === 3 ? 'III' : String(n); }
   function eqLevel(id) { var R = S.research; return R && R.equipment[id] || 0; }
   function scientists() { var o = []; for (var k = 0; k < S.staff.length; k++) if (S.staff[k].type === 'scientist') o.push(S.staff[k]); return o; }
-  function labCapacity() { return RT.labs.length * (RC.labCap + eqLevel('lab_bench')); }
+  function liveCommercialBonus(objects, type) {
+    if (!Z.LiveIndustry) return 0;
+    var def = Z.LiveIndustry.upgrades[type], bonus = 0;
+    for (var k = 0; k < objects.length; k++) {
+      var o = objects[k];
+      if (o.liveCommercial === true && def && Z.Power && Z.Power.objPowered(o.id)) bonus += def.bonus;
+    }
+    return bonus;
+  }
+  function labCapacity() { return RT.labs.length * (RC.labCap + eqLevel('lab_bench')) + liveCommercialBonus(RT.labs, 'research_lab'); }
+  function eggSlots() { return RT.hatcheries.length * RC.eggSlots + liveCommercialBonus(RT.hatcheries, 'hatchery'); }
   function sampleCap() {
     var bonus = 0;
     if (Z.LiveIndustry && S && S.objects && Z.Power) {
@@ -5305,6 +5319,13 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var R = S.research, site = SITE[siteId], base = { cost: 0, days: 0, canStart: false, why: '', samples: RC.expSamples.slice() };
     if (!site) { base.why = 'Unknown dig site'; return base; }
     var lvl = site.star, days = Math.round((RC.expDays[0] + RC.expDays[1]) / 2) + (lvl >= 2 ? 1 : 0), cost = Math.round(site.basePrice * RC.expCost * (R.priceIdx[siteId] || 1) / 10) * 10;
+    var regional = !shared && Z.LiveIndustry && S.liveRegion && Z.LiveIndustry.regionalSites[siteId] === S.liveRegion;
+    if (regional) cost = Math.round(cost * Z.LiveIndustry.expeditionMultiplier / 10) * 10;
+    if (Z.LiveIndustry && S.liveRegion) {
+      base.region = Z.LiveIndustry.regionalSites[siteId];
+      base.local = !!regional;
+      base.discount = regional ? 1 - Z.LiveIndustry.expeditionMultiplier : 0;
+    }
     var active = R.jobs.filter(function (j) { return j.kind === 'expedition'; });
     base.cost = cost; base.days = days; base.minDays = RC.expDays[0] + (lvl >= 2 ? 1 : 0); base.maxDays = RC.expDays[1] + (lvl >= 2 ? 1 : 0);
     base.site = siteId; base.fundingUsed = Math.min(R.funding, cost); base.cashCost = cost - base.fundingUsed;
@@ -5482,9 +5503,9 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var why = '';
     if (g < RC.unlockGenome) why = 'The genome is only ' + Math.floor(g) + '% complete (needs ' + RC.unlockGenome + '%)';
     else if (!RT.hatcheries.length) why = RT.allHatch.length ? "The hatchery isn't connected to a path" : 'You need a hatchery';
-    else if (R.eggs.length >= RT.hatcheries.length * RC.eggSlots) why = 'All egg slots are in use';
+    else if (R.eggs.length >= eggSlots()) why = 'All egg slots are in use';
     else if (S.money < eggCost(sp)) why = 'Not enough money (' + fmt(eggCost(sp)) + ')';
-    return { chance: guaranteed ? 1 : round3(chance), hours: hours, cost: eggCost(sp), canStart: !why, why: why, breakdown: bd, guaranteed: guaranteed, genome: g, slots: RT.hatcheries.length * RC.eggSlots, eggs: R.eggs.length };
+    return { chance: guaranteed ? 1 : round3(chance), hours: hours, cost: eggCost(sp), canStart: !why, why: why, breakdown: bd, guaranteed: guaranteed, genome: g, slots: eggSlots(), eggs: R.eggs.length };
   }
   function hatchEgg(eg) {
     var R = S.research, sp = SP[eg.species], t = eg.i + eg.j * N, enc = encOfTile(t);
@@ -5604,7 +5625,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var ex = R.jobs.filter(function (j) { return j.kind === 'expedition'; }).length, nSp = 0;
     D.animals.forEach(function (a) { if (!a.modern) nSp++; });
     return { labs: RT.labs.length, labsBuilt: RT.allLabs.length, labOnline: labOnline(), labOfflineHours: R.labOffline, scientists: sc.length, capacity: cap, freeScientists: free, busyScientists: sciWorkers().length - free,
-      hatcheries: RT.hatcheries.length, eggSlots: RT.hatcheries.length * RC.eggSlots, freeEggSlots: Math.max(0, RT.hatcheries.length * RC.eggSlots - R.eggs.length), eggs: R.eggs.length,
+      hatcheries: RT.hatcheries.length, eggSlots: eggSlots(), freeEggSlots: Math.max(0, eggSlots() - R.eggs.length), eggs: R.eggs.length,
       sampleCap: sampleCap(), samples: R.samples.length, funding: R.funding, jobs: R.jobs.length, expeditions: ex, unlockedSpecies: un, totalSpecies: nSp, genomeAvg: avg / Math.max(1, nSp),
       guaranteedHatches: R.guaranteed, focus: R.focusSp || null, pity: R.pity || 0, fossilCredits: R.fossilCredits, equipment: Object.assign({}, R.equipment), candidates: R.candidates.length, nextCandidateDay: R.nextCandidateDay };
   }
@@ -6627,7 +6648,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
           !(egg.chance > 0 && egg.chance <= 1) || !(egg.t > 0 && egg.t <= egg.total) || !Number.isFinite(egg.total))
         return fail('Invalid egg');
       if (price > 0 && S.money < price) return fail('Not enough money');
-      if (!RT.hatcheries.length || R.eggs.length >= RT.hatcheries.length * RC.eggSlots)
+      if (!RT.hatcheries.length || R.eggs.length >= eggSlots())
         return fail('A connected hatchery with a free egg slot is required');
       if (!Number.isInteger(i) || !Number.isInteger(j) || !Z.inb(i,j) || !inMap(i,j)) return fail('Outside your land');
       var spot = animalSpotCheck(sp, i+j*N); if (spot) return fail(spot);

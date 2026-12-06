@@ -8,5 +8,8 @@
     {id:'live_trade_office',name:'Trade office',cost:500,upkeep:5,w:2,h:2,info:'Advertise your business in the world industry directory.'}
   ];
   for(const def of definitions)Z.DATA.buildings.push({type:'industry',price:0,capacity:0,satisfies:{},star:0,...def});
-  Z.LiveIndustry={vehicleCost:250,maxFleet:20,sampleBonus:12};
+  Z.LiveIndustry={vehicleCost:250,maxFleet:20,sampleBonus:12,
+    upgrades:{research_lab:{cost:2000,upkeep:25,bonus:2},hatchery:{cost:1500,upkeep:15,bonus:2}},
+    regionalSites:{morrison:'northwest',european:'northwest',gobi:'northeast',polar:'southwest',gondwana:'southwest',laramidia:'southeast'},
+    expeditionMultiplier:.8};
 })();

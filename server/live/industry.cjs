@@ -17,7 +17,10 @@ function view(z){
     const powered=!def?.needsPower||z.Power?.objectInfo(o.id)?.powered===true;
     const online=connected&&powered;
     counts[key].built++;if(online)counts[key].online++;
-    facilities.push({id:o.id,type:o.type,name:def?.name||o.type,i:o.i,j:o.j,connected,powered,online,upkeep:def?.upkeep||0});
+    const upgrade=z.LiveIndustry?.upgrades[o.type],commercial=!!upgrade&&o.liveCommercial===true;
+    facilities.push({id:o.id,type:o.type,name:def?.name||o.type,i:o.i,j:o.j,connected,powered,online,
+      upkeep:(def?.upkeep||0)+(commercial?upgrade.upkeep:0),commercial,
+      ...(upgrade?{upgrade:{cost:upgrade.cost,bonus:upgrade.bonus,upkeep:upgrade.upkeep}}:{})});
   }
   const parking=Math.min(maxFleet,2*counts.depots.built);
   const capacity=Math.min(info.fleet,2*counts.depots.online,maxFleet);
@@ -33,6 +36,15 @@ function command(z,input){
     const payment=z.LiveTransfer.reserveEscrow(vehicleCost);
     if(!payment.ok)return payment;
     next.fleet++;
+  }else if(input.type==='upgradeCommercialFacility'){
+    if(!Number.isSafeInteger(input.objectId)||input.objectId<1)throw Error('Invalid facility ID');
+    const o=z.state.objects.find(o=>o.id===input.objectId),def=z.LiveIndustry?.upgrades[o?.type];
+    if(!o||!def||o.liveCommercial===true)return {ok:false,msg:'Choose an eligible, unupgraded laboratory or hatchery.'};
+    const facility=view(z).facilities.find(f=>f.id===o.id);
+    if(!facility?.online)return {ok:false,msg:'Connect and power the facility first.'};
+    const payment=z.LiveTransfer.reserveEscrow(def.cost);
+    if(!payment.ok)return payment;
+    o.liveCommercial=true;
   }else if(input.type==='advertiseIndustry'){
     if(typeof input.enabled!=='boolean')throw Error('Invalid advertising permission');
     if(input.enabled&&!view(z).canAdvertise)return {ok:false,msg:'Build and connect a trade office first.'};
@@ -65,8 +77,8 @@ function directory(w,actor,industryById){
     if(v.capacity)services.push('Amber freight');
     if(v.canCarryEgg)services.push('Egg freight');
     if(v.canCarryDinosaur)services.push('Dinosaur freight');
-    if(v.counts.labs.online)services.push('Genetics');
-    if(v.counts.hatcheries.online)services.push('Breeding');
+    if(v.counts.labs.online)services.push(v.facilities.some(f=>f.type==='research_lab'&&f.online&&f.commercial)?'Commercial genetics':'Genetics');
+    if(v.counts.hatcheries.online)services.push(v.facilities.some(f=>f.type==='hatchery'&&f.online&&f.commercial)?'Commercial breeding':'Breeding');
     if(v.counts.coldStores.online)services.push('Amber storage');
     return [{id:location(w.id,id).id,name:p.name,services}];
   });

@@ -7,7 +7,7 @@ const {terms:consortiumTerms,stageImport}=require('./consortium.cjs');
 const {terms:patentTerms,checkSplice,stageLicence}=require('./patents.cjs');
 const {loanTerms}=require('./loans.cjs');
 const {companyTerms}=require('./companies.cjs');
-const {worldMap,freightQuote}=require('./geography.cjs');
+const {worldMap,freightQuote,location}=require('./geography.cjs');
 const visits=require('./visits.cjs');
 const industry=require('./industry.cjs');
 const {quote:shippingQuote,stageDispatch,stageCollection,shipmentView}=require('./shipments.cjs');
@@ -70,12 +70,13 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         lastTick: t, lastSaved: t, lastActive: t, dirty: false, parks: new Map() };
       for (const m of row.members) {
         const identity = createHash('sha256').update(id + ':' + m.id).digest('hex').slice(0,32);
+        const region=location(id,m.id).region;
         const engine = m.checkpoint
-          ? makePark({ save: JSON.stringify(m.checkpoint), identity })
-          : makePark({ seed: randomInt(1, 0x7fffffff), identity });
+          ? makePark({ save: JSON.stringify(m.checkpoint), identity,region })
+          : makePark({ seed: randomInt(1, 0x7fffffff), identity,region });
         w.parks.set(m.id, { name: m.name, engine });
         if (!m.checkpoint) w.dirty = true;
-        else if (!m.checkpoint.s?.liveIdentity || m.checkpoint.s.animals?.some(a=>!a.lineageId)) {
+        else if (!m.checkpoint.s?.liveIdentity || m.checkpoint.s.liveRegion!==region || m.checkpoint.s.animals?.some(a=>!a.lineageId)) {
           // Persist newly assigned legacy identities before any public listing.
           if (JSON.parse(engine.checkpoint()).s?.liveIdentity) w.dirty = true;
         }

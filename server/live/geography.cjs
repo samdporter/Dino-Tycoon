@@ -1,5 +1,13 @@
 const {createHash}=require('node:crypto');
 
+const DIG_SITES=[
+  {id:'morrison',name:'Morrison Formation',region:'northwest',x:110,y:180},
+  {id:'european',name:'Solnhofen and Weald Clay',region:'northwest',x:365,y:370},
+  {id:'gobi',name:'Djadochta Formation',region:'northeast',x:860,y:150},
+  {id:'polar',name:'Dinosaur Cove and Hanson Formation',region:'southwest',x:125,y:865},
+  {id:'gondwana',name:'Kem Kem Beds',region:'southwest',x:365,y:620},
+  {id:'laramidia',name:'Hell Creek Formation',region:'southeast',x:850,y:850}
+];
 const REGIONS=[
   {id:'northwest',name:'Fern Coast',x:250,y:250},
   {id:'northeast',name:'Amber Highlands',x:750,y:250},
@@ -22,7 +30,7 @@ function freightQuote(world,seller,buyer,kind='dinosaur') {
 }
 function worldMap(world,parks,actor) {
   const home=location(world,actor);
-  return {version:1,size:1000,regions:REGIONS.map(r=>({...r})),
+  return {version:1,size:1000,regions:REGIONS.map(r=>({...r})),sites:DIG_SITES.map(s=>({...s,local:s.region===home.region})),
     parks:[...parks].map(([member,park])=>({...location(world,member),name:park.name,mine:member===actor,km:member===actor?0:distance(home,location(world,member))}))
       .sort((a,b)=>Number(b.mine)-Number(a.mine)||a.km-b.km||a.id.localeCompare(b.id))};
 }

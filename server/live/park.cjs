@@ -15,7 +15,7 @@ const scripts = [...html.matchAll(/<script defer src="(src\/[^"]+)"/g)]
 
 // Contexts isolate the existing Z namespace and its closure state between parks.
 // They run trusted repository code only; vm is not a security sandbox.
-function createPark({ seed, save, identity } = {}) {
+function createPark({ seed, save, identity, region } = {}) {
   const context = vm.createContext({
     console,
     btoa: s => Buffer.from(s, 'binary').toString('base64'),
@@ -35,6 +35,7 @@ function createPark({ seed, save, identity } = {}) {
   // The namespace survives staged copies and restores. Legacy animals receive
   // stable identifiers on first load; unknown ancestry is not fabricated.
   z.state.liveIdentity ||= identity || randomUUID();
+  if(region)z.state.liveRegion=region;
   for (const a of z.state.animals) {
     a.lineageId ||= z.state.liveIdentity + ':' + a.id;
     a.parentIds ||= [];
@@ -90,6 +91,7 @@ function createPark({ seed, save, identity } = {}) {
     command(action) {
       if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('Invalid command');
       switch (action.type) {
+        case 'upgradeCommercialFacility':
         case 'buyFreightVehicle':
         case 'advertiseIndustry':
           return copy(industry.command(z,action));
