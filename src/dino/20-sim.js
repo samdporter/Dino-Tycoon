@@ -4730,11 +4730,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (k = 0; k < births.length; k++) {
       a = births[k]; sp = SP[a.species]; e = RT.eMap[a.enc]; if (!e) continue;
       if (spaceCheck(e, a.species)) { a.pregnant = 1; continue; }
-      var sire = null;
-      for (var q3 = 0; q3 < e.animals.length; q3++) { var cand = RT.aById.get(e.animals[q3]); if (cand.species === a.species && cand.sex === 'm' && !cand.baby) { sire = cand; break; } }
+      var sire = S.liveIdentity && a.liveSire || null;
+      for (var q3 = 0; !sire && q3 < e.animals.length; q3++) { var cand = RT.aById.get(e.animals[q3]); if (cand.species === a.species && cand.sex === 'm' && !cand.baby) { sire = cand; break; } }
       var bq = Math.round(((aQ(a) + (sire ? aQ(sire) : aQ(a))) / 2) * 10) / 10;
       var baby = makeAnimal(a.species, e, a.x + rng.range(-0.8, 0.8), a.z + rng.range(-0.8, 0.8), true, null, bq, a.traits);
-      if (S.liveIdentity) baby.parentIds = [a.lineageId, sire && sire.lineageId].filter(Boolean);
+      if (S.liveIdentity) { baby.parentIds = [a.lineageId, sire && sire.lineageId].filter(Boolean); delete a.liveSire; }
       if (!aok(baby, tileOf(baby.x, baby.z))) { baby.x = a.x; baby.z = a.z; }
       insertAnimal(baby);
       S.stats.babiesBorn++; S.stats.births++;
@@ -4755,7 +4755,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         var suit = e.suitability[spId] || 0;
         if (!hasM || suit < 0.55 || list.length > sp.social[1]) continue;
         for (z = 0; z < fem.length; z++) {
-          if (rng.chance(sp.breedChance * 0.4 * (0.5 + suit) * aBreedMul(fem[z]))) fem[z].pregnant = 1;
+          if (rng.chance(sp.breedChance * 0.4 * (0.5 + suit) * aBreedMul(fem[z]))) {
+            fem[z].pregnant = 1;
+            if (S.liveIdentity) delete fem[z].liveSire;
+          }
         }
       }
     }
@@ -6538,6 +6541,32 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       spend(price, 'research');
       bus.emit('research');
       return okr(price, { id: asset.id });
+    },
+    releaseStud: function (id, price) {
+      if (!tradePrice(price)) return fail('Invalid service price');
+      var a = RT.aById.get(id), sp = a && SP[a.species];
+      if (!a || !tradeSpecies(sp) || a.sex !== 'm' || a.baby || a.age < adultAge(sp) ||
+          !a.enc || a.fid || a.claim || a.held || a.sick || a.injured || a.health <= 0 ||
+          aBreedMul(a) <= 0 || !a.lineageId)
+        return fail('A healthy, mature, fertile male in an enclosure is required');
+      var sire = { species:a.species, lineageId:a.lineageId, genomeQ:aQ(a), name:a.name };
+      earn(price,'animals');
+      return {ok:true,sire:sire};
+    },
+    receiveStud: function (sire, femaleId, price) {
+      var a = RT.aById.get(femaleId), sp = a && SP[a.species], e = a && RT.eMap[a.enc];
+      if (!tradePrice(price) || !sire || typeof sire.lineageId !== 'string' ||
+          !Number.isFinite(sire.genomeQ) || sire.genomeQ < 0 || sire.genomeQ > 100 ||
+          !a || !tradeSpecies(sp) || a.species !== sire.species || a.sex !== 'f' ||
+          a.baby || a.age < adultAge(sp) || a.pregnant || !e || a.fid || a.claim || a.held ||
+          a.sick || a.injured || a.health <= 0 || a.happiness <= 55 || aBreedMul(a) <= 0 ||
+          (e.suitability[a.species] || 0) < 0.55 || spaceCheck(e,a.species))
+        return fail('Select a healthy, fertile, mature female in a suitable enclosure with room for offspring');
+      if (S.money < price) return fail('Not enough money');
+      a.liveSire = { lineageId:sire.lineageId, species:sire.species, genomeQ:sire.genomeQ };
+      a.pregnant = 1;
+      spend(price,'animals');
+      return okr(price,{femaleId:a.id});
     },
     releaseEgg: function (id, price) {
       if (!tradePrice(price)) return fail('Invalid sale price');
