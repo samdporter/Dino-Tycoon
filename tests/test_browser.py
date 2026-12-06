@@ -1459,8 +1459,8 @@ def test_dino_live_research_panel(browser):
         context.close()
 
 
-@pytest.mark.parametrize("kind", ["amber", "genome"])
-def test_dino_live_nonphysical_market_without_destination_tile(browser, kind):
+@pytest.mark.parametrize("kind", ["amber", "genome", "egg", "stud"])
+def test_dino_live_specialist_market(browser, kind):
     context = browser.new_context(viewport={"width": 1000, "height": 850})
     page = context.new_page()
     errors, commands = [], []
@@ -1484,10 +1484,27 @@ def test_dino_live_nonphysical_market_without_destination_tile(browser, kind):
         snapshot["catalog"]["animals"] = [{"id": "dryosaurus", "name": "Dryosaurus"}]
         offers[0].update({"name": "Dryosaurus genome", "species": "dryosaurus",
                           "kind": "genome", "metadata": {"quality": 85}})
-    buy_label = "Buy amber" if kind == "amber" else "Buy genome licence"
-    asset_id = "7" if kind == "amber" else "dryosaurus"
-    expected_listing = ({"type": "listAmber", "sampleId": 7, "price": 125} if kind == "amber"
-                        else {"type": "listGenome", "species": "dryosaurus", "price": 125})
+    if kind == "egg":
+        egg = {"id": 7, "species": "dryosaurus", "lineageId": "egg:7",
+               "genomeQ": 85, "traits": ["vivid"], "chance": 0.8, "t": 5, "guaranteed": False}
+        state["research"]["eggs"] = [egg]
+        offers[0].update({"name": "Dryosaurus egg", "species": "dryosaurus",
+                          "kind": "egg", "metadata": egg})
+    if kind == "stud":
+        state["animals"] = [
+            {"id": 7, "species": "dryosaurus", "name": "Male", "sex": "m", "enc": 1, "health": 100, "baby": False, "lineageId": "male:7"},
+            {"id": 8, "species": "dryosaurus", "name": "Female", "sex": "f", "enc": 1, "health": 100, "baby": False, "pregnant": 0, "lineageId": "female:8"},
+        ]
+        offers[0].update({"name": "Breeding service", "species": "dryosaurus",
+                          "kind": "stud", "metadata": {"lineageId": "other:1", "genomeQ": 90}})
+    buy_label = {"amber": "Buy amber", "genome": "Buy genome licence", "egg": "Buy egg", "stud": "Buy breeding service"}[kind]
+    asset_id = "dryosaurus" if kind == "genome" else "7"
+    expected_listing = {
+        "amber": {"type": "listAmber", "sampleId": 7, "price": 125},
+        "genome": {"type": "listGenome", "species": "dryosaurus", "price": 125},
+        "egg": {"type": "listEgg", "eggId": 7, "price": 125},
+        "stud": {"type": "listStud", "animalId": 7, "price": 125},
+    }[kind]
 
     def respond(route, data):
         headers = {"Access-Control-Allow-Origin": origin,
@@ -1515,7 +1532,7 @@ def test_dino_live_nonphysical_market_without_destination_tile(browser, kind):
             return respond(route, offers)
         action = req.post_data_json
         commands.append(action)
-        if action["type"] in ("listAmber", "listGenome"):
+        if action["type"] in ("listAmber", "listGenome", "listEgg", "listStud"):
             return respond(route, {"offerId": "listed"})
         if action["type"] == "buy":
             offers.clear()
@@ -1541,9 +1558,19 @@ def test_dino_live_nonphysical_market_without_destination_tile(browser, kind):
         page.get_by_text("Asset listed for sale.", exact=True).wait_for()
         assert commands[0] == expected_listing
         assert page.locator("#tile").input_value() == ""
+        expected_buy = {"type": "buy", "offerId": offer_id}
+        if kind == "egg":
+            page.evaluate("""() => window.dispatchEvent(new MessageEvent('message', {
+                origin: location.origin, source: document.getElementById('park-view').contentWindow,
+                data: {type:'viewer-tile', i:5, j:6}
+            }))""")
+            expected_buy.update({"i": 5, "j": 6})
+        if kind == "stud":
+            page.get_by_label("Your female").select_option("8")
+            expected_buy["femaleId"] = 8
         page.get_by_role("button", name=buy_label).click()
         page.get_by_text("Purchase completed and both parks saved.", exact=True).wait_for()
-        assert commands[1] == {"type": "buy", "offerId": offer_id}
+        assert commands[1] == expected_buy
         assert "£400" in page.locator("#park-stats").inner_text()
         assert not errors, errors
     finally:
