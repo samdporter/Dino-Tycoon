@@ -107,6 +107,19 @@
         <details><summary>Genome progress</summary><ul id="research-genomes"></ul></details>
         <details><summary>Active research and expeditions</summary><ul id="research-jobs"></ul></details>
       </section>
+      <section class="market-section" id="contracts-panel">
+        <h3>Research contracts</h3>
+        <p>Commission a genome from another laboratory. The reward is held in escrow until delivery or refund.</p>
+        <form id="contract-form">
+          <label>Species <select id="contract-species" required></select></label>
+          <label>Genome target (%) <input name="target" type="number" min="50" max="100" step="1" value="85" required></label>
+          <label>Reward (£ game currency) <input name="reward" type="number" min="1" max="1000000" step="1" required></label>
+          <label>Deadline (active world minutes) <input name="minutes" type="number" min="15" max="240" step="1" value="60" required></label>
+          <button>Fund research contract</button>
+        </form>
+        <button id="refresh-contracts" class="secondary">Refresh contracts</button>
+        <ul id="contract-list"></ul>
+      </section>
       <section class="market-section">
         <h3>Marketplace</h3>
         <p>Trade dinosaurs, amber and genome licences. Only dinosaur purchases require a selected enclosure tile. Genome licences copy the advertised genome progress, not genetic traits or exclusive rights.</p>
