@@ -1,8 +1,8 @@
 // Small dependency-free browser client. Only public credentials are used here.
 export function createApi(config, fetchImpl = fetch) {
   let token = null;
-  async function request(url, { method = 'GET', body, authenticated = false } = {}) {
-    const headers = { apikey: config.publishableKey };
+  async function request(url, { method = 'GET', body, authenticated = false, useKey = true } = {}) {
+    const headers = useKey ? { apikey: config.publishableKey } : {};
     if (authenticated) {
       if (!token) throw new Error('Sign in first.');
       headers.Authorization = 'Bearer ' + token;
@@ -24,7 +24,7 @@ export function createApi(config, fetchImpl = fetch) {
   const lobby = (path, options = {}) => request(config.lobbyUrl + path, { ...options, authenticated: true });
   const simulation = (id, suffix = '', options = {}) => {
     if (!config.simulationUrl) throw new Error('The simulation server is not connected yet.');
-    return request(config.simulationUrl + '/worlds/' + encodeURIComponent(id) + '/park' + suffix, { ...options, authenticated: true });
+    return request(config.simulationUrl + '/worlds/' + encodeURIComponent(id) + '/park' + suffix, { ...options, authenticated: true, useKey: false });
   };
   return {
     async signIn(email, password) {
