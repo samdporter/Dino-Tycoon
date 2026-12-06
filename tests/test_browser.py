@@ -1750,13 +1750,62 @@ def test_dino_live_patent_register(browser):
         panel = page.locator("#patents-panel")
         panel.get_by_label("Researched trait").select_option("0")
         panel.get_by_label("Licence price (£ game currency)").fill("300")
+        panel.get_by_label("Royalty per incubation (£ game currency)").fill("25")
+        panel.get_by_label("Exclusive third-party licence").check()
         panel.get_by_role("button", name="Register patent").click()
         panel.get_by_text("Licences sold: 0", exact=True).wait_for()
         panel.get_by_role("button", name="Buy trait licence").click()
         panel.get_by_text("Licence owned", exact=True).wait_for()
         assert page.evaluate("window.patentActions") == [
-            {"type": "register", "species": "dryosaurus", "trait": "vivid", "price": 300},
-            {"type": "buy", "patentId": "p1", "price": 250},
+            {"type": "register", "species": "dryosaurus", "trait": "vivid", "price": 300, "royalty": 25, "exclusive": True},
+            {"type": "buy", "patentId": "p1", "price": 250, "royalty": 0, "exclusive": False},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_loan_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createLoanPanel}=await import('./src/live/loans-ui.mjs');
+            window.loanActions=[];
+            const records=[{id:'loan',principal:500,rateBps:1000,interest:50,termMinutes:1440,
+                repaid:0,status:'offered',lender:'Other park',mine:false,borrowed:false,
+                deadlineAt:'2026-12-07T12:00:00Z'}];
+            const snapshot={commercial:{loanDebt:0,loanDefaults:0},ownPark:{s:{money:1000}}};
+            const panel=createLoanPanel({
+                run:fn=>fn(),getWorld:()=> 'world',applySnapshot:s=>panel.update(s),status:()=>{},
+                api:{loans:async()=>records,loanCommand:async(id,action)=>{
+                    window.loanActions.push(action);
+                    if(action.type==='accept')Object.assign(records[0],{status:'active',borrowed:true,borrower:'My park'});
+                    if(action.type==='repay')records[0].repaid+=action.amount;
+                    return snapshot;
+                }}
+            });
+            document.querySelector('#park').hidden=false;
+            panel.update(snapshot);await panel.refresh();
+        }""")
+        panel = page.locator("#loans-panel")
+        panel.get_by_label("Principal (£ game currency)").fill("200")
+        panel.get_by_label("Fixed interest (%)").fill("5")
+        panel.get_by_label("Term (real-world minutes)").fill("60")
+        panel.get_by_role("button", name="Fund loan offer").click()
+        page.wait_for_function("window.loanActions.length === 1")
+        panel.get_by_role("button", name="Accept loan").click()
+        panel.get_by_label("Repayment amount (£ game currency)").fill("100")
+        panel.get_by_role("button", name="Repay loan").click()
+        panel.get_by_text("Outstanding: £450", exact=True).wait_for()
+        assert page.evaluate("window.loanActions") == [
+            {"type": "offer", "principal": 200, "rateBps": 500, "termMinutes": 60},
+            {"type": "accept", "loanId": "loan", "principal": 500, "rateBps": 1000, "termMinutes": 1440},
+            {"type": "repay", "loanId": "loan", "amount": 100},
         ]
         assert not errors, errors
     finally:
