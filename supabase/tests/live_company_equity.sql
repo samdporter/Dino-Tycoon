@@ -1,6 +1,6 @@
 begin;
 do $$
-declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); w uuid:=gen_random_uuid(); c uuid; p uuid; p2 uuid; v jsonb;
+declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); w uuid:=gen_random_uuid(); c uuid; p uuid; p2 uuid; v jsonb; offer uuid;
 begin
  insert into auth.users(id) values(a),(b),(d);
  insert into public.live_worlds(id,owner_id,name,invite_digest) values(w,a,'Equity fixture',repeat('a',64));
@@ -31,6 +31,28 @@ begin
  assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=a)='10000';
  assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=b)='10000';
  assert (select sum(amount) from public.live_company_ledger where proposal_id=p2)=5000;
+ assert public.live_share_action(w,a,2,'listShares',c,p_quantity=>1000,p_price=>1) is null;
+ offer:=public.live_share_action(w,b,2,'listShares',c,p_quantity=>500,p_price=>3);
+ assert offer is not null;
+ assert public.live_share_action(w,b,2,'listShares',c,p_quantity=>1,p_price=>1) is null;
+ assert public.live_company_market_view(w,d)->0->'secondaryOffers'->0->>'seller'='Investor';
+ p:=public.live_company_action(w,a,2,'issue',c,p_quantity=>500,p_price=>1);
+ assert public.live_share_action(w,d,2,'buyShares',c,offer,500,3) is null;
+ assert public.live_company_action(w,a,2,'cancel',c,p)=p;
+ assert public.live_share_action(w,b,2,'buyShares',c,offer,500,3) is null;
+ assert public.live_share_action(w,d,2,'buyShares',c,offer,500,2) is null;
+ assert public.live_share_action(w,d,2,'buyShares',c,offer,500,3)=offer;
+ assert public.live_share_action(w,d,3,'buyShares',c,offer,500,3) is null;
+ assert (select sum(shares) from public.live_company_shares where company_id=c)=2500;
+ assert (select shares from public.live_company_shares where company_id=c and holder_id=b)=1000;
+ assert (select shares from public.live_company_shares where company_id=c and holder_id=d)=500;
+ assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=a)='10000';
+ assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=b)='11500';
+ assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=d)='8500';
+ assert public.live_company_market_view(w,a)->0->'secondaryOffers'='[]'::jsonb;
+ assert public.live_company_market_view(w,b)->0->'secondaryOffers'->0->>'status'='sold';
+ assert not has_function_privilege('authenticated','public.live_share_action(uuid,uuid,bigint,text,uuid,uuid,integer,integer)','execute');
+ assert not has_table_privilege('anon','public.live_share_offers','select');
  assert not has_function_privilege('authenticated','public.live_company_view(uuid,uuid)','execute');
  assert not has_table_privilege('anon','public.live_company_shares','select');
 end $$;
