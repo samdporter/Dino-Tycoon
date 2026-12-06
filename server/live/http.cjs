@@ -21,7 +21,7 @@ async function readBody(req) {
   }
 }
 
-function createServer({ lobby, allowedOrigin }) {
+function createServer({ lobby, runtime, allowedOrigin }) {
   return http.createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
     res.setHeader('Cache-Control', 'no-store');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -43,13 +43,19 @@ function createServer({ lobby, allowedOrigin }) {
     if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true });
     const method = req.method;
     const route = req.url;
-    if (!((method === 'GET' && route === '/worlds') ||
+    const parkRoute = /^\/worlds\/([0-9a-f-]{36})\/park(?:\/(command))?$/i.exec(route);
+    const parkRequest = runtime && parkRoute && ((!parkRoute[2] && method === 'GET') || (parkRoute[2] && method === 'POST'));
+    if (!parkRequest && !((method === 'GET' && route === '/worlds') ||
           (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
       return send(404, { error: 'Not found' });
     }
     try {
       const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization || '')?.[1];
       if (!token) throw new LobbyError(401, 'Sign in first');
+      if (parkRequest) {
+        if (method === 'GET') return send(200, await runtime.snapshot(token, parkRoute[1]));
+        return send(200, await runtime.command(token, parkRoute[1], await readBody(req)));
+      }
       if (method === 'GET') return send(200, await lobby.list(token));
       const body = await readBody(req);
       if (route === '/worlds') return send(201, await lobby.create(token, body));
@@ -70,7 +76,23 @@ if (require.main === module) {
   });
   const port = Number(process.env.PORT || 8787);
   const host = process.env.HOST || '127.0.0.1';
-  createServer({ lobby, allowedOrigin: process.env.DINO_LIVE_ORIGIN })
-    .listen(port, host, () => console.log('Dino Live lobby listening on ' + host + ':' + port));
+  const { createRuntime } = require('./runtime.cjs');
+  const runtime = createRuntime({ store: lobby });
+  const server = createServer({ lobby, runtime, allowedOrigin: process.env.DINO_LIVE_ORIGIN || 'http://127.0.0.1:8000' });
+  server.listen(port, host, () => {
+    runtime.start();
+    console.log('Dino Live simulation listening on ' + host + ':' + port);
+  });
+  let closing = false;
+  async function close() {
+    if (closing) return;
+    closing = true;
+    server.close(async () => {
+      try { await runtime.stop(); }
+      catch { process.exitCode = 1; console.error('Final checkpoint failed'); }
+    });
+  }
+  process.on('SIGINT', close);
+  process.on('SIGTERM', close);
 }
 module.exports = { createServer };
