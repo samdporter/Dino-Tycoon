@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://ewpczljprkpgflasqlff.supabase.co http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Dino Live – Amber Acres</title>
+  <link rel="stylesheet" href="styles/live.css">
+  <script type="module" src="src/live/lobby-ui.mjs"></script>
+</head>
+<body>
+  <main>
+    <nav><a href="index.html">← Single-player</a><a href="zoo.html">Zoo Tycoon</a></nav>
+    <header><p class="eyebrow">AMBER ACRES</p><h1>Dino Live</h1><p>A shared prehistoric world.</p></header>
+    <p class="notice">Development preview: create and join worlds now. Live park gameplay is not yet available.</p>
+    <p id="status" role="status" aria-live="polite"></p>
+    <section id="account">
+      <h2>Your account</h2>
+      <form id="auth-form">
+        <label>Email <input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
+        <div class="actions"><button type="submit" value="signin">Sign in</button><button class="secondary" type="submit" value="signup">Create account</button></div>
+      </form>
+    </section>
+    <div id="lobby" hidden>
+      <section>
+        <div class="heading"><h2>Your worlds</h2><button class="secondary" id="sign-out">Sign out</button></div>
+        <p id="user"></p>
+        <ul id="world-list"></ul>
+        <button class="secondary" id="refresh">Refresh worlds</button>
+      </section>
+      <section>
+        <h2>Create a world</h2>
+        <form id="create-form">
+          <label>World name <input name="name" maxlength="60" required></label>
+          <label>Your park name <input name="parkName" maxlength="60" required></label>
+          <label>Player limit <input name="maxPlayers" type="number" min="2" max="20" value="8" required></label>
+          <button>Create world</button>
+        </form>
+        <div id="invitation" hidden>
+          <p>Save this invitation and share it only with the players you want to invite. It is shown only once.</p>
+          <label>Invitation code <input id="invite-code" readonly></label>
+          <button class="secondary" id="copy-invite">Copy invitation</button>
+        </div>
+      </section>
+      <section>
+        <h2>Join a world</h2>
+        <form id="join-form">
+          <label>Invitation code <input name="invite" autocomplete="off" spellcheck="false" maxlength="43" required></label>
+          <label>Your park name <input name="parkName" maxlength="60" required></label>
+          <button>Join world</button>
+        </form>
+      </section>
+    </div>
+  </main>
+</body>
+</html>
