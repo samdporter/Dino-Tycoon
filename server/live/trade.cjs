@@ -22,4 +22,24 @@ function stageDinosaurSale({ seller, buyer, offer, destination, makePark = creat
       previousAnimalId: offer.animalId, newAnimalId: received.id }
   };
 }
-module.exports = { stageDinosaurSale };
+function stageAmberSale({ seller, buyer, offer, makePark = createPark }) {
+  if (!seller || !buyer || seller === buyer || !offer ||
+      !Number.isSafeInteger(offer.sampleId) || offer.sampleId < 1 ||
+      !Number.isSafeInteger(offer.price) || offer.price < 1 || offer.price > 1000000) {
+    return { ok: false, msg: 'Invalid amber sale' };
+  }
+  const stagedSeller = makePark({ save: seller.checkpoint() });
+  const stagedBuyer = makePark({ save: buyer.checkpoint() });
+  const released = stagedSeller.releaseAmber(offer.sampleId, offer.price);
+  if (!released.ok) return released;
+  const sample = released.sample;
+  if (offer.metadata && ['site','grade','day','degraded'].some(k => sample[k] !== offer.metadata[k])) {
+    return { ok: false, msg: 'Sample has changed; the seller must relist it' };
+  }
+  const received = stagedBuyer.receiveAmber(sample, offer.price);
+  if (!received.ok) return received;
+  return { ok: true, seller: stagedSeller, buyer: stagedBuyer,
+    receipt: { kind: 'amber', sample, price: offer.price,
+      previousSampleId: offer.sampleId, newSampleId: received.id } };
+}
+module.exports = { stageDinosaurSale, stageAmberSale };
