@@ -1,0 +1,76 @@
+const http = require('node:http');
+const { createLobby, LobbyError } = require('./lobby.cjs');
+
+async function readBody(req) {
+  if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] || '')) {
+    throw new LobbyError(415, 'JSON required');
+  }
+  let size = 0;
+  const chunks = [];
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > 8192) throw new LobbyError(413, 'Request too large');
+    chunks.push(chunk);
+  }
+  try {
+    const value = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error();
+    return value;
+  } catch {
+    throw new LobbyError(400, 'Invalid JSON object');
+  }
+}
+
+function createServer({ lobby, allowedOrigin }) {
+  return http.createServer({ requestTimeout: 15000, headersTimeout: 10000 }, async (req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    const send = (status, body) => {
+      if (res.destroyed) return;
+      res.writeHead(status);
+      res.end(JSON.stringify(body));
+    };
+    const origin = req.headers.origin;
+    if (origin) {
+      if (origin !== allowedOrigin) return send(403, { error: 'Origin not allowed' });
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+      res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type');
+    }
+    if (req.method === 'OPTIONS') { res.writeHead(204); return res.end(); }
+    if (req.method === 'GET' && req.url === '/health') return send(200, { ok: true });
+    const method = req.method;
+    const route = req.url;
+    if (!((method === 'GET' && route === '/worlds') ||
+          (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
+      return send(404, { error: 'Not found' });
+    }
+    try {
+      const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization || '')?.[1];
+      if (!token) throw new LobbyError(401, 'Sign in first');
+      if (method === 'GET') return send(200, await lobby.list(token));
+      const body = await readBody(req);
+      if (route === '/worlds') return send(201, await lobby.create(token, body));
+      return send(200, await lobby.join(token, body));
+    } catch (error) {
+      if (error instanceof LobbyError) return send(error.status, { error: error.message });
+      // Do not log tokens, invitation codes or database errors.
+      return send(500, { error: 'Unexpected server error' });
+    }
+  });
+}
+
+if (require.main === module) {
+  const lobby = createLobby({
+    url: process.env.SUPABASE_URL,
+    publishableKey: process.env.SUPABASE_PUBLISHABLE_KEY,
+    secretKey: process.env.SUPABASE_SECRET_KEY
+  });
+  const port = Number(process.env.PORT || 8787);
+  const host = process.env.HOST || '127.0.0.1';
+  createServer({ lobby, allowedOrigin: process.env.DINO_LIVE_ORIGIN })
+    .listen(port, host, () => console.log('Dino Live lobby listening on ' + host + ':' + port));
+}
+module.exports = { createServer };
