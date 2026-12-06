@@ -89,6 +89,16 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_world:worldId,p_actor:actorId,p_contract:contractId,p_action:action
       });
     },
+    async consortiumView(worldId, actorId) {
+      return request('/rest/v1/rpc/live_consortium_view',serverHeaders,{p_world:worldId,p_actor:actorId});
+    },
+    async consortiumAction(worldId, actorId, revision, action, parks=null) {
+      return request('/rest/v1/rpc/live_consortium_action',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_revision:revision,p_action:action.type,
+        p_group:action.groupId??null,p_name:action.name??null,p_target:action.target??null,
+        p_amount:action.amount??null,p_species:action.species??null,p_parks:parks
+      });
+    },
     async listContracts(worldId, actorId) {
       if (!uuid.test(worldId) || !uuid.test(actorId)) throw new LobbyError(400, 'Invalid ID');
       const params = new URLSearchParams({
