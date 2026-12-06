@@ -43,13 +43,13 @@ The lobby listens on `127.0.0.1:8787` by default. `HOST` and `PORT` are configur
 | /worlds | POST | name, parkName, optional maxPlayers (2–20) |
 | /worlds/join | POST | invite, parkName |
 
-All world routes require an authenticated Supabase access token in the Authorization header. Create returns a world ID and invitation; join returns the world ID. The lobby does not yet initialise or restore simulations. A park's membership is durable, but simulation checkpoints are not yet automatically persisted. The registration and lobby UI is in live.html; gameplay is not connected.
+All world routes require an authenticated Supabase access token in the Authorization header. Create returns a world ID and invitation; join returns the world ID. The Node server also runs the simulation runtime. The lobby creates persistent memberships, and the first park access initializes and saves every member's park.
 
 ## Next milestones
 
 1. Verify registration/sign-in and the lobby with two real accounts.
-2. Connect durable checkpoints to the headless engine and schedule world ticks.
-3. Connect the existing 3D game to server commands and snapshots.
+2. Verify the development runtime and 3D viewer with two authenticated users; select a continuous hosting provider.
+3. Expand server-validated commands to the rest of the existing game UI.
 4. Atomic player-to-player dinosaur trades, ownership and currency ledger.
 5. Joint research, contracts, licensing and consortiums.
 6. First-person visits, restricted information, espionage and counter-espionage.
@@ -65,3 +65,26 @@ All world routes require an authenticated Supabase access token in the Authoriza
 - Keep hosting portable; the static Pages site and server are separate.
 
 VM contexts isolate the existing simulation's globals, not untrusted code. The fixed step and player limit are provisional. Before public play, add operational isolation, replay/idempotency controls, load tests and persistence failure recovery.
+
+## First playable park preview
+
+Use the local Node server above and, in a second terminal, run:
+
+```sh
+python3 server.py
+```
+
+Open `http://127.0.0.1:8000/live.html`, sign in, create or join a world, and select **Open park**. The local browser uses the hosted lobby and the local simulation server at port 8787. To share the simulation across devices, deploy that Node server to an HTTPS host and configure the frontend's `simulationUrl` and CSP allowlist, and the server's `DINO_LIVE_ORIGIN`. Do not expose a raw HTTP service or server secret publicly.
+
+The preview uses the original renderer in a separate page, without the single-player save system or local simulation clock. It supports hiring keepers, cleaners and guides, and building paved/cobble paths. Drag to pan, scroll to zoom, click a tile to select it. Other gameplay commands remain disabled until implemented and validated on the server.
+
+| Simulation endpoint | Method |
+|---|---|
+| /worlds/:id/park | GET |
+| /worlds/:id/park/command | POST |
+
+Only a verified world member receives their own checkpoint; other parks' names are visible, not their private data. The active world runs fixed 50 ms simulation steps, commits all parks and world time atomically every 10 seconds, and saves each accepted command before acknowledging it. After 60 seconds without park requests, the world checkpoints and pauses. Restarts resume from the last successful checkpoint, not elapsed offline time. Polling is every 10 seconds; this is a snapshot-based preview, not smooth multiplayer movement.
+
+The database rejects stale revisions or changes to the membership set. The runtime discards uncertain state and restores the last commit. Uncommitted time can be lost after a crash or membership change. Use a single runtime per deployment for now; four active world slots and 20 members per world are provisional and not load-tested. The first-party server verifies tokens on each operation. Command replay/idempotency, rate limiting, world owner controls and full security/load testing are still required for public play. Do not automatically retry a command after an ambiguous network failure; refresh the park first.
+
+The existing single-player game is independent. The new viewer does not load localStorage/IndexedDB save code and never advances the simulation itself.
