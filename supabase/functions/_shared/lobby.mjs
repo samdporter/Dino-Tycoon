@@ -84,6 +84,34 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_world: id, p_revision: revision, p_ticks: ticks, p_parks: parks
       });
     },
+    async listContracts(worldId, actorId) {
+      if (!uuid.test(worldId) || !uuid.test(actorId)) throw new LobbyError(400, 'Invalid ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        or: '(status.eq.open,customer_id.eq.' + actorId + ',provider_id.eq.' + actorId + ')',
+        select: 'id,customer_id,provider_id,species,target,reward,status,deadline_ticks',
+        order: 'created_at.desc,id.asc', limit: '500'
+      });
+      return request('/rest/v1/live_research_contracts?' + params, serverHeaders);
+    },
+    async getContract(worldId, contractId) {
+      if (!uuid.test(worldId) || !uuid.test(contractId)) throw new LobbyError(400, 'Invalid contract ID');
+      const params = new URLSearchParams({world_id:'eq.'+worldId,id:'eq.'+contractId,
+        select:'id,customer_id,provider_id,species,target,reward,status,deadline_ticks'});
+      const rows = await request('/rest/v1/live_research_contracts?' + params, serverHeaders);
+      return rows[0] || null;
+    },
+    async createContract(worldId, actorId, revision, ticks, terms, parks) {
+      return request('/rest/v1/rpc/live_create_contract',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_revision:revision,p_ticks:ticks,p_species:terms.species,
+        p_target:terms.target,p_reward:terms.reward,p_minutes:terms.minutes,p_parks:parks
+      });
+    },
+    async transitionContract(worldId, actorId, contractId, action, revision, ticks, parks) {
+      return request('/rest/v1/rpc/live_transition_contract',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_contract:contractId,p_action:action,p_revision:revision,p_ticks:ticks,p_parks:parks
+      });
+    },
     async listOffers(worldId) {
       if (!uuid.test(worldId)) throw new LobbyError(400, 'Invalid world ID');
       const params = new URLSearchParams({
