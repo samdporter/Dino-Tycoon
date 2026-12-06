@@ -17,7 +17,7 @@
   function jump(t,first){
     at=t;const [x,z]=point(t);
     if(first)Z.World.setStreetView(true,x,z,Math.PI);
-    else Z.World.svJump(x,z);
+    Z.World.svJump(x,z);
   }
   function hydrate(scene){
     if(scene.version!==1||!Number.isInteger(scene.gridN)||!Array.isArray(scene.graph?.edges))throw Error('Invalid scene');
@@ -61,7 +61,7 @@
   window.addEventListener('resize',()=>{if(started)Z.World.resize();});
   window.addEventListener('keydown',event=>{
     if(!started||event.ctrlKey||event.metaKey||event.altKey)return;
-    const key=event.key.toLowerCase(),moves={w:0,a:-1,s:2,d:1};
+    const key=event.key.toLowerCase(),moves={w:0,a:1,s:2,d:-1};
     if(Object.prototype.hasOwnProperty.call(moves,key)){event.preventDefault();step(moves[key]);}
     else if(key==='arrowleft'||key==='arrowright'){event.preventDefault();Z.World.svLook(key==='arrowleft'?.18:-.18,0);}
   });

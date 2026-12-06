@@ -1415,6 +1415,121 @@ def test_dino_live_renderer_is_read_only(browser):
         context.close()
 
 
+
+def test_dino_live_visitor_walks_public_paths_only(browser):
+    context = browser.new_context(viewport={"width": 900, "height": 650})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live-park.html?visit=1")
+        page.wait_for_function("window.Z && Z.Sim && Z.World")
+        page.evaluate("""() => {
+            Z.Sim.newGame({seed:17});
+            const s=Z.state,n=Z.N,entry=Math.floor(n/2)-1+(n-1)*n;
+            const layers={};
+            for(const key of ['terrain','path','fenceX','fenceZ','elev','ditch','rail','coasterRail','coasterElev','coasterSpec','tileObj'])
+                layers[key]=Z.packArray(s[key]);
+            window.testScene={version:1,gridN:n,map:s.map,layers,objects:s.objects.map(o=>({id:o.id,kind:o.kind,type:o.type,i:o.i,j:o.j,rot:o.rot})),animals:[],
+                graph:{entry,edges:[[entry,1],[entry-n,4]]}};
+            window.postMessage({type:'visitor-scene',scene:window.testScene},location.origin);
+        }""")
+        page.locator("#world canvas").wait_for()
+        page.wait_for_function("Z.World.isStreetView() && document.querySelector('#viewer-status').textContent === ''")
+        before = page.evaluate("Z.World.svInfo().z")
+        page.get_by_role("button", name="Walk forward").click()
+        assert page.evaluate("Z.World.svInfo().z") == before - 2
+        page.get_by_role("button", name="Walk forward").click()
+        assert page.evaluate("Z.World.svInfo().z") == before - 2
+        assert "Public path ends" in page.locator("#viewer-status").inner_text()
+        page.evaluate("""() => {
+            const s=window.testScene;
+            s.graph.edges=[[s.graph.entry,0]];
+            window.postMessage({type:'visitor-scene',scene:s},location.origin);
+        }""")
+        page.wait_for_function(f"Z.World.svInfo().z === {before}")
+        assert page.evaluate("!Z.Storage && !Z.Main")
+        assert page.evaluate("Z.state.research.samples.length") == 0
+        assert page.evaluate("Z.state.staff.length") == 0
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_visit_directory_and_owner_consent(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors, commands = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    origin = BASE.rstrip("/")
+    world_id = "00000000-0000-0000-0000-000000000001"
+    target = "a" * 32
+    snapshot = {"worldId": world_id, "name": "World", "parkName": "My park",
+                "ticks": 0, "members": ["My park", "Host", "Private park"],
+                "ownPark": {"s": {"money": 500, "staff": [], "animals": [], "open": False,
+                                   "ticketPrice": 10, "research": {}}}, "catalog": {},
+                "visitSettings": {"enabled": False, "gridN": 56, "restricted": []}}
+
+    def reply(route, data):
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        return route.fulfill(status=200, headers=headers, json=data)
+
+    def auth(route):
+        if "/auth/v1/token" in route.request.url:
+            return reply(route, {"access_token": "test-token", "user": {"email": "player@example.com"}})
+        return reply(route, [{"id": world_id, "name": "World", "parkName": "My park", "maxPlayers": 8}])
+
+    def simulation(route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return reply(route, {})
+        if req.url.endswith("/park"):
+            return reply(route, snapshot)
+        if req.url.endswith("/park/command"):
+            action = req.post_data_json
+            commands.append(action)
+            snapshot["visitSettings"]["enabled"] = action["enabled"]
+            return reply(route, {**snapshot, "result": {"ok": True}})
+        if req.url.endswith("/visits"):
+            if req.method == "GET":
+                return reply(route, [{"id": target, "name": "Host", "enabled": True},
+                                     {"id": "b" * 32, "name": "Private park", "enabled": False}])
+            commands.append(req.post_data_json)
+            return reply(route, {"parkId": target, "parkName": "Host", "scene": {}})
+        return reply(route, [])
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", auth)
+    page.route("http://127.0.0.1:8787/**", simulation)
+    page.route("**/live-park.html*", lambda r: r.fulfill(status=200, content_type="text/html", body="<html></html>"))
+    try:
+        page.goto(BASE + "live.html")
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_role("button", name="Open park").click()
+        page.locator("#visits-panel summary").click()
+        page.get_by_label("Allow world members to visit my park").check()
+        page.get_by_text("Park updated and saved.", exact=True).wait_for()
+        assert commands[0] == {"type": "setVisitAccess", "enabled": True}
+        page.get_by_role("button", name="Refresh park directory").click()
+        page.get_by_role("button", name="Visit Host").wait_for()
+        assert page.get_by_role("button", name="Visit Private park").count() == 0
+        page.get_by_role("button", name="Visit Host").click()
+        page.locator("#visit-screen").wait_for()
+        assert page.locator("#park").is_hidden()
+        assert commands[1] == {"parkId": target}
+        page.get_by_role("button", name="Return to my park").click()
+        page.locator("#park").wait_for()
+        assert page.locator("#visit-screen").is_hidden()
+        assert not errors, errors
+    finally:
+        context.close()
+
+
 def test_dino_live_research_panel(browser):
     context = browser.new_context()
     page = context.new_page()
