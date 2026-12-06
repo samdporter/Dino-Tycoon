@@ -119,10 +119,18 @@ For future external hosting, put the frontend behind HTTPS, set DINO_LIVE_ORIGIN
 
 The HTTP two-player test exercises the original simulation with fake Auth and persistence services. It does not substitute for a real Supabase end-to-end session. The container smoke test uses placeholder keys and checks startup, routing, JavaScript MIME type and private-file isolation, not production credentials. Do not merge the preview until its checks pass.
 
-After this acceptance gate, prioritise the remaining research commands and a single atomic dinosaur sale between two parks before expanding to consortiums and first-person visits.
+After this acceptance gate, verify the new atomic dinosaur marketplace with two actual users, then prioritise research commands before expanding to consortiums and first-person visits.
 
 ## Dinosaur trading foundation
 
 `server/live/trade.cjs` stages a sale on copies of two parks. It checks the price, verifies the seller owns a transferable animal, checks the buyer's funds and destination enclosure using the original simulation, preserves the animal's biological attributes, and moves the agreed amount of currency from buyer to seller. Failed sales leave both active parks untouched. The receiver gets a new park-local entity ID.
 
-The staged parks must only replace the active parks after the database commits both together. This operation is **not exposed to players yet**. The next step is durable, authenticated sale offers and an atomic commit that records the accepted offer and receipt with the two checkpoints. Reject repeated acceptance and stale offers. Initially only healthy, unclaimed, non-pregnant, non-hybrid terrestrial dinosaurs are eligible. Transport, market fees, stable global animal IDs, and marine/aviary species are future features.
+The staged parks must only replace the active parks after the database commits both together. The marketplace now exposes authenticated listing, cancellation, purchase and private trade history. The database commits the accepted offer and receipt with every world checkpoint in one transaction. Duplicate open offers, self-sales, stale revisions and repeated acceptance are rejected. Initially only healthy, unclaimed, non-pregnant, non-hybrid terrestrial dinosaurs are eligible. Transport, market fees, stable global animal IDs, and marine/aviary species are future features.
+
+### Marketplace preview
+
+Open your multiplayer park, hatch a dinosaur in an appropriate enclosure, then list it for sale at an integer price. Another member selects a suitable enclosure tile in their own park and purchases the listing. Both balances and ownership are saved together; each participant can see their last 50 receipts. No real money is involved.
+
+The database allows at most 20 open listings per seller. Listings do not reserve animals; a dinosaur that dies or becomes unfit for transport cannot be bought, and the seller can cancel the listing. Automatic expiration, richer sale descriptions and price discovery are not implemented. The buyer cannot choose a different price or override the seller. An ambiguous network failure requires refreshing the market and receipt history rather than blindly retrying.
+
+`GET /worlds/:id/market` lists offers, `POST /worlds/:id/market` accepts explicit list/cancel/buy operations, and `GET /worlds/:id/market/receipts` returns only the caller's completed sales and purchases. All require a verified world member. The migration is applied to the hosted project; the Node service and client remain on the development branch until verified. Database fixture tests covered listing, duplicate rejection, ownership checks, stale commits, repeat acceptance and atomic receipts. CI tests cover the real engine transfer plus a mocked-persistence market concurrency scenario; neither substitutes for a real two-user hosted session.
