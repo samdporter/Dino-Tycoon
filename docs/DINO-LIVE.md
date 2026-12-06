@@ -88,3 +88,35 @@ Only a verified world member receives their own checkpoint; other parks' names a
 The database rejects stale revisions or changes to the membership set. The runtime discards uncertain state and restores the last commit. Uncommitted time can be lost after a crash or membership change. Use a single runtime per deployment for now; four active world slots and 20 members per world are provisional and not load-tested. The first-party server verifies tokens on each operation. Command replay/idempotency, rate limiting, world owner controls and full security/load testing are still required for public play. Do not automatically retry a command after an ambiguous network failure; refresh the park first.
 
 The existing single-player game is independent. The new viewer does not load localStorage/IndexedDB save code and never advances the simulation itself.
+
+## Docker preview and local-agent handoff
+
+Docker Compose builds the static site and Node simulation from the same checkout. The frontend serves only public game files, and forwards /live-api/ requests to the internal simulation container. The simulation port is not exposed. The default binding is loopback only, for development.
+
+```sh
+cp deploy/env.example .env
+# Fill in the publishable and server-only keys from Supabase Settings > API Keys.
+docker compose up --build -d --wait
+```
+
+Open http://127.0.0.1:8000/live.html. The hosted database is already migrated. Keep the .env local; do not paste the secret key into chat or commit it. The frontend defaults to the hosted Dino-Live Supabase project; if you change projects, update the public configuration and Content Security Policy as well.
+
+```sh
+docker compose logs -f simulation
+docker compose down
+```
+
+For future external hosting, put the frontend behind HTTPS, set DINO_LIVE_ORIGIN to the exact public origin and configure Auth redirect URLs. The Compose binding is not a public hosting configuration. A public service also needs rate limits and a review of authentication, persistence and resource limits.
+
+### Acceptance before expanding the game
+
+- GitHub Actions: all Node, HTTP, Chromium, WebKit and container smoke tests pass.
+- Two real accounts: create a world, share an invitation, join, open both parks.
+- Hire staff and build a path; verify the other park's balance and assets are unchanged.
+- Stop and restart the server; verify the park and world clock restore.
+- Confirm single-player Continue/New game and save/restore still work, including WebKit.
+- Measure memory, checkpoint size, CPU and latency with 2, 4 and 8 parks; use results to choose capacity and tick/poll/save rates.
+
+The HTTP two-player test exercises the original simulation with fake Auth and persistence services. It does not substitute for a real Supabase end-to-end session. The container smoke test uses placeholder keys and checks startup, routing, JavaScript MIME type and private-file isolation, not production credentials. Do not merge the preview until its checks pass.
+
+After this acceptance gate, prioritise server-validated construction/research commands and a single atomic dinosaur sale between two parks before expanding to consortiums and first-person visits.
