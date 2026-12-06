@@ -31,3 +31,24 @@ test('lobby routes require authentication, validate inputs and enforce allowed o
     await new Promise(resolve => server.close(resolve));
   }
 });
+
+test('park requests require auth and route to the runtime, not the lobby', async () => {
+  const id = '00000000-0000-0000-0000-000000000001';
+  const calls = [];
+  const runtime = {
+    snapshot: async (token, world) => { calls.push(['snapshot', token, world]); return { ticks: 20 }; },
+    command: async (token, world, body) => { calls.push(['command', token, world, body]); return { result: { ok: true } }; }
+  };
+  const server = createServer({ lobby: {}, runtime });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  try {
+    const url = 'http://127.0.0.1:' + server.address().port + '/worlds/' + id + '/park';
+    assert.equal((await fetch(url)).status, 401);
+    const headers = { Authorization: 'Bearer token', 'Content-Type': 'application/json' };
+    assert.deepEqual(await (await fetch(url, { headers })).json(), { ticks: 20 });
+    const action = { type: 'hireStaff', staff: 'keeper' };
+    assert.equal((await fetch(url + '/command', { method: 'POST', headers, body: JSON.stringify(action) })).status, 200);
+    assert.deepEqual(calls, [['snapshot', 'token', id], ['command', 'token', id, action]]);
+  } finally { await new Promise(resolve => server.close(resolve)); }
+});
