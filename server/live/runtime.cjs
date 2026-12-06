@@ -1,7 +1,7 @@
 const { randomInt } = require('node:crypto');
 const { createPark } = require('./park.cjs');
 const { LobbyError } = require('./lobby.cjs');
-const { stageDinosaurSale, stageAmberSale } = require('./trade.cjs');
+const { stageDinosaurSale, stageAmberSale, stageGenomeSale } = require('./trade.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -126,7 +126,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         return offers.filter(o => w.parks.has(o.seller_id)).map(o => ({
           id: o.id, seller: w.parks.get(o.seller_id).name, mine: o.seller_id === actor,
           species: o.species, name: o.animal_name, price: o.price,
-          ...(o.asset_kind === 'amber' ? { kind: 'amber', metadata: o.asset_metadata } : {})
+          ...(['amber','genome'].includes(o.asset_kind) ? { kind: o.asset_kind, metadata: o.asset_metadata } : {})
         }));
       });
     },
@@ -139,7 +139,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           id: r.id, direction: r.seller_id === actor ? 'sold' : 'bought',
           counterparty: w.parks.get(r.seller_id === actor ? r.buyer_id : r.seller_id)?.name || 'Former member',
           name: r.animal_name, species: r.species, price: r.price, date: r.closed_at,
-          ...(r.asset_kind === 'amber' ? { kind: 'amber', metadata: r.asset_metadata } : {})
+          ...(['amber','genome'].includes(r.asset_kind) ? { kind: r.asset_kind, metadata: r.asset_metadata } : {})
         }));
       });
     },
@@ -147,6 +147,20 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       const actor = await store.authenticate(token);
       return serial(id, async () => {
         const w = await open(id, actor);
+        if (input.type === 'listGenome') {
+          if (typeof input.species !== 'string' || input.species.length > 100 ||
+              !Number.isSafeInteger(input.price) || input.price < 1 || input.price > 1000000) {
+            throw new LobbyError(400, 'Invalid genome listing');
+          }
+          const park = w.parks.get(actor).engine;
+          const quality = JSON.parse(park.checkpoint()).s.research.genomes[input.species];
+          const probe = makePark({ save: park.checkpoint() }).licenseGenome(input.species, quality, input.price);
+          if (!probe.ok) throw new LobbyError(409, probe.msg);
+          await save(w);
+          const offerId = await store.createGenomeOffer(id, actor, w.revision, input.species, probe.name + ' genome', input.price);
+          if (!offerId) throw new LobbyError(409, 'Genome unavailable or already listed');
+          return { offerId };
+        }
         if (input.type === 'listAmber') {
           if (!Number.isSafeInteger(input.sampleId) || input.sampleId < 1 ||
               !Number.isSafeInteger(input.price) || input.price < 1 || input.price > 1000000) {
@@ -191,11 +205,14 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         }
         // Price and animal identity come exclusively from the persisted offer.
         const amber = offer.asset_kind === 'amber';
-        if (!amber && (!Number.isInteger(input.i) || !Number.isInteger(input.j))) {
+        const genome = offer.asset_kind === 'genome';
+        if (!amber && !genome && (!Number.isInteger(input.i) || !Number.isInteger(input.j))) {
           throw new LobbyError(400, 'Select an enclosure tile');
         }
         const parties = { seller: w.parks.get(offer.seller_id).engine, buyer: w.parks.get(actor).engine, makePark };
-        const sale = amber
+        const sale = genome
+          ? stageGenomeSale({ ...parties, offer: { species: offer.species, quality: offer.asset_metadata?.quality, price: offer.price } })
+          : amber
           ? stageAmberSale({ ...parties, offer: { sampleId: offer.animal_id, price: offer.price, metadata: offer.asset_metadata } })
           : stageDinosaurSale({ ...parties, offer: { animalId: offer.animal_id, price: offer.price },
               destination: { i: input.i, j: input.j } });
@@ -204,7 +221,9 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           key, JSON.parse((key === actor ? sale.buyer : key === offer.seller_id ? sale.seller : p.engine).checkpoint())
         ]));
         try {
-          const accepted = amber
+          const accepted = genome
+            ? await store.acceptGenomeOffer(id, actor, offer.id, w.revision, w.ticks, parks)
+            : amber
             ? await store.acceptAmberOffer(id, actor, offer.id, w.revision, w.ticks, parks, sale.receipt.newSampleId)
             : await store.acceptOffer(id, actor, offer.id, w.revision, w.ticks, parks, sale.receipt.newAnimalId);
           if (!accepted) {
