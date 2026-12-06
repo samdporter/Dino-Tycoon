@@ -95,6 +95,16 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       });
       return request('/rest/v1/live_sale_offers?' + params, serverHeaders);
     },
+    async listReceipts(worldId, actorId) {
+      if (!uuid.test(worldId) || !uuid.test(actorId)) throw new LobbyError(400, 'Invalid ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId, status: 'eq.sold',
+        or: '(seller_id.eq.' + actorId + ',buyer_id.eq.' + actorId + ')',
+        select: 'id,seller_id,buyer_id,species,animal_name,price,closed_at',
+        order: 'closed_at.desc,id.asc', limit: '50'
+      });
+      return request('/rest/v1/live_sale_offers?' + params, serverHeaders);
+    },
     async getOffer(worldId, offerId) {
       if (!uuid.test(worldId) || !uuid.test(offerId)) throw new LobbyError(400, 'Invalid offer ID');
       const params = new URLSearchParams({
