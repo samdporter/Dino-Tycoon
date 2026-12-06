@@ -107,9 +107,22 @@
         <details><summary>Genome progress</summary><ul id="research-genomes"></ul></details>
         <details><summary>Active research and expeditions</summary><ul id="research-jobs"></ul></details>
       </section>
+      <section class="market-section" id="loans-panel">
+        <h3>Commercial lending</h3>
+        <p>Offer funded loans or borrow from other parks. Fixed interest is charged once; deadlines continue while offline. Unpaid balances at maturity become debt.</p>
+        <p id="credit-profile" hidden></p>
+        <form id="loan-form">
+          <label>Principal (£ game currency) <input name="principal" type="number" min="1" max="1000000" step="1" required></label>
+          <label>Fixed interest (%) <input name="rate" type="number" min="0" max="50" step="1" value="10" required></label>
+          <label>Term (real-world minutes) <input name="minutes" type="number" min="15" max="43200" step="1" value="1440" required></label>
+          <button>Fund loan offer</button>
+        </form>
+        <button id="refresh-loans" class="secondary">Refresh loans</button>
+        <div id="loan-list"><p>Refresh to see loan offers and obligations.</p></div>
+      </section>
       <section class="market-section" id="patents-panel">
         <h3>Genetic patents</h3>
-        <p>Register completed trait research or buy a permanent non-exclusive licence. Licensed traits pass to future hatchlings. Other parks need a licence for new research on patented traits.</p>
+        <p>Register completed trait research or buy a permanent licence. Exclusive licences permit one third-party buyer. Royalties are charged per paid incubation. Licensed traits pass to future hatchlings. Other parks need a licence for new research on patented traits.</p>
         <button id="refresh-patents" class="secondary">Refresh patent register</button>
         <div id="patent-content"><p>Refresh to view registered patents.</p></div>
       </section>
