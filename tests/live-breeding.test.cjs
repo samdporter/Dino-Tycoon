@@ -193,3 +193,32 @@ for(const kind of ['egg','stud'])test('Runtime routes '+kind+' listings and purc
   assert.equal((await runtime.receipts('b','world'))[0].kind,kind);
   await assert.rejects(runtime.marketCommand('b','world',buy),{status:409});
 });
+
+test('Dispatched egg keeps frozen genetics and incubation state until prepaid collection',()=>{
+  const {stageDispatch,stageCollection}=require('../server/live/shipments.cjs');
+  const f=eggFixture(),before=state(f.buyer);
+  const offer={asset_kind:'egg',animal_id:f.offer.eggId,price:250,asset_metadata:f.offer.metadata};
+  const staged=stageDispatch({...f,offer,freight:{fee:78}});
+  assert.equal(state(staged.seller).research.eggs.some(e=>e.id===f.egg.id),false);
+  assert.equal(state(staged.buyer).research.eggs.length,before.research.eggs.length);
+  assert.equal(state(staged.buyer).money,before.money-328);
+  assert.throws(()=>stageCollection({buyer:staged.buyer,shipment:{kind:'egg',cargo:staged.cargo},input:{i:-1,j:-1}}),{status:409});
+  const result=stageCollection({buyer:staged.buyer,shipment:{kind:'egg',cargo:staged.cargo},input:f.destination});
+  assert.equal(state(result.buyer).money,before.money-328);
+  const received=state(result.buyer).research.eggs.find(e=>e.id===result.newId);
+  for(const key of ['lineageId','genomeQ','traits','chance','t','total','cold','ca'])assert.deepEqual(received[key],f.egg[key]);
+  assert.equal(received.paid,0);
+});
+test('Dispatched dinosaur preserves lineage and is collected without a second payment',()=>{
+  const {stageDispatch,stageCollection}=require('../server/live/shipments.cjs');
+  const a=fixture('seller'),b=fixture('buyer');
+  const animal=a.z.Sim.spawnAnimal('dryosaurus',a.destination.i,a.destination.j,{q:90,sex:'m'});
+  const seller=createPark({save:a.z.Sim.save()}),buyer=createPark({save:b.z.Sim.save()});
+  const staged=stageDispatch({seller,buyer,offer:{asset_kind:'dinosaur',animal_id:animal.id,species:'dryosaurus',price:250},freight:{fee:156}});
+  assert.ok(!state(staged.seller).animals.some(a=>a.id===animal.id));
+  assert.equal(state(staged.buyer).animals.length,state(buyer).animals.length);
+  const result=stageCollection({buyer:staged.buyer,shipment:{kind:'dinosaur',cargo:staged.cargo},input:b.destination});
+  const received=state(result.buyer).animals.find(a=>a.id===result.newId);
+  for(const key of ['lineageId','parentIds','genomeQ','traits','name','age','sex'])assert.deepEqual(received[key],staged.cargo[key]);
+  assert.equal(state(result.buyer).money,state(buyer).money-406);
+});

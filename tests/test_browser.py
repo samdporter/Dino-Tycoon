@@ -1459,8 +1459,12 @@ def test_dino_live_research_panel(browser):
         context.close()
 
 
-@pytest.mark.parametrize("kind", ["amber", "genome", "egg", "stud"])
+@pytest.mark.parametrize("kind", ["amber", "genome", "egg", "stud", "shipment"])
 def test_dino_live_specialist_market(browser, kind):
+    shipping = kind == "shipment"
+    if shipping:
+        kind = "amber"
+    shipments = []
     context = browser.new_context(viewport={"width": 1000, "height": 850})
     page = context.new_page()
     errors, commands = [], []
@@ -1504,6 +1508,8 @@ def test_dino_live_specialist_market(browser, kind):
     fee = {"amber": 29, "egg": 78}.get(kind, 0)
     if fee:
         offers[0]["freight"] = {"km": 280, "fee": fee}
+    if shipping:
+        offers[0]["freight"]["deliveryMinutes"] = 5
     buy_label = {"amber": "Buy amber", "genome": "Buy genome licence", "egg": "Buy egg", "stud": "Buy breeding service"}[kind]
     asset_id = "dryosaurus" if kind == "genome" else "7"
     expected_listing = {
@@ -1536,7 +1542,7 @@ def test_dino_live_specialist_market(browser, kind):
         if req.url.endswith("/park"):
             return respond(route, snapshot)
         if req.method == "GET":
-            return respond(route, offers)
+            return respond(route, shipments if req.url.endswith("/shipments") else offers)
         action = req.post_data_json
         commands.append(action)
         if action["type"] in ("listAmber", "listGenome", "listEgg", "listStud"):
@@ -1544,6 +1550,12 @@ def test_dino_live_specialist_market(browser, kind):
         if action["type"] == "buy":
             offers.clear()
             state["money"] -= 100 + fee
+            if shipping:
+                shipments.append({"id": offer_id, "kind": "amber", "from": "Excavator", "to": "Lab", "status": "awaiting collection", "km": 280, "fee": fee, "arrival": "2026-12-06T12:00:00Z", "canCollect": True, "role": "buyer"})
+                return respond(route, {**snapshot, "shipmentId": offer_id})
+            return respond(route, snapshot)
+        if action["type"] == "collect":
+            shipments[0].update({"status": "collected", "canCollect": False})
             return respond(route, snapshot)
         raise AssertionError(action)
 
@@ -1584,7 +1596,13 @@ def test_dino_live_specialist_market(browser, kind):
             page.get_by_label("Your female").select_option("8")
             expected_buy["femaleId"] = 8
         page.get_by_role("button", name=buy_label).click()
-        page.get_by_text("Purchase completed and both parks saved.", exact=True).wait_for()
+        if shipping:
+            page.get_by_text("Cargo dispatched. Track it on the freight board.", exact=True).wait_for()
+            page.get_by_role("button", name="Collect cargo").click()
+            page.get_by_text("Cargo collected.", exact=True).wait_for()
+            assert commands[2] == {"type": "collect", "shipmentId": offer_id}
+        else:
+            page.get_by_text("Purchase completed and both parks saved.", exact=True).wait_for()
         assert commands[1] == expected_buy
         assert f"£{400 - fee}" in page.locator("#park-stats").inner_text()
         assert not errors, errors
