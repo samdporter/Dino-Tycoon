@@ -142,6 +142,17 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       const rows=await request('/rest/v1/live_trait_patents?'+params,serverHeaders);
       return rows[0]||null;
     },
+    async jointView(worldId,actorId) {
+      return request('/rest/v1/rpc/live_joint_view',serverHeaders,{p_world:worldId,p_actor:actorId});
+    },
+    async jointAction(worldId,actorId,revision,ticks,action,details) {
+      return request('/rest/v1/rpc/live_joint_action',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_revision:revision,p_action:action.type,p_group:action.groupId,
+        p_project:action.projectId??null,p_site:action.site??null,p_budget:details.budget??null,
+        p_vote:action.approve??null,p_ticks:ticks,p_parks:details.parks??null,p_job:details.jobId??null,
+        p_cost:details.cost??null,p_sample:action.sampleId??null,p_capacity:details.capacity??null
+      });
+    },
     async consortiumView(worldId, actorId) {
       return request('/rest/v1/rpc/live_consortium_view',serverHeaders,{p_world:worldId,p_actor:actorId});
     },
