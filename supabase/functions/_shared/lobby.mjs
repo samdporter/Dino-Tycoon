@@ -89,6 +89,18 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_world:worldId,p_actor:actorId,p_contract:contractId,p_action:action
       });
     },
+    async companyView(worldId,actorId) {
+      return request('/rest/v1/rpc/live_company_view',serverHeaders,{p_world:worldId,p_actor:actorId});
+    },
+    async companyAction(worldId,actorId,revision,action) {
+      return request('/rest/v1/rpc/live_company_action',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_revision:revision,p_action:action.type,
+        p_company:action.companyId??null,p_proposal:action.proposalId??null,
+        p_name:action.name??null,p_description:action.description??null,
+        p_disclose:action.discloseCash??null,p_quantity:action.quantity??null,
+        p_price:action.price??null,p_yes:action.yes??null
+      });
+    },
     async loanView(worldId,actorId) {
       return request('/rest/v1/rpc/live_loan_view',serverHeaders,{p_world:worldId,p_actor:actorId});
     },
