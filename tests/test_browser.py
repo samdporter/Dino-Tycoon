@@ -1810,3 +1810,52 @@ def test_dino_live_loan_board(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_company_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createCompanyPanel}=await import('./src/live/companies-ui.mjs');
+            window.companyActions=[];
+            const c={id:'company',name:'Genetics Ltd',description:'Research laboratory',mine:false,
+                operator:'Founder',totalShares:1000,myShares:0,cash:null,discloseCash:false,
+                holders:[{holder:'Founder',shares:1000}],receipts:[],
+                proposals:[{id:'issue',kind:'issue',quantity:500,price:2,status:'offered',
+                    deadline_at:new Date(Date.now()+3600000).toISOString(),voted:null}]};
+            const snapshot={ownPark:{s:{money:2000}}};
+            const panel=createCompanyPanel({
+                run:fn=>fn(),getWorld:()=> 'world',applySnapshot:()=>{},status:()=>{},
+                api:{companies:async()=>[c],companyCommand:async(id,action)=>{
+                    window.companyActions.push(action);
+                    if(action.type==='buy'){
+                        c.totalShares=1500;c.myShares=500;
+                        c.holders.push({holder:'Investor',shares:500});
+                        c.proposals=[{id:'dividend',kind:'dividend',quantity:1500,price:1,status:'voting',
+                            deadline_at:new Date(Date.now()+3600000).toISOString(),voted:null}];
+                    }
+                    if(action.type==='vote')c.proposals[0].voted=action.yes;
+                    return snapshot;
+                }}
+            });
+            document.querySelector('#park').hidden=false;
+            await panel.refresh();
+        }""")
+        panel = page.locator("#companies-panel")
+        assert panel.get_by_text("Last saved cash:", exact=False).count() == 0
+        panel.get_by_role("button", name="Buy share issue").click()
+        panel.get_by_text("Issued shares: 1500 · Your holding: 500 (33.33%)", exact=True).wait_for()
+        panel.get_by_role("button", name="Vote against").click()
+        page.wait_for_function("window.companyActions.length === 2")
+        assert page.evaluate("window.companyActions") == [
+            {"type": "buy", "companyId": "company", "proposalId": "issue", "quantity": 500, "price": 2},
+            {"type": "vote", "companyId": "company", "proposalId": "dividend", "yes": False},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
