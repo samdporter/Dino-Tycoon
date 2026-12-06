@@ -1459,7 +1459,8 @@ def test_dino_live_research_panel(browser):
         context.close()
 
 
-def test_dino_live_amber_market_without_destination_tile(browser):
+@pytest.mark.parametrize("kind", ["amber", "genome"])
+def test_dino_live_nonphysical_market_without_destination_tile(browser, kind):
     context = browser.new_context(viewport={"width": 1000, "height": 850})
     page = context.new_page()
     errors, commands = [], []
@@ -1477,6 +1478,16 @@ def test_dino_live_amber_market_without_destination_tile(browser):
     offers = [{"id": offer_id, "seller": "Excavator", "mine": False,
                "name": "Amber · grade 3", "species": "morrison", "price": 100,
                "kind": "amber", "metadata": {"site": "morrison", "grade": 3, "day": 1, "degraded": True}}]
+
+    if kind == "genome":
+        state["research"]["genomes"] = {"dryosaurus": 60}
+        snapshot["catalog"]["animals"] = [{"id": "dryosaurus", "name": "Dryosaurus"}]
+        offers[0].update({"name": "Dryosaurus genome", "species": "dryosaurus",
+                          "kind": "genome", "metadata": {"quality": 85}})
+    buy_label = "Buy amber" if kind == "amber" else "Buy genome licence"
+    asset_id = "7" if kind == "amber" else "dryosaurus"
+    expected_listing = ({"type": "listAmber", "sampleId": 7, "price": 125} if kind == "amber"
+                        else {"type": "listGenome", "species": "dryosaurus", "price": 125})
 
     def respond(route, data):
         headers = {"Access-Control-Allow-Origin": origin,
@@ -1504,7 +1515,7 @@ def test_dino_live_amber_market_without_destination_tile(browser):
             return respond(route, offers)
         action = req.post_data_json
         commands.append(action)
-        if action["type"] == "listAmber":
+        if action["type"] in ("listAmber", "listGenome"):
             return respond(route, {"offerId": "listed"})
         if action["type"] == "buy":
             offers.clear()
@@ -1522,15 +1533,15 @@ def test_dino_live_amber_market_without_destination_tile(browser):
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
         page.get_by_role("button", name="Open park").click()
-        page.get_by_role("button", name="Buy amber").wait_for()
-        page.locator("#sale-kind").select_option("amber")
-        page.locator("#sale-animal").select_option("7")
+        page.get_by_role("button", name=buy_label).wait_for()
+        page.locator("#sale-kind").select_option(kind)
+        page.locator("#sale-animal").select_option(asset_id)
         page.locator("#sale-form").get_by_label("Asking price").fill("125")
         page.get_by_role("button", name="List for sale").click()
         page.get_by_text("Asset listed for sale.", exact=True).wait_for()
-        assert commands[0] == {"type": "listAmber", "sampleId": 7, "price": 125}
+        assert commands[0] == expected_listing
         assert page.locator("#tile").input_value() == ""
-        page.get_by_role("button", name="Buy amber").click()
+        page.get_by_role("button", name=buy_label).click()
         page.get_by_text("Purchase completed and both parks saved.", exact=True).wait_for()
         assert commands[1] == {"type": "buy", "offerId": offer_id}
         assert "£400" in page.locator("#park-stats").inner_text()
