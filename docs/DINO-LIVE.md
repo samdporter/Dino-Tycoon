@@ -185,8 +185,19 @@ The hosted migration is applied. SQL fixture tests passed for offline expiry wit
 
 A player can found one consortium per world, invite other parks, and accept or decline invitations. Members retain their own parks, accounts and research. The consortium has a private shared treasury, genome library and a ledger of the most recent 30 financial entries; all ledger entries persist in the database.
 
-Contributions are voluntary and non-refundable. The founder controls treasury grants to current members (including themselves). Deposits and grants conserve game currency and commit atomically with park checkpoints. There is no voting or ownership-share model yet. A member can leave, retaining genome knowledge already imported, but their contributions and published research remain with the organisation. Founders cannot leave yet; leadership transfer and dissolution require a later governance policy.
+Contributions are voluntary and non-refundable. Multi-member treasury grants require a majority vote; a sole member can authorise their own grant. Deposits and grants conserve game currency and commit atomically with park checkpoints. Members have equal voting rights; there is no ownership-share model yet. A member can leave, retaining genome knowledge already imported, but their contributions and published research remain with the organisation. The current leader must transfer leadership before leaving; dissolution remains future work.
 
 Members explicitly publish supported terrestrial non-hybrid genomes at 50% completion or higher. The library keeps the best published snapshot, including fractional quality. Members can import it without payment if it improves their own genome. Unpublished genomes and genetic traits are not shared. Membership grants access to the previously published library; publishing is permanent under this initial policy.
 
 The database verifies membership, invitation consent, founder authority, balances and checkpoint revisions. All operations use server-only grants and row-level security. The hosted migration is applied, and SQL fixtures passed for membership, privacy, treasury conservation and genome import. Local regression command: `node --test tests/live-consortium.test.cjs`. Use **Refresh consortium** on the park page to see invitations and organisation state. No real money is involved.
+
+
+## Consortium governance
+
+Each member has one vote, irrespective of their financial contribution. Any member of a multi-member consortium may propose a treasury grant or nominate another member as leader. Approval requires a strict majority of **all** members, not merely votes cast. The leadership candidate must also vote in favour. A vote is final; proposals expire after 24 real-world hours. Joining or leaving cancels pending proposals because their electorate has changed.
+
+Approved grants are paid automatically in the same database transaction as the deciding vote. Pending grants do not reserve cash; if earlier grants exhaust the treasury, the later proposal is cancelled instead of overdrawing it. Multi-member direct grants are prohibited, including grants by the leader. The single-member case retains direct authorisation.
+
+Leadership can change by majority vote, after which the new leader controls invitations and the old leader may leave. The original founder_id database column now represents the current leader for backwards compatibility. The proposal history is private to current members; the UI displays the most recent 50 proposals, and the database retains voting records. No weighted shares, quorum negotiations, dissolution, removal votes or competing governance constitutions yet.
+
+The hosted migration is applied. SQL fixtures passed for majority approval, duplicate-vote rejection, atomic grants, leadership transfer, membership cancellation, expiry and outsider rejection. Run `node --test tests/live-consortium.test.cjs` for focused local tests. The existing browser test now exercises the voting flow.
