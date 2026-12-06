@@ -179,3 +179,14 @@ For an expired unclaimed contract the customer receives all escrow back, without
 Reconciliation uses the database clock and runs before serving or mutating a world when its earliest deadline has passed. It flushes dirty simulation state, settles expired contracts in deadline order, commits updated checkpoints and contract records atomically, and restores the resulting revision. No continuously running scheduler is needed: when nobody is playing the deadline still passes, but financial settlement is materialised on the next authenticated world access. Debt repayment is currently explicit and interest-free. The board refreshes on demand. Default compensation is not charged twice, and only the debtor can initiate repayment or abandonment. Full courts, negotiated penalty clauses, grace periods, external credit and public reputation scoring remain future features.
 
 The hosted migration is applied. SQL fixture tests passed for offline expiry with ticks frozen, partial compensation, debt restrictions, repayment, abandonment and repeat settlement rejection. Local tests cover the runtime reload and browser controls. The 10% rule and seven-day maximum are provisional balancing choices.
+
+
+## Research consortiums
+
+A player can found one consortium per world, invite other parks, and accept or decline invitations. Members retain their own parks, accounts and research. The consortium has a private shared treasury, genome library and a ledger of the most recent 30 financial entries; all ledger entries persist in the database.
+
+Contributions are voluntary and non-refundable. The founder controls treasury grants to current members (including themselves). Deposits and grants conserve game currency and commit atomically with park checkpoints. There is no voting or ownership-share model yet. A member can leave, retaining genome knowledge already imported, but their contributions and published research remain with the organisation. Founders cannot leave yet; leadership transfer and dissolution require a later governance policy.
+
+Members explicitly publish supported terrestrial non-hybrid genomes at 50% completion or higher. The library keeps the best published snapshot, including fractional quality. Members can import it without payment if it improves their own genome. Unpublished genomes and genetic traits are not shared. Membership grants access to the previously published library; publishing is permanent under this initial policy.
+
+The database verifies membership, invitation consent, founder authority, balances and checkpoint revisions. All operations use server-only grants and row-level security. The hosted migration is applied, and SQL fixtures passed for membership, privacy, treasury conservation and genome import. Local regression command: `node --test tests/live-consortium.test.cjs`. Use **Refresh consortium** on the park page to see invitations and organisation state. No real money is involved.
