@@ -84,6 +84,43 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_world: id, p_revision: revision, p_ticks: ticks, p_parks: parks
       });
     },
+    async listOffers(worldId) {
+      if (!uuid.test(worldId)) throw new LobbyError(400, 'Invalid world ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        status: 'eq.open',
+        select: 'id,seller_id,animal_id,species,animal_name,price',
+        order: 'created_at.desc,id.asc',
+        limit: '400'
+      });
+      return request('/rest/v1/live_sale_offers?' + params, serverHeaders);
+    },
+    async getOffer(worldId, offerId) {
+      if (!uuid.test(worldId) || !uuid.test(offerId)) throw new LobbyError(400, 'Invalid offer ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId, id: 'eq.' + offerId, status: 'eq.open',
+        select: 'id,seller_id,animal_id,species,animal_name,price'
+      });
+      const rows = await request('/rest/v1/live_sale_offers?' + params, serverHeaders);
+      return rows[0] || null;
+    },
+    async createOffer(worldId, sellerId, revision, animal, price) {
+      return request('/rest/v1/rpc/live_create_sale', serverHeaders, {
+        p_world: worldId, p_seller: sellerId, p_revision: revision,
+        p_animal: animal.id, p_species: animal.species, p_name: animal.name, p_price: price
+      });
+    },
+    async cancelOffer(worldId, sellerId, offerId) {
+      return request('/rest/v1/rpc/live_cancel_sale', serverHeaders, {
+        p_world: worldId, p_seller: sellerId, p_offer: offerId
+      });
+    },
+    async acceptOffer(worldId, buyerId, offerId, revision, ticks, parks, newAnimalId) {
+      return request('/rest/v1/rpc/live_accept_sale', serverHeaders, {
+        p_world: worldId, p_buyer: buyerId, p_offer: offerId,
+        p_revision: revision, p_ticks: ticks, p_parks: parks, p_new_animal: newAnimalId
+      });
+    },
     async list(token) {
       const userId = await actor(token);
       const params = new URLSearchParams({
