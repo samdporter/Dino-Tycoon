@@ -1712,3 +1712,52 @@ def test_dino_live_consortium_board(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_patent_register(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createPatentPanel}=await import('./src/live/patents-ui.mjs');
+            window.patentActions=[];
+            const snapshot={catalog:{animals:[{id:'dryosaurus',name:'Dryosaurus'}]},
+              research:{traits:[{id:'docile',name:'Docile'},{id:'vivid',name:'Vivid'}]},
+              ownPark:{s:{research:{genomes:{dryosaurus:90},traits:{dryosaurus:['vivid']}}}}};
+            const records=[{id:'p1',species:'dryosaurus',trait:'docile',price:250,
+              owner:'Other lab',mine:false,licensed:false,sales:null}];
+            const panel=createPatentPanel({
+              run:fn=>fn(),getWorld:()=> 'world',status:()=>{},
+              applySnapshot:s=>panel.update(s),
+              api:{patents:async()=>records,patentCommand:async(id,action)=>{
+                window.patentActions.push(action);
+                if(action.type==='register')records.push({id:'p2',species:action.species,
+                  trait:action.trait,price:action.price,owner:'My lab',mine:true,licensed:false,sales:0});
+                if(action.type==='buy'){
+                  records[0].licensed=true;
+                  snapshot.ownPark.s.research.traits.dryosaurus.push('docile');
+                }
+                return snapshot;
+              }}
+            });
+            document.querySelector('#park').hidden=false;
+            panel.update(snapshot);await panel.refresh();
+        }""")
+        panel = page.locator("#patents-panel")
+        panel.get_by_label("Researched trait").select_option("0")
+        panel.get_by_label("Licence price (£ game currency)").fill("300")
+        panel.get_by_role("button", name="Register patent").click()
+        panel.get_by_text("Licences sold: 0", exact=True).wait_for()
+        panel.get_by_role("button", name="Buy trait licence").click()
+        panel.get_by_text("Licence owned", exact=True).wait_for()
+        assert page.evaluate("window.patentActions") == [
+            {"type": "register", "species": "dryosaurus", "trait": "vivid", "price": 300},
+            {"type": "buy", "patentId": "p1", "price": 250},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
