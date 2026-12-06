@@ -76,7 +76,7 @@ python3 server.py
 
 Open `http://127.0.0.1:8000/live.html`, sign in, create or join a world, and select **Open park**. The local browser uses the hosted lobby and the local simulation server at port 8787. To share the simulation across devices, deploy that Node server to an HTTPS host and configure the frontend's `simulationUrl` and CSP allowlist, and the server's `DINO_LIVE_ORIGIN`. Do not expose a raw HTTP service or server secret publicly.
 
-The preview uses the original renderer in a separate page, without the single-player save system or local simulation clock. It supports hiring keepers, cleaners and guides, and building paved/cobble paths. Drag to pan, scroll to zoom, click a tile to select it. Other gameplay commands remain disabled until implemented and validated on the server.
+The preview uses the original renderer in a separate page, without the single-player save system or local simulation clock. It supports paths, fences, buildings/scenery, terrain painting, demolition, egg incubation, moving dinosaurs, staff hiring, ticket price and park opening/closing. The catalogue comes from the server. Drag to pan, scroll to zoom, click a tile or nearest fence edge to select it. Other gameplay commands remain disabled until implemented and validated on the server.
 
 | Simulation endpoint | Method |
 |---|---|
@@ -119,4 +119,10 @@ For future external hosting, put the frontend behind HTTPS, set DINO_LIVE_ORIGIN
 
 The HTTP two-player test exercises the original simulation with fake Auth and persistence services. It does not substitute for a real Supabase end-to-end session. The container smoke test uses placeholder keys and checks startup, routing, JavaScript MIME type and private-file isolation, not production credentials. Do not merge the preview until its checks pass.
 
-After this acceptance gate, prioritise server-validated construction/research commands and a single atomic dinosaur sale between two parks before expanding to consortiums and first-person visits.
+After this acceptance gate, prioritise the remaining research commands and a single atomic dinosaur sale between two parks before expanding to consortiums and first-person visits.
+
+## Dinosaur trading foundation
+
+`server/live/trade.cjs` stages a sale on copies of two parks. It checks the price, verifies the seller owns a transferable animal, checks the buyer's funds and destination enclosure using the original simulation, preserves the animal's biological attributes, and moves the agreed amount of currency from buyer to seller. Failed sales leave both active parks untouched. The receiver gets a new park-local entity ID.
+
+The staged parks must only replace the active parks after the database commits both together. This operation is **not exposed to players yet**. The next step is durable, authenticated sale offers and an atomic commit that records the accepted offer and receipt with the two checkpoints. Reject repeated acceptance and stale offers. Initially only healthy, unclaimed, non-pregnant, non-hybrid terrestrial dinosaurs are eligible. Transport, market fees, stable global animal IDs, and marine/aviary species are future features.
