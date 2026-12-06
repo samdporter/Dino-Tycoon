@@ -89,7 +89,7 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       const params = new URLSearchParams({
         world_id: 'eq.' + worldId,
         status: 'eq.open',
-        select: 'id,seller_id,animal_id,species,animal_name,price',
+        select: 'id,seller_id,animal_id,species,animal_name,price,asset_kind,asset_metadata',
         order: 'created_at.desc,id.asc',
         limit: '400'
       });
@@ -100,7 +100,7 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       const params = new URLSearchParams({
         world_id: 'eq.' + worldId, status: 'eq.sold',
         or: '(seller_id.eq.' + actorId + ',buyer_id.eq.' + actorId + ')',
-        select: 'id,seller_id,buyer_id,species,animal_name,price,closed_at',
+        select: 'id,seller_id,buyer_id,species,animal_name,price,closed_at,asset_kind,asset_metadata',
         order: 'closed_at.desc,id.asc', limit: '50'
       });
       return request('/rest/v1/live_sale_offers?' + params, serverHeaders);
@@ -109,7 +109,7 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       if (!uuid.test(worldId) || !uuid.test(offerId)) throw new LobbyError(400, 'Invalid offer ID');
       const params = new URLSearchParams({
         world_id: 'eq.' + worldId, id: 'eq.' + offerId, status: 'eq.open',
-        select: 'id,seller_id,animal_id,species,animal_name,price'
+        select: 'id,seller_id,animal_id,species,animal_name,price,asset_kind,asset_metadata'
       });
       const rows = await request('/rest/v1/live_sale_offers?' + params, serverHeaders);
       return rows[0] || null;
@@ -118,6 +118,17 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       return request('/rest/v1/rpc/live_create_sale', serverHeaders, {
         p_world: worldId, p_seller: sellerId, p_revision: revision,
         p_animal: animal.id, p_species: animal.species, p_name: animal.name, p_price: price
+      });
+    },
+    async createAmberOffer(worldId, sellerId, revision, sampleId, price) {
+      return request('/rest/v1/rpc/live_create_amber_sale', serverHeaders, {
+        p_world: worldId, p_seller: sellerId, p_revision: revision, p_sample: sampleId, p_price: price
+      });
+    },
+    async acceptAmberOffer(worldId, buyerId, offerId, revision, ticks, parks, newSampleId) {
+      return request('/rest/v1/rpc/live_accept_amber_sale', serverHeaders, {
+        p_world: worldId, p_buyer: buyerId, p_offer: offerId,
+        p_revision: revision, p_ticks: ticks, p_parks: parks, p_new_sample: newSampleId
       });
     },
     async cancelOffer(worldId, sellerId, offerId) {
