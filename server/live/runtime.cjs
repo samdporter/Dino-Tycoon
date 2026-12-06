@@ -174,6 +174,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
             return {contractId:input.contractId,...view(await open(id,actor),actor)};
           } catch(error) {worlds.delete(id);throw error;}
         }
+        if(input.type==='claim'&&w.commercial?.[actor]?.debt>0) throw new LobbyError(409,'Pay outstanding compensation before claiming research contracts');
         const {staged,terms}=stageContract({world:w,actor,input,contract,makePark,wallNow:w.economicNow});
         const parks=Object.fromEntries([...w.parks].map(([key,p])=>
           [key,JSON.parse((staged.get(key)||p.engine).checkpoint())]));
