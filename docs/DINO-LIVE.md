@@ -148,3 +148,12 @@ The shared marketplace accepts individual amber samples as well as dinosaurs. Ex
 Both parties' checkpoints and the sale receipt commit atomically. A listed sample is not reserved: if extracted or changed before sale, the purchase fails and the seller can cancel or relist it. The existing marketplace's limit of 20 active listings is shared across both asset types. The legacy animal ID and description columns in the database also hold amber asset identifiers and display descriptions; asset_kind and asset_metadata distinguish the types. No separate market or currency was introduced.
 
 The amber migration is applied to the hosted Dino-Live project. Run `node --test tests/live-amber.test.cjs` for the focused engine and marketplace tests. Full browser and real-account testing remain necessary before deployment.
+
+
+## Genome licensing
+
+A laboratory can list a researched terrestrial, non-hybrid species with at least 50% genome completion. The advertised completion percentage is taken from its saved research, not supplied by the client. A buyer receives that percentage if it improves their current knowledge; the seller retains theirs. The original hatching and research progression rules apply. Both balances, both parks and the receipt are committed together.
+
+Licences are permanent non-exclusive copies of a genome snapshot, not exclusive IP rights: recipients can resell their knowledge, and traits are not included. Each listing is sold once; a seller may relist the same species. A seller whose genome has degraded below the advertised percentage must cancel and relist. Research contracts, escrow, trait licences, royalties and consortium governance are not yet implemented.
+
+The genome migration is applied to Dino-Live. Focused local tests: `node --test tests/live-genome.test.cjs`. The full browser market test covers both amber and genome purchases without a destination tile. Database tests and permission checks passed; real-account and local application tests are still required.
