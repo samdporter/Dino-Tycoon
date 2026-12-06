@@ -109,7 +109,7 @@ test('real engine transfer preserves dinosaur attributes and debits/credits the 
   assert.equal(afterA.animals.length,beforeA.animals.length-1);
   assert.equal(afterB.animals.length,beforeB.animals.length+1);
   const transferred = afterB.animals.find(x => x.id === result.receipt.newAnimalId);
-  for (const key of ['species','name','sex','age','genomeQ','traits','health']) assert.deepEqual(transferred[key],original[key]);
+  for (const key of ['species','name','sex','age','genomeQ','traits','health','lineageId','parentIds']) assert.deepEqual(transferred[key],original[key]);
   assert.equal(JSON.parse(a.park.checkpoint()).s.money,beforeA.money);
   assert.equal(JSON.parse(b.park.checkpoint()).s.money,beforeB.money);
 });
