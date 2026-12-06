@@ -1,0 +1,113 @@
+const { randomBytes, createHash } = require('node:crypto');
+
+class LobbyError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+
+const digest = code => createHash('sha256').update(code).digest('hex');
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function name(value) {
+  if (typeof value !== 'string' || !value.trim() || value.trim().length > 60) {
+    throw new LobbyError(400, 'Enter a name of 1–60 characters');
+  }
+  return value.trim();
+}
+
+// No external dependencies. Credentials stay on the server and are never
+// returned to the client. Authentication and database calls use separate keys.
+function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
+  const base = new URL(url);
+  if (base.protocol !== 'https:' && !(base.protocol === 'http:' &&
+      ['localhost', '127.0.0.1', '[::1]'].includes(base.hostname))) {
+    throw new Error('Use HTTPS for Supabase, or local loopback HTTP');
+  }
+  if (!publishableKey || !secretKey || publishableKey === secretKey) {
+    throw new Error('Separate Supabase public and server keys are required');
+  }
+  const serverHeaders = { apikey: secretKey };
+  // Support both current secret keys and legacy JWT keys for self-hosting.
+  if (!secretKey.startsWith('sb_secret_')) serverHeaders.Authorization = 'Bearer ' + secretKey;
+
+  async function request(path, headers, body) {
+    let response;
+    try {
+      response = await fetchImpl(new URL(path, base), {
+        method: body === undefined ? 'GET' : 'POST',
+        headers: { ...headers, ...(body === undefined ? {} : { 'Content-Type': 'application/json' }) },
+        body: body === undefined ? undefined : JSON.stringify(body),
+        redirect: 'error',
+        signal: AbortSignal.timeout(10000)
+      });
+    } catch {
+      throw new LobbyError(503, 'Backend unavailable');
+    }
+    let data;
+    try { data = await response.json(); }
+    catch { throw new LobbyError(502, 'Invalid backend response'); }
+    if (!response.ok) {
+      if (path === '/auth/v1/user' && [401, 403].includes(response.status)) {
+        throw new LobbyError(401, 'Sign in again');
+      }
+      if (path.endsWith('/live_join_world') && data.code === 'P0002') {
+        throw new LobbyError(404, 'Invalid invitation');
+      }
+      if (path.endsWith('/live_join_world') && data.code === 'P0001') {
+        throw new LobbyError(409, 'World is full');
+      }
+      throw new LobbyError(502, 'Backend request failed');
+    }
+    return data;
+  }
+
+  async function actor(token) {
+    if (typeof token !== 'string' || !token || token.length > 8192 || /\s/.test(token)) {
+      throw new LobbyError(401, 'Sign in first');
+    }
+    const user = await request('/auth/v1/user', {
+      apikey: publishableKey, Authorization: 'Bearer ' + token
+    });
+    if (!uuid.test(user?.id || '') || user.is_anonymous || user.role !== 'authenticated') {
+      throw new LobbyError(401, 'A registered account is required');
+    }
+    return user.id;
+  }
+
+  return Object.freeze({
+    async list(token) {
+      const userId = await actor(token);
+      const params = new URLSearchParams({
+        select: 'park_name,world:live_worlds!inner(id,name,max_players,ticks,owner_id)',
+        user_id: 'eq.' + userId,
+        order: 'joined_at.desc'
+      });
+      const rows = await request('/rest/v1/live_members?' + params, serverHeaders);
+      return rows.map(({ park_name, world }) => ({
+        id: world.id, name: world.name, parkName: park_name,
+        maxPlayers: world.max_players, ticks: world.ticks, isHost: world.owner_id === userId
+      }));
+    },
+    async create(token, input = {}) {
+      const userId = await actor(token);
+      const maxPlayers = input.maxPlayers ?? 20;
+      if (!Number.isInteger(maxPlayers) || maxPlayers < 2 || maxPlayers > 20) {
+        throw new LobbyError(400, 'Choose 2–20 players');
+      }
+      const invite = randomBytes(32).toString('base64url');
+      const id = await request('/rest/v1/rpc/live_create_world', serverHeaders, {
+        p_actor: userId, p_name: name(input.name), p_park_name: name(input.parkName),
+        p_invite_digest: digest(invite), p_max_players: maxPlayers
+      });
+      return { id, invite };
+    },
+    async join(token, input = {}) {
+      const userId = await actor(token);
+      const invite = typeof input.invite === 'string' ? input.invite.trim() : '';
+      if (!/^[A-Za-z0-9_-]{43}$/.test(invite)) throw new LobbyError(400, 'Invalid invitation');
+      const id = await request('/rest/v1/rpc/live_join_world', serverHeaders, {
+        p_actor: userId, p_invite_digest: digest(invite), p_park_name: name(input.parkName)
+      });
+      return { id };
+    }
+  });
+}
+module.exports = { createLobby, LobbyError };
