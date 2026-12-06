@@ -5,3 +5,5 @@
 .tycoon-choice a[aria-current="page"]{background:var(--sun);color:var(--ink)}
 .tycoon-choice a:hover{box-shadow:inset 0 0 0 2px var(--sun)}
 .tycoon-choice a:focus-visible{outline:3px solid var(--sun);outline-offset:2px}
+
+@media(max-width:420px){.tycoon-choice a{padding:8px;font-size:13px}}
