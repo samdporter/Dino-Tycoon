@@ -85,6 +85,7 @@ function leavePark() {
   activeWorld = latest = tile = null;
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
+  $('receipt-list').replaceChildren();
   $('sale-form').reset();
   delete $('management-form').elements.price.dataset.edited;
   viewerReady = false;
@@ -212,7 +213,15 @@ function updateSaleAnimals() {
 }
 async function refreshMarket() {
   if (!activeWorld) return;
-  const offers = await api.market(activeWorld);
+  const [offers, receipts] = await Promise.all([api.market(activeWorld), api.receipts(activeWorld)]);
+  const history = $('receipt-list');
+  history.replaceChildren();
+  for (const receipt of receipts) {
+    const li = document.createElement('li');
+    li.textContent = (receipt.direction === 'sold' ? 'Sold ' : 'Bought ') + receipt.name + ' · £' + receipt.price.toLocaleString('en-GB') + ' · ' + receipt.counterparty;
+    history.append(li);
+  }
+  if (!receipts.length) { const li = document.createElement('li'); li.textContent = 'No completed trades.'; history.append(li); }
   const list = $('market-list');
   list.replaceChildren();
   if (!offers.length) {
