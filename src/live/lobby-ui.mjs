@@ -6,8 +6,10 @@ import { createConsortiumPanel } from './consortium-ui.mjs';
 import { createPatentPanel } from './patents-ui.mjs';
 import { createLoanPanel } from './loans-ui.mjs';
 import { createCompanyPanel } from './companies-ui.mjs';
+import { createGeographyPanel } from './geography-ui.mjs';
 
 const api = createApi(config);
+const geographyPanel=createGeographyPanel();
 const $ = id => document.getElementById(id);
 const researchPanel = createResearchPanel(action => run(() => sendCommand(action)));
 const contractPanel = createContractPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
@@ -95,6 +97,7 @@ function applySnapshot(snapshot) {
   patentPanel.update(snapshot);
   loanPanel.update(snapshot);
   companyPanel.update(snapshot);
+  geographyPanel.update(snapshot.geography);
   sendSnapshot();
 }
 function leavePark() {
@@ -107,6 +110,7 @@ function leavePark() {
   patentPanel.update(null);
   loanPanel.update(null);
   companyPanel.update(null);
+  geographyPanel.update(null);
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
@@ -272,7 +276,7 @@ async function refreshMarket() {
   history.replaceChildren();
   for (const receipt of receipts) {
     const li = document.createElement('li');
-    li.textContent = (receipt.direction === 'sold' ? 'Sold ' : 'Bought ') + receipt.name + (receipt.kind === 'genome' ? ' · '+receipt.metadata.quality+'%' : '') + ' · £' + receipt.price.toLocaleString('en-GB') + ' · ' + receipt.counterparty;
+    li.textContent = (receipt.direction === 'sold' ? 'Sold ' : 'Bought ') + receipt.name + (receipt.kind === 'genome' ? ' · '+receipt.metadata.quality+'%' : '') + ' · £' + receipt.price.toLocaleString('en-GB') + ' · ' + receipt.counterparty + (receipt.freight ? ' · '+receipt.freight.km+' km · £'+receipt.freight.fee+' freight (buyer paid)' : '');
     history.append(li);
   }
   if (!receipts.length) { const li = document.createElement('li'); li.textContent = 'No completed trades.'; history.append(li); }
@@ -288,7 +292,7 @@ async function refreshMarket() {
     const title = document.createElement('strong');
     title.textContent = offer.name + ' (' + offer.species + ')' + (offer.metadata?.degraded ? ' · Degraded' : '') + (offer.kind === 'genome' ? ' · '+offer.metadata.quality+'% complete' : offer.kind === 'egg' ? ' · '+offer.metadata.genomeQ+'% genome · '+(offer.metadata.traits.join(', ')||'No traits')+' · '+Math.round(100*offer.metadata.chance)+'% hatch chance' : offer.kind === 'stud' ? ' · '+offer.metadata.genomeQ+'% effective genome · Sire '+offer.metadata.lineageId : '');
     const detail = document.createElement('span');
-    detail.textContent = offer.seller + ' · £' + offer.price.toLocaleString('en-GB');
+    detail.textContent = offer.seller + ' · £' + offer.price.toLocaleString('en-GB') + (offer.freight ? ' · '+offer.freight.km+' km · £'+offer.freight.fee.toLocaleString('en-GB')+' freight · £'+(offer.price+offer.freight.fee).toLocaleString('en-GB')+' total' : '');
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = offer.mine ? 'Cancel listing' : offer.kind === 'genome' ? 'Buy genome licence' : offer.kind === 'amber' ? 'Buy amber' : offer.kind === 'egg' ? 'Buy egg' : offer.kind === 'stud' ? 'Buy breeding service' : 'Buy dinosaur';
@@ -306,10 +310,10 @@ async function refreshMarket() {
     button.addEventListener('click', () => run(async () => {
       if (!offer.mine && offer.kind==='stud' && !femaleSelect?.value) { status('No eligible female selected. Refresh the market after preparing one.',true);return; }
       if (!offer.mine && !['amber','genome','stud'].includes(offer.kind) && !tile) { status('Select a destination enclosure tile first.', true); return; }
-      if (!offer.mine && !confirm('Buy ' + offer.name + ' for £' + offer.price + ' in game currency?')) return;
+      if (!offer.mine && !confirm('Buy ' + offer.name + ' for £' + (offer.price+(offer.freight?.fee||0)) + ' in game currency'+(offer.freight?' (including £'+offer.freight.fee+' freight)':'')+'?')) return;
       const result = await api.marketCommand(activeWorld, offer.mine
         ? {type:'cancel', offerId:offer.id}
-        : {type:'buy', offerId:offer.id, ...(offer.kind==='stud' ? {femaleId:Number(femaleSelect.value)} : ['amber','genome'].includes(offer.kind) ? {} : {i:tile.i, j:tile.j})});
+        : {type:'buy', offerId:offer.id, ...(offer.freight?{freightFee:offer.freight.fee}:{}), ...(offer.kind==='stud' ? {femaleId:Number(femaleSelect.value)} : ['amber','genome'].includes(offer.kind) ? {} : {i:tile.i, j:tile.j})});
       if (result.ownPark) applySnapshot(result);
       status(offer.mine ? 'Listing cancelled.' : 'Purchase completed and both parks saved.');
       await refreshMarket();

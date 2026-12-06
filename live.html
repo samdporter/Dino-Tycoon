@@ -57,6 +57,12 @@
       <div class="heading"><h2 id="park-title">Your park</h2><button class="secondary" id="leave-park">Back to worlds</button></div>
       <p id="park-stats"></p>
       <p id="park-members"></p>
+      <details id="geography-panel" class="market-section">
+        <summary>World map &amp; transport</summary>
+        <p class="notice">Distances affect the cost of transporting dinosaurs, eggs and amber. Delivery is currently immediate.</p>
+        <svg id="world-map" viewBox="0 0 1000 1000" role="img" aria-label="World map with regional hubs and player parks"></svg>
+        <ul id="world-locations"></ul>
+      </details>
       <iframe id="park-view" title="3D park view"></iframe>
       <p>Drag to move the camera; scroll to zoom. Select a tile or fence edge to build.</p>
       <form id="path-form">

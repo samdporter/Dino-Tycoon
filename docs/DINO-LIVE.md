@@ -258,3 +258,14 @@ A launched expedition uses an ordinary dig-team slot and the original site restr
 One project per consortium can be pending, in flight or awaiting sample collection. Any current member may claim any available sample (first come, first served); no fixed entitlement or allocation vote exists yet. Members must collect all returned samples before proposing another project. The pool does not decay while held in shared storage. Expedition progress follows the existing simulation clock, including its idle pause; approval deadlines follow real UTC time. A launched project remains with the consortium if the operator leaves, provided the operator remains a world member. Expulsion, world-member deletion and consortium dissolution still need explicit settlement rules.
 
 The hosted migration is applied. The rollback SQL fixture at `supabase/tests/live_joint_expeditions.sql` passed for approval, privacy, treasury spending, stale revisions, duplicate claims, capacity and membership cancellation. Run `node --test tests/live-joint-expeditions.test.cjs` for focused engine/runtime tests. The browser test covers proposal, launch and sample collection. Application tests remain to be verified locally.
+
+
+## Shared geography and freight
+
+Every park has a stable, world-specific location on a 1,000 km square map, derived from its world and member identifiers using the versioned geography algorithm. Four fictional regions and hubs provide the initial geographic framework. The map shows park names, grid locations and distances, never another park's checkpoint or account identifier. Locations survive restarts and new members joining. They are assigned rather than chosen; overlapping coordinates are possible and do not imply shared plot ownership.
+
+Physical market purchases include a buyer-paid NPC freight charge. The distance is the Manhattan distance between parks, with a minimum of 1 km. Rates are £100 + £2 per started 10 km for dinosaurs, £50 + £1 per started 10 km for eggs, and £15 + £1 per started 20 km for amber. Digital genome licences and abstract breeding services remain free of freight. The market displays the full price; the server rejects a mismatched freight quote. The database independently calculates the fee and deducts it atomically with the asset transfer and receipt. Freight is an explicit currency sink; the seller receives the listing price. Historical sales have no freight record.
+
+Delivery is immediate. Hubs are landmarks, not yet route nodes or player businesses. Excavation sites, regional bonuses, selectable locations, real-time shipments, capacity, third-party carriers, insurance and visits remain future work. Dashed map lines are illustrative distance paths, not existing roads.
+
+The hosted migration and rollback fixture for freight settlement passed. Run `node --test tests/live-geography.test.cjs` for focused geography and runtime coverage. Full application regressions remain outstanding.

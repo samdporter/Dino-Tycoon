@@ -7,6 +7,7 @@ const {terms:consortiumTerms,stageImport}=require('./consortium.cjs');
 const {terms:patentTerms,checkSplice,stageLicence}=require('./patents.cjs');
 const {loanTerms}=require('./loans.cjs');
 const {companyTerms}=require('./companies.cjs');
+const {worldMap,freightQuote}=require('./geography.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -113,6 +114,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
     const p = w.parks.get(actor);
     return { worldId: w.id, name: w.name, parkName: p.name, ticks: w.ticks,
       members: [...w.parks.values()].map(p => p.name),
+      geography: worldMap(w.id,w.parks,actor),
       catalog: p.engine.catalog?.(),
       research: p.engine.research?.(),
       commercial: w.commercial?.[actor],
@@ -368,6 +370,8 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         return offers.filter(o => w.parks.has(o.seller_id)).map(o => ({
           id: o.id, seller: w.parks.get(o.seller_id).name, mine: o.seller_id === actor,
           species: o.species, name: o.animal_name, price: o.price,
+          ...(store.acceptFreightedOffer && !['genome','stud'].includes(o.asset_kind) && o.seller_id!==actor
+            ? {freight:freightQuote(id,o.seller_id,actor,o.asset_kind||'dinosaur')} : {}),
           ...(['amber','genome','egg','stud'].includes(o.asset_kind) ? { kind: o.asset_kind, metadata: o.asset_metadata } : {})
         }));
       });
@@ -381,6 +385,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           id: r.id, direction: r.seller_id === actor ? 'sold' : 'bought',
           counterparty: w.parks.get(r.seller_id === actor ? r.buyer_id : r.seller_id)?.name || 'Former member',
           name: r.animal_name, species: r.species, price: r.price, date: r.closed_at,
+          ...(r.freight_km!=null?{freight:{km:r.freight_km,fee:r.freight_fee}}:{}),
           ...(['amber','genome','egg','stud'].includes(r.asset_kind) ? { kind: r.asset_kind, metadata: r.asset_metadata } : {})
         }));
       });
@@ -474,6 +479,8 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         const genome = offer.asset_kind === 'genome';
         const egg = offer.asset_kind === 'egg';
         const stud = offer.asset_kind === 'stud';
+        const freight=store.acceptFreightedOffer?freightQuote(id,offer.seller_id,actor,offer.asset_kind||'dinosaur'):null;
+        if(freight && input.freightFee!==freight.fee) throw new LobbyError(409,'Freight quote changed. Refresh the market.');
         if (!amber && !genome && !stud && (!Number.isInteger(input.i) || !Number.isInteger(input.j))) {
           throw new LobbyError(400, 'Select an enclosure tile');
         }
@@ -493,11 +500,16 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           : stageDinosaurSale({ ...parties, offer: { animalId: offer.animal_id, price: offer.price },
               destination: { i: input.i, j: input.j } });
         if (!sale.ok) throw new LobbyError(409, sale.msg);
+        if(freight && JSON.parse(sale.buyer.checkpoint()).s.money<freight.fee)
+          throw new LobbyError(409,'Insufficient funds for freight.');
         const parks = Object.fromEntries([...w.parks].map(([key,p]) => [
           key, JSON.parse((key === actor ? sale.buyer : key === offer.seller_id ? sale.seller : p.engine).checkpoint())
         ]));
         try {
-          const accepted = genome
+          const accepted = freight
+            ? await store.acceptFreightedOffer(id,actor,offer.id,w.revision,w.ticks,parks,
+                sale.receipt.newSampleId??sale.receipt.newEggId??sale.receipt.newAnimalId,freight.fee)
+            : genome
             ? await store.acceptGenomeOffer(id, actor, offer.id, w.revision, w.ticks, parks)
             : amber
             ? await store.acceptAmberOffer(id, actor, offer.id, w.revision, w.ticks, parks, sale.receipt.newSampleId)
@@ -513,6 +525,10 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           // A lost response may hide a successful commit. Reload, never retry blindly.
           worlds.delete(id);
           throw error;
+        }
+        if(freight) {
+          worlds.delete(id);
+          return {receipt:{...sale.receipt,offerId:offer.id,freight},...view(await open(id,actor),actor)};
         }
         w.parks.get(actor).engine = sale.buyer;
         w.parks.get(offer.seller_id).engine = sale.seller;

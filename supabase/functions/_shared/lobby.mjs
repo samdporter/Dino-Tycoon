@@ -214,7 +214,7 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       const params = new URLSearchParams({
         world_id: 'eq.' + worldId, status: 'eq.sold',
         or: '(seller_id.eq.' + actorId + ',buyer_id.eq.' + actorId + ')',
-        select: 'id,seller_id,buyer_id,species,animal_name,price,closed_at,asset_kind,asset_metadata',
+        select: 'id,seller_id,buyer_id,species,animal_name,price,closed_at,asset_kind,asset_metadata,freight_fee,freight_km',
         order: 'closed_at.desc,id.asc', limit: '50'
       });
       return request('/rest/v1/live_sale_offers?' + params, serverHeaders);
@@ -278,6 +278,12 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
     async cancelOffer(worldId, sellerId, offerId) {
       return request('/rest/v1/rpc/live_cancel_sale', serverHeaders, {
         p_world: worldId, p_seller: sellerId, p_offer: offerId
+      });
+    },
+    async acceptFreightedOffer(worldId,buyerId,offerId,revision,ticks,parks,newAssetId,fee) {
+      return request('/rest/v1/rpc/live_accept_freighted_sale',serverHeaders,{
+        p_world:worldId,p_buyer:buyerId,p_offer:offerId,p_revision:revision,p_ticks:ticks,
+        p_parks:parks,p_new_asset:newAssetId,p_fee:fee
       });
     },
     async acceptOffer(worldId, buyerId, offerId, revision, ticks, parks, newAnimalId) {

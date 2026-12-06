@@ -41,3 +41,13 @@ select{font:inherit;color:var(--paper);background:#152219;border:1px solid var(-
 #market-list{list-style:none;padding:0}
 #market-list li{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px}
 #market-list li span{color:var(--muted)}
+
+#geography-panel{border:1px solid var(--line);border-radius:8px}
+#geography-panel summary{cursor:pointer;font-weight:700}
+#world-map{display:block;width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:#152219}
+.region-northwest{fill:#344c42}.region-northeast{fill:#514c35}.region-southwest{fill:#3f5532}.region-southeast{fill:#554239}
+.region-name,.map-number{fill:var(--paper);font-size:32px;paint-order:stroke;stroke:#19271e;stroke-width:5px;stroke-linejoin:round}
+.map-hub{fill:#9cb4ad;stroke:#182218;stroke-width:4px}
+.map-route{fill:none;stroke:#d9c49c;stroke-width:3px;stroke-dasharray:9 9;opacity:.6}
+.map-own{fill:var(--amber);stroke:#182218;stroke-width:4px}.map-park{fill:#f2e7cf;stroke:#182218;stroke-width:4px}
+#world-locations{list-style:none;padding:0;font-size:.9rem;color:var(--muted)}
