@@ -1639,3 +1639,64 @@ def test_dino_live_contract_default_and_debt(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_consortium_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createConsortiumPanel} = await import('./src/live/consortium-ui.mjs');
+            window.consortiumActions = [];
+            const group={id:'group',name:'Genetics Alliance',founder:'My lab',isFounder:true,
+                treasury:0,members:[{id:'a',name:'My lab'},{id:'b',name:'Partner lab'}],
+                genomes:[{species:'dryosaurus',quality:85.25,contributor:'Partner lab'}],ledger:[]};
+            let data={organisations:[group],invitations:[],availableMembers:[{id:'c',name:'Excavator'}]};
+            const snapshot={catalog:{animals:[{id:'dryosaurus',name:'Dryosaurus'}]},
+                ownPark:{s:{research:{genomes:{dryosaurus:40}}}}};
+            const panel=createConsortiumPanel({
+                run:fn=>fn(),getWorld:()=> 'world',
+                api:{consortium:async()=>data,consortiumCommand:async(id,action)=>{
+                    window.consortiumActions.push(action);
+                    if(action.type==='contribute') {
+                        group.treasury+=action.amount;
+                        group.ledger.push({kind:'contribution',actor:'My lab',amount:action.amount});
+                    }
+                    if(action.type==='grant') {
+                        group.treasury-=action.amount;
+                        group.ledger.push({kind:'grant',actor:'My lab',recipient:'Partner lab',amount:action.amount});
+                    }
+                    if(action.type==='import') snapshot.ownPark.s.research.genomes.dryosaurus=85.25;
+                    return snapshot;
+                }},
+                applySnapshot:s=>panel.update(s),status:()=>{}
+            });
+            document.querySelector('#park').hidden=false;
+            panel.update(snapshot);
+            await panel.refresh();
+        }""")
+        panel = page.locator("#consortium-panel")
+        assert "Treasury: £0" in panel.inner_text()
+        contribution = panel.locator("form").filter(has=page.get_by_role("button", name="Contribute to treasury"))
+        contribution.get_by_label("Amount (£ game currency)").fill("200")
+        contribution.get_by_role("button", name="Contribute to treasury").click()
+        panel.get_by_text("Founder: My lab · Treasury: £200", exact=True).wait_for()
+        grant = panel.locator("form").filter(has=page.get_by_role("button", name="Authorise grant"))
+        grant.get_by_label("Grant recipient").select_option("b")
+        grant.get_by_label("Amount (£ game currency)").fill("100")
+        grant.get_by_role("button", name="Authorise grant").click()
+        panel.get_by_text("Founder: My lab · Treasury: £100", exact=True).wait_for()
+        panel.get_by_role("button", name="Import genome").click()
+        panel.get_by_role("button", name="Import genome").wait_for(state="detached")
+        assert page.evaluate("window.consortiumActions") == [
+            {"type": "contribute", "groupId": "group", "amount": 200},
+            {"type": "grant", "groupId": "group", "target": "b", "amount": 100},
+            {"type": "import", "groupId": "group", "species": "dryosaurus"},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
