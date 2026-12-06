@@ -79,3 +79,20 @@ test('idle world is saved and stops advancing; next access resumes without catch
   assert.equal(row.ticks, ticks);
   assert.equal((await runtime.snapshot('b', 'world')).ticks, ticks);
 });
+
+test('real Dino engine persists two separate parks and restores a successful staff command', async () => {
+  const { options, row } = setup();
+  delete options.makePark;
+  const runtime = createRuntime(options);
+  const first = await runtime.snapshot('a', 'world');
+  const second = await runtime.snapshot('b', 'world');
+  const result = await runtime.command('a', 'world', { type: 'hireStaff', staff: 'keeper' });
+  assert.equal(result.result.ok, true);
+  assert.equal(result.ownPark.s.staff.length, first.ownPark.s.staff.length + 1);
+  assert.ok(result.ownPark.s.money < first.ownPark.s.money);
+  assert.equal(row.members[1].checkpoint.s.staff.length, second.ownPark.s.staff.length);
+  await runtime.stop();
+  const restored = createRuntime(options);
+  assert.equal((await restored.snapshot('a', 'world')).ownPark.s.staff.length, result.ownPark.s.staff.length);
+  await restored.stop();
+});
