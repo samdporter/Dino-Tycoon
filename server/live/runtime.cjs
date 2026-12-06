@@ -5,6 +5,7 @@ const { stageDinosaurSale, stageAmberSale, stageGenomeSale } = require('./trade.
 const { stageContract, uuid: contractIdPattern } = require('./contracts.cjs');
 const {terms:consortiumTerms,stageImport}=require('./consortium.cjs');
 const {terms:patentTerms,checkSplice,stageLicence}=require('./patents.cjs');
+const {loanTerms}=require('./loans.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -87,6 +88,15 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         }
       } catch(error) { worlds.delete(id); throw error; }
     }
+    if(store.reconcileLoans && row.next_loan_deadline &&
+        Date.parse(row.next_loan_deadline)<=Date.parse(row.economic_now)) {
+      await save(w);
+      try {
+        const changed=await store.reconcileLoans(id,actor);
+        if(changed<0) throw new LobbyError(409,'Loan reconciliation failed');
+        if(changed>0){worlds.delete(id);return open(id,actor);}
+      } catch(error){worlds.delete(id);throw error;}
+    }
     w.commercial=row.commercial||{};
     w.economicNow=Date.parse(row.economic_now)||Date.now();
     w.lastActive = now();
@@ -131,13 +141,42 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       return serial(id, async () => {
         const w = await open(id, actor);
         if(action.type==='researchSplice'&&store.patentView) checkSplice(action,await store.patentView(id,actor));
+        const incubation=action.type==='addAnimal'&&store.commitIncubation;
+        if(incubation) await save(w);
         let result;
         try { result = w.parks.get(actor).engine.command(action); }
         catch { worlds.delete(id); throw new LobbyError(400, 'Unsupported or invalid park action'); }
+        if(incubation&&result.ok) {
+          const parks=Object.fromEntries([...w.parks].map(([key,p])=>[key,JSON.parse(p.engine.checkpoint())]));
+          try {
+            if(!await store.commitIncubation(id,actor,w.revision,w.ticks,action.species,result.eggId,parks))
+              throw new LobbyError(409,'Incubation rejected: insufficient funds for royalties or world changed.');
+            worlds.delete(id);
+            return {result,...view(await open(id,actor),actor)};
+          } catch(error){worlds.delete(id);throw error;}
+        }
         // Even a rejected game action may change transient engine state.
         w.dirty = true;
         await save(w);
         return { result, ...view(w, actor) };
+      });
+    },
+    async loans(token,id) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{await open(id,actor);return store.loanView(id,actor);});
+    },
+    async loanCommand(token,id,input) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        const action=loanTerms(input);
+        await save(w);
+        try {
+          const loanId=await store.loanAction(id,actor,w.revision,action);
+          if(!loanId) throw new LobbyError(409,'Loan action rejected. Check your funds, debts and terms.');
+          worlds.delete(id);
+          return {loanId,...view(await open(id,actor),actor)};
+        } catch(error){worlds.delete(id);throw error;}
       });
     },
     async patents(token,id) {
@@ -240,7 +279,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
             return {contractId:input.contractId,...view(await open(id,actor),actor)};
           } catch(error) {worlds.delete(id);throw error;}
         }
-        if(input.type==='claim'&&w.commercial?.[actor]?.debt>0) throw new LobbyError(409,'Pay outstanding compensation before claiming research contracts');
+        if(input.type==='claim'&&(w.commercial?.[actor]?.debt>0||w.commercial?.[actor]?.loanDebt>0)) throw new LobbyError(409,'Pay outstanding compensation before claiming research contracts');
         const {staged,terms}=stageContract({world:w,actor,input,contract,makePark,wallNow:w.economicNow});
         const parks=Object.fromEntries([...w.parks].map(([key,p])=>
           [key,JSON.parse((staged.get(key)||p.engine).checkpoint())]));
