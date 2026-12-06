@@ -57,7 +57,7 @@
     if (!drag || drag.id !== event.pointerId) return;
     if (!drag.moved) {
       const tile = Z.World.pickGround(event.clientX, event.clientY);
-      if (tile) send('viewer-tile', { i: tile.i, j: tile.j });
+      if (tile) send('viewer-tile', { i: tile.i, j: tile.j, edge: tile.edge });
     }
     drag = null;
   });
