@@ -47,6 +47,7 @@ export function createApi(config, fetchImpl = fetch) {
     snapshot: id => simulation(id, '/park'),
     command: (id, body) => simulation(id, '/park/command', { method: 'POST', body }),
     market: id => simulation(id, '/market'),
+    receipts: id => simulation(id, '/market/receipts'),
     marketCommand: (id, body) => simulation(id, '/market', { method: 'POST', body })
   };
 }
