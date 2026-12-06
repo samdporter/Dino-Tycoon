@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { researchCommand, researchView } = require('./research.cjs');
 const root = path.resolve(__dirname, '../..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script defer src="(src\/[^"]+)"/g)]
@@ -44,6 +45,7 @@ function createPark({ seed, save } = {}) {
       objects: publicItems([...z.DATA.buildings, ...z.DATA.scenery]),
       animals: publicItems(z.DATA.animals.filter(a => !a.modern))
     }),
+    research: () => copy(researchView(z)),
     tick(seconds) {
       if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 0.25) throw new Error('Invalid tick');
       z.Sim.tick(seconds);
@@ -94,7 +96,7 @@ function createPark({ seed, save } = {}) {
           if (!Number.isInteger(action.price) || action.price < 0 || action.price > 100) throw new Error('Invalid ticket price');
           return copy(z.Sim.setTicketPrice(action.price));
         default:
-          throw new Error('Unsupported command');
+          return copy(researchCommand(z, action));
       }
     }
   });
