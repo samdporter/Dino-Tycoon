@@ -47,6 +47,19 @@ export function createCompanyPanel({run,getWorld,api,applySnapshot,status}) {
         kind==='issue'?'Issue '+quantity+' new shares for '+money(quantity*price)+'? Your current holdings will be diluted.':'Distribute '+money(quantity*price)+' from existing company cash?');
     });return form;
   }
+  function saleForm(c) {
+    const form=document.createElement('form');
+    field(form,'Existing shares to sell','quantity','number',{min:1,max:c.myShares-(c.mine?1:0),step:1,required:true,value:1});
+    field(form,'Asking price per existing share (£)','price','number',{min:1,max:1000000,step:1,required:true,value:1});
+    form.append(text('button','List existing shares'));
+    form.addEventListener('submit',e=>{
+      e.preventDefault();const data=new FormData(form),quantity=Number(data.get('quantity')),price=Number(data.get('price'));
+      if(quantity*price>1000000){status('Total transaction cannot exceed £1,000,000.',true);return;}
+      act({type:'listShares',companyId:c.id,quantity,price},
+        'Offer '+quantity+' existing shares for '+money(quantity*price)+'? Proceeds go to your park, not the issuing company.');
+    });
+    return form;
+  }
   function render() {
     root.replaceChildren();
     if(!records){root.append(text('p','Refresh to view companies and investment offers.'));return;}
@@ -79,6 +92,24 @@ export function createCompanyPanel({run,getWorld,api,applySnapshot,status}) {
           if(p.status==='offered'&&!c.mine)row.append(button('Buy share issue',{...action,type:'buy',quantity:p.quantity,price:p.price},
             'Invest '+money(p.quantity*p.price)+' for '+p.quantity+' shares ('+percent(c.myShares+p.quantity,c.totalShares+p.quantity)+' holding after issue)?'));
           if(c.mine)row.append(button('Cancel proposal',{...action,type:'cancel'},'Cancel this proposal or offer?'));
+        }
+        section.append(row);
+      }
+      const offers=c.secondaryOffers||[];
+      section.append(text('h5','Existing shares for sale'));
+      if(c.myShares>(c.mine?1:0)&&!offers.some(o=>o.mine&&o.status==='offered'&&Date.parse(o.deadline_at)>Date.now()))
+        section.append(saleForm(c));
+      for(const o of offers) {
+        const row=document.createElement('div'),active=o.status==='offered'&&Date.parse(o.deadline_at)>Date.now();
+        row.append(text('p',o.seller+' · '+o.quantity+' existing shares at '+money(o.price)+' each · '+money(o.quantity*o.price)+' total · '+(o.status==='offered'&&!active?'expired':o.status)));
+        if(o.status==='sold')row.append(text('p','Buyer: '+o.buyer));
+        if(active){
+          const action={companyId:c.id,offerId:o.id};
+          row.append(text('p','Deadline: '+new Date(o.deadline_at).toLocaleString()));
+          if(o.mine)row.append(button('Cancel share listing',{...action,type:'cancelShares'}));
+          else if(!pending)row.append(button('Buy existing shares',{...action,type:'buyShares',quantity:o.quantity,price:o.price},
+            'Pay '+o.seller+' '+money(o.quantity*o.price)+' for '+o.quantity+' existing shares?'));
+          else row.append(text('p','Trading is paused during a company vote or primary issue.'));
         }
         section.append(row);
       }
