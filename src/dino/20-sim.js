@@ -1675,6 +1675,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       injured: false, fid: 0, fightCd: 0,
       genomeQ: q === undefined ? 100 : q, traits: traits ? traits.slice() : []
     };
+    if (S.liveIdentity) { a.lineageId = S.liveIdentity + ':' + a.id; a.parentIds = []; }
     return a;
   }
   function insertAnimal(a) {
@@ -1722,6 +1723,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (!extra.warn) { var cwn = compatibleWarn(encOfTile(t), speciesId); if (cwn) extra.warn = cwn; }
     if (dry) return okr(ecost, extra);
     var egg = { id: newId(), species: speciesId, i: i, j: j, t: od.hours, total: od.hours, chance: od.chance, paid: ecost, guaranteed: !!od.guaranteed };
+    // Multiplayer eggs contain a frozen genetic line, not a licence to the buyer's lab.
+    if (S.liveIdentity) {
+      egg.lineageId = S.liveIdentity + ':' + egg.id;
+      egg.genomeQ = Math.round(g * 10) / 10;
+      egg.traits = (R.traits[speciesId] || []).slice();
+    }
     if (od.guaranteed) R.guaranteed--;
     R.eggs.push(egg);
     spend(ecost, 'animals');
@@ -4727,6 +4734,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       for (var q3 = 0; q3 < e.animals.length; q3++) { var cand = RT.aById.get(e.animals[q3]); if (cand.species === a.species && cand.sex === 'm' && !cand.baby) { sire = cand; break; } }
       var bq = Math.round(((aQ(a) + (sire ? aQ(sire) : aQ(a))) / 2) * 10) / 10;
       var baby = makeAnimal(a.species, e, a.x + rng.range(-0.8, 0.8), a.z + rng.range(-0.8, 0.8), true, null, bq, a.traits);
+      if (S.liveIdentity) baby.parentIds = [a.lineageId, sire && sire.lineageId].filter(Boolean);
       if (!aok(baby, tileOf(baby.x, baby.z))) { baby.x = a.x; baby.z = a.z; }
       insertAnimal(baby);
       S.stats.babiesBorn++; S.stats.births++;
@@ -5481,7 +5489,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     R.eggs.splice(R.eggs.indexOf(eg), 1);
     if (success) {
       var g = R.genomes[eg.species], q = Math.round(g * 10) / 10;
-      var a = makeAnimal(eg.species, enc, cxOf(t) + rng.range(-0.5, 0.5), czOf(t) + rng.range(-0.5, 0.5), true, null, q, R.traits[eg.species]);
+      var frozen = S.liveIdentity && eg.lineageId && Number.isFinite(eg.genomeQ) && Array.isArray(eg.traits);
+      if (frozen) q = eg.genomeQ;
+      var a = makeAnimal(eg.species, enc, cxOf(t) + rng.range(-0.5, 0.5), czOf(t) + rng.range(-0.5, 0.5), true, null, q, frozen ? eg.traits : R.traits[eg.species]);
+      if (frozen) a.lineageId = eg.lineageId;
       insertAnimal(a); R.stats.hatched++;
       msg('A ' + sp.name + (Z.Realms && Z.Realms.live(sp) ? ' has been born! Say hello to ' : ' has hatched! Say hello to ') + a.name + (q < 70 ? ' (a rather fragile specimen: genome quality ' + Math.floor(q) + '%)' : q >= 95 ? ' (a magnificent specimen)' : '') + '.', 'good');
       bus.emit('hatch', { egg: eg, ok: true, animal: a });
@@ -6528,6 +6539,38 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       bus.emit('research');
       return okr(price, { id: asset.id });
     },
+    releaseEgg: function (id, price) {
+      if (!tradePrice(price)) return fail('Invalid sale price');
+      var R = S.research, egg = R.eggs.find(function (e) { return e.id === id; });
+      if (!egg || !tradeSpecies(SP[egg.species]) || egg.guaranteed || egg.waiting || !(egg.t > 0) ||
+          !egg.lineageId || !Number.isFinite(egg.genomeQ) || !Array.isArray(egg.traits))
+        return fail('Only active, non-guaranteed eggs with frozen genetics can be sold');
+      var asset = { species: egg.species, lineageId: egg.lineageId, genomeQ: egg.genomeQ,
+        traits: egg.traits.slice(), chance: egg.chance, t: egg.t, total: egg.total,
+        coldHours: egg.coldHours || 0 };
+      R.eggs.splice(R.eggs.indexOf(egg), 1);
+      earn(price, 'animals');
+      bus.emit('research');
+      return { ok: true, egg: asset };
+    },
+    receiveEgg: function (egg, i, j, price) {
+      var sp = egg && SP[egg.species], R = S.research;
+      if (!tradePrice(price) || !tradeSpecies(sp) || typeof egg.lineageId !== 'string' ||
+          !Number.isFinite(egg.genomeQ) || egg.genomeQ < 50 || egg.genomeQ > 100 ||
+          !Array.isArray(egg.traits) || egg.traits.some(function (t) { return !Object.prototype.hasOwnProperty.call(TR,t); }) ||
+          !(egg.chance > 0 && egg.chance <= 1) || !(egg.t > 0 && egg.t <= egg.total) || !Number.isFinite(egg.total))
+        return fail('Invalid egg');
+      if (S.money < price) return fail('Not enough money');
+      if (!RT.hatcheries.length || R.eggs.length >= RT.hatcheries.length * RC.eggSlots)
+        return fail('A connected hatchery with a free egg slot is required');
+      if (!Number.isInteger(i) || !Number.isInteger(j) || !Z.inb(i,j) || !inMap(i,j)) return fail('Outside your land');
+      var spot = animalSpotCheck(sp, i+j*N); if (spot) return fail(spot);
+      var asset = Object.assign({}, egg, { id: newId(), i: i, j: j, paid: 0, guaranteed: false, traits: egg.traits.slice() });
+      R.eggs.push(asset);
+      spend(price, 'animals');
+      bus.emit('eggLaid', asset); bus.emit('research');
+      return okr(price, { id: asset.id });
+    },
     release: function (id, price) {
       if (!tradePrice(price)) return fail('Invalid sale price');
       var a = RT.aById.get(id), sp = a && SP[a.species];
@@ -6537,6 +6580,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       var animal = { species: a.species, name: a.name, sex: a.sex, age: a.age, baby: a.baby,
         genomeQ: a.genomeQ, traits: (a.traits || []).slice(), health: a.health,
         hunger: a.hunger, thirst: a.thirst, energy: a.energy, happiness: a.happiness };
+      if (a.lineageId) { animal.lineageId = a.lineageId; animal.parentIds = (a.parentIds || []).slice(); }
       removeAnimal(a, true);
       earn(price, 'animals');
       return { ok: true, animal: animal };
@@ -6552,6 +6596,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         animal.baby, animal.sex, animal.genomeQ, animal.traits);
       // Preserve biological identity. Only local entity ID and navigation reset.
       ['name','age','health','hunger','thirst','energy','happiness'].forEach(function (k) { a[k] = animal[k]; });
+      if (animal.lineageId) { a.lineageId = animal.lineageId; a.parentIds = (animal.parentIds || []).slice(); }
       insertAnimal(a);
       spend(price, 'animals');
       return okr(price, { id: a.id });
