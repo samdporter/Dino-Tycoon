@@ -235,7 +235,13 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         const w=await open(id,actor);
         if(store.jointView) await save(w);
         const data=await store.consortiumView(id,actor);
-        if(store.jointView) data.expeditions=await store.jointView(id,actor);
+        if(store.jointView) {
+          data.expeditions=await store.jointView(id,actor);
+          const park=w.parks.get(actor).engine;
+          data.expeditionQuotes=data.organisations.length
+            ? park.research().sites.map(site=>({id:site.id,name:site.name,...park.sharedExpeditionQuote(site.id)}))
+            : [];
+        }
         return data;
       });
     },
