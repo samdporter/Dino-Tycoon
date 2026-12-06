@@ -1497,6 +1497,13 @@ def test_dino_live_specialist_market(browser, kind):
         ]
         offers[0].update({"name": "Breeding service", "species": "dryosaurus",
                           "kind": "stud", "metadata": {"lineageId": "other:1", "genomeQ": 90}})
+    snapshot["geography"] = {"version": 1, "size": 1000, "regions": [
+        {"id": "northwest", "name": "Fern Coast", "x": 250, "y": 250}], "parks": [
+        {"id": "lab", "name": "Lab", "region": "northwest", "x": 100, "y": 100, "mine": True, "km": 0},
+        {"id": "excavator", "name": "Excavator", "region": "northwest", "x": 250, "y": 230, "mine": False, "km": 280}]}
+    fee = {"amber": 29, "egg": 78}.get(kind, 0)
+    if fee:
+        offers[0]["freight"] = {"km": 280, "fee": fee}
     buy_label = {"amber": "Buy amber", "genome": "Buy genome licence", "egg": "Buy egg", "stud": "Buy breeding service"}[kind]
     asset_id = "dryosaurus" if kind == "genome" else "7"
     expected_listing = {
@@ -1536,7 +1543,7 @@ def test_dino_live_specialist_market(browser, kind):
             return respond(route, {"offerId": "listed"})
         if action["type"] == "buy":
             offers.clear()
-            state["money"] -= 100
+            state["money"] -= 100 + fee
             return respond(route, snapshot)
         raise AssertionError(action)
 
@@ -1551,6 +1558,12 @@ def test_dino_live_specialist_market(browser, kind):
         page.get_by_role("button", name="Sign in", exact=True).click()
         page.get_by_role("button", name="Open park").click()
         page.get_by_role("button", name=buy_label).wait_for()
+        page.locator("#geography-panel summary").click()
+        assert "Excavator — Fern Coast · 280 km" in page.locator("#world-locations").inner_text()
+        assert page.locator("#world-map circle").count() == 2
+        if fee:
+            assert f"£{fee} freight" in page.locator("#market-list").inner_text()
+            assert f"£{100 + fee} total" in page.locator("#market-list").inner_text()
         page.locator("#sale-kind").select_option(kind)
         page.locator("#sale-animal").select_option(asset_id)
         page.locator("#sale-form").get_by_label("Asking price").fill("125")
@@ -1559,6 +1572,8 @@ def test_dino_live_specialist_market(browser, kind):
         assert commands[0] == expected_listing
         assert page.locator("#tile").input_value() == ""
         expected_buy = {"type": "buy", "offerId": offer_id}
+        if fee:
+            expected_buy["freightFee"] = fee
         if kind == "egg":
             page.evaluate("""() => window.dispatchEvent(new MessageEvent('message', {
                 origin: location.origin, source: document.getElementById('park-view').contentWindow,
@@ -1571,7 +1586,7 @@ def test_dino_live_specialist_market(browser, kind):
         page.get_by_role("button", name=buy_label).click()
         page.get_by_text("Purchase completed and both parks saved.", exact=True).wait_for()
         assert commands[1] == expected_buy
-        assert "£400" in page.locator("#park-stats").inner_text()
+        assert f"£{400 - fee}" in page.locator("#park-stats").inner_text()
         assert not errors, errors
     finally:
         context.close()

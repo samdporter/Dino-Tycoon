@@ -8,7 +8,7 @@ const REGIONS=[
 ];
 function location(world,member) {
   // Versioned coordinates also used by live_freight_quote in Postgres.
-  const hash=createHash('md5').update('geo-v1:'+world+':'+member).digest();
+  const hash=createHash('md5').update('geo-v1:'+String(world).toLowerCase()+':'+String(member).toLowerCase()).digest();
   const x=hash.readUInt16BE(0)%1000,y=hash.readUInt16BE(2)%1000;
   const region=REGIONS[(y>=500?2:0)+(x>=500?1:0)];
   return {id:hash.toString('hex'),x,y,region:region.id};

@@ -61,3 +61,11 @@ test('Runtime confirms freight quote, reloads charged balance and rejects duplic
   await assert.rejects(runtime.marketCommand('b',id,buy),{status:409});
   assert.equal(calls,1);
 });
+
+test('Freight quote matches the hosted SQL reference vector',()=>{
+  const seller='20000000-0000-4000-8000-000000000001';
+  const buyer='30000000-0000-4000-8000-000000000001';
+  assert.deepEqual(freightQuote(id,seller,buyer,'dinosaur'),{km:280,fee:156});
+  assert.deepEqual(freightQuote(id,seller,buyer,'egg'),{km:280,fee:78});
+  assert.deepEqual(freightQuote(id,seller,buyer,'amber'),{km:280,fee:29});
+});

@@ -2,6 +2,7 @@ begin;
 do $$
 declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); w uuid:=gen_random_uuid(); o uuid; e jsonb; p jsonb; q jsonb; fee integer;
 begin
+ assert public.live_freight_quote('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','amber')='{"km":280,"fee":29}'::jsonb;
  insert into auth.users(id) values(a),(b);
  insert into public.live_worlds(id,owner_id,name,invite_digest) values(w,a,'Freight fixture',repeat('b',64));
  insert into public.live_members(world_id,user_id,park_name) values(w,a,'Breeder'),(w,b,'Buyer');
