@@ -6451,6 +6451,26 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function tradePrice(price) { return Number.isSafeInteger(price) && price > 0 && price <= 1000000; }
   function tradeSpecies(sp) { return sp && !sp.modern && !sp.hybrid && (!sp.realm || sp.realm === 'land'); }
   Z.LiveTransfer = {
+    licenseGenome: function (species, quality, price) {
+      var sp = SP[species], q = S.research.genomes[species];
+      if (!tradePrice(price) || !tradeSpecies(sp) || !Number.isFinite(quality) ||
+          quality < RC.unlockGenome || quality > 100 || !Number.isFinite(q) || q < quality)
+        return fail('Genome is unavailable at the listed quality');
+      earn(price, 'research');
+      return { ok: true, species: species, name: sp.name, quality: quality };
+    },
+    receiveGenome: function (species, quality, price) {
+      var sp = SP[species], q = S.research.genomes[species];
+      if (!tradePrice(price) || !tradeSpecies(sp) || !Number.isFinite(quality) ||
+          quality < RC.unlockGenome || quality > 100 || !Number.isFinite(q))
+        return fail('Invalid genome licence');
+      if (q >= quality) return fail('Your genome is already at least this complete');
+      if (S.money < price) return fail('Not enough money');
+      addGenome(species, quality - q);
+      spend(price, 'research');
+      bus.emit('research');
+      return okr(price, { quality: S.research.genomes[species] });
+    },
     releaseAmber: function (id, price) {
       if (!tradePrice(price)) return fail('Invalid sale price');
       var sample = sampleById(id);
