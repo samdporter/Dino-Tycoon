@@ -1,0 +1,44 @@
+// Small dependency-free browser client. Only public credentials are used here.
+export function createApi(config, fetchImpl = fetch) {
+  let token = null;
+  async function request(url, { method = 'GET', body, authenticated = false } = {}) {
+    const headers = { apikey: config.publishableKey };
+    if (authenticated) {
+      if (!token) throw new Error('Sign in first.');
+      headers.Authorization = 'Bearer ' + token;
+    }
+    if (body !== undefined) headers['Content-Type'] = 'application/json';
+    let response;
+    try {
+      response = await fetchImpl(url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body), cache: 'no-store', redirect: 'error' });
+    } catch { throw new Error('Cannot connect. Check your internet connection and try again.'); }
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      const error = new Error(data.error_description || data.msg || data.message || data.error || 'Request failed.');
+      error.status = response.status;
+      throw error;
+    }
+    return data;
+  }
+  const auth = (path, options) => request(config.supabaseUrl + '/auth/v1/' + path, options);
+  const lobby = (path, options = {}) => request(config.lobbyUrl + path, { ...options, authenticated: true });
+  return {
+    async signIn(email, password) {
+      const data = await auth('token?grant_type=password', { method: 'POST', body: { email, password } });
+      if (!data.access_token || !data.user) throw new Error('Sign-in did not return a session.');
+      token = data.access_token;
+      return data.user;
+    },
+    async signUp(email, password, redirectTo) {
+      await auth('signup?redirect_to=' + encodeURIComponent(redirectTo), { method: 'POST', body: { email, password } });
+    },
+    async signOut() {
+      try { if (token) await auth('logout', { method: 'POST', authenticated: true }); }
+      finally { token = null; }
+    },
+    clear() { token = null; },
+    list: () => lobby('/worlds'),
+    create: body => lobby('/worlds', { method: 'POST', body }),
+    join: body => lobby('/worlds/join', { method: 'POST', body })
+  };
+}
