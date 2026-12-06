@@ -1,0 +1,37 @@
+begin;
+do $$
+declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); w uuid:=gen_random_uuid(); c uuid; p uuid; p2 uuid; v jsonb;
+begin
+ insert into auth.users(id) values(a),(b),(d);
+ insert into public.live_worlds(id,owner_id,name,invite_digest) values(w,a,'Equity fixture',repeat('a',64));
+ insert into public.live_members(world_id,user_id,park_name) values(w,a,'Founder'),(w,b,'Investor'),(w,d,'Other');
+ insert into public.live_checkpoints(world_id,user_id,checkpoint) select w,x,'{"v":2,"s":{"money":10000}}'::jsonb from unnest(array[a,b,d]) x;
+ c:=public.live_company_action(w,a,0,'found',p_name=>'Research Co');
+ assert c is not null;
+ assert public.live_company_action(w,a,0,'found',p_name=>'Duplicate') is null;
+ v:=public.live_company_view(w,b);
+ assert v->0->'cash'='null'::jsonb and v->0->>'myShares'='0';
+ assert public.live_company_view(w,gen_random_uuid())='[]'::jsonb;
+ p:=public.live_company_action(w,a,0,'issue',c,p_quantity=>1500,p_price=>2);
+ assert p is not null;
+ assert public.live_company_action(w,b,0,'buy',c,p,p_quantity=>1500,p_price=>1) is null;
+ assert public.live_company_action(w,a,0,'buy',c,p,p_quantity=>1500,p_price=>2) is null;
+ assert public.live_company_action(w,b,0,'buy',c,p,p_quantity=>1500,p_price=>2)=p;
+ assert public.live_company_action(w,d,0,'buy',c,p,p_quantity=>1500,p_price=>2) is null;
+ assert public.live_company_action(w,d,1,'buy',c,p,p_quantity=>1500,p_price=>2) is null;
+ assert (select sum(shares) from public.live_company_shares where company_id=c)=2500;
+ assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=a)='13000';
+ assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=b)='7000';
+ p2:=public.live_company_action(w,a,1,'dividend',c,p_price=>2);
+ assert (select status from public.live_company_proposals where id=p2)='voting';
+ assert public.live_company_action(w,d,1,'vote',c,p2,p_yes=>true) is null;
+ assert public.live_company_action(w,a,1,'vote',c,p2,p_yes=>true) is null;
+ assert public.live_company_action(w,b,1,'vote',c,p2,p_yes=>true)=p2;
+ assert (select status from public.live_company_proposals where id=p2)='paid';
+ assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=a)='10000';
+ assert (select checkpoint->'s'->>'money' from public.live_checkpoints where world_id=w and user_id=b)='10000';
+ assert (select sum(amount) from public.live_company_ledger where proposal_id=p2)=5000;
+ assert not has_function_privilege('authenticated','public.live_company_view(uuid,uuid)','execute');
+ assert not has_table_privilege('anon','public.live_company_shares','select');
+end $$;
+rollback;
