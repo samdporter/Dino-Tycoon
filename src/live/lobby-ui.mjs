@@ -3,7 +3,7 @@ import { createApi } from './api.mjs';
 
 const api = createApi(config);
 const $ = id => document.getElementById(id);
-let busy = false, activeWorld = null, latest = null, tile = null, viewerReady = false, poll = null;
+let busy = false, catalogSignature = '', activeWorld = null, latest = null, tile = null, viewerReady = false, poll = null;
 function status(message, error = false) {
   $('status').textContent = message;
   $('status').classList.toggle('error', error);
@@ -72,12 +72,18 @@ function applySnapshot(snapshot) {
   $('park-stats').textContent = 'Balance: ' + Math.round(state.money).toLocaleString('en-GB', {style:'currency', currency:'GBP', maximumFractionDigits:0}) +
     ' · Staff: ' + state.staff.length + ' · World time: ' + Math.floor(snapshot.ticks / 20) + 's';
   $('park-members').textContent = snapshot.name + ' · Parks: ' + snapshot.members.join(', ');
+  $('toggle-open').textContent = state.open ? 'Close park' : 'Open park';
+  const price = $('management-form').elements.price;
+  if (document.activeElement !== price && !price.dataset.edited) price.value = state.ticketPrice;
+  updateBuildItems();
   sendSnapshot();
 }
 function leavePark() {
   clearInterval(poll);
   poll = null;
   activeWorld = latest = tile = null;
+  catalogSignature = '';
+  delete $('management-form').elements.price.dataset.edited;
   viewerReady = false;
   $('park').hidden = true;
   $('park-view').removeAttribute('src');
@@ -110,7 +116,7 @@ window.addEventListener('message', event => {
   if (event.data?.type === 'viewer-ready') { viewerReady = true; sendSnapshot(); }
   if (event.data?.type === 'viewer-error') status('The 3D viewer could not render this park. Try reopening it.', true);
   if (event.data?.type === 'viewer-tile' && Number.isInteger(event.data.i) && Number.isInteger(event.data.j)) {
-    tile = { i: event.data.i, j: event.data.j };
+    tile = { i: event.data.i, j: event.data.j, edge: event.data.edge };
     $('tile').value = tile.i + ', ' + tile.j;
     $('build-path').disabled = busy;
   }
@@ -122,10 +128,60 @@ $('leave-park').addEventListener('click', () => run(async () => {
   await refresh();
 }));
 $('refresh-park').addEventListener('click', () => run(refreshPark));
+const categories = { placePath: 'paths', placeFence: 'fences', placeObject: 'objects',
+  paintTerrain: 'terrain', addAnimal: 'animals' };
+function updateBuildItems() {
+  const action = $('build-action').value;
+  const items = action === 'moveAnimal'
+    ? (latest?.ownPark.s.animals || []).map(a => ({ id: a.id, name: a.name + ' (' + a.species + ')' }))
+    : latest?.catalog?.[categories[action]] || [];
+  $('build-item-label').hidden = !(categories[action] || action === 'moveAnimal');
+  $('rotation-label').hidden = action !== 'placeObject';
+  $('radius-label').hidden = action !== 'paintTerrain';
+  const signature = JSON.stringify([action, items]);
+  if (signature === catalogSignature) return;
+  catalogSignature = signature;
+  const select = $('build-item'), old = select.value;
+  select.replaceChildren();
+  for (const item of items) {
+    const option = document.createElement('option');
+    option.value = String(item.id);
+    option.textContent = item.name;
+    select.append(option);
+  }
+  if ([...select.options].some(o => o.value === old)) select.value = old;
+}
+$('build-action').addEventListener('change', updateBuildItems);
 $('path-form').addEventListener('submit', event => {
   event.preventDefault();
-  const path = new FormData(event.currentTarget).get('path');
-  if (tile) run(() => sendCommand({ type: 'placePath', ...tile, path }));
+  if (!tile) return;
+  const type = $('build-action').value, item = $('build-item').value;
+  const action = { type, i: tile.i, j: tile.j };
+  if (categories[type] && !item || type === 'moveAnimal' && !item) {
+    status('Select an item first.', true); return;
+  }
+  if (type === 'placePath') action.path = item;
+  if (type === 'placeFence' || type === 'removeFence') {
+    if (!tile.edge) { status('Select a fence edge.', true); return; }
+    action.edge = tile.edge;
+    if (type === 'placeFence') action.fence = item;
+  }
+  if (type === 'placeObject') { action.object = item; action.rotation = Number($('rotation').value); }
+  if (type === 'paintTerrain') { action.terrain = item; action.radius = Number($('radius').value); }
+  if (type === 'addAnimal') action.species = item;
+  if (type === 'moveAnimal') action.animalId = Number(item);
+  if (type === 'bulldoze' && !confirm('Bulldoze the selected tile?')) return;
+  run(() => sendCommand(action));
+});
+$('management-form').elements.price.addEventListener('input', event => { event.target.dataset.edited = 'true'; });
+$('management-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const price = Number(new FormData(event.currentTarget).get('price'));
+  delete event.currentTarget.elements.price.dataset.edited;
+  run(() => sendCommand({type:'setTicketPrice', price}));
+});
+$('toggle-open').addEventListener('click', () => {
+  if (latest) run(() => sendCommand({type:'setOpen', open: !latest.ownPark.s.open}));
 });
 $('staff-form').addEventListener('submit', event => {
   event.preventDefault();
