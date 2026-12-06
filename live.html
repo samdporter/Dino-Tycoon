@@ -86,6 +86,27 @@
       </form>
       <button id="toggle-open" class="secondary">Open / close park</button>
       <button id="refresh-park" class="secondary">Refresh park</button>
+      <section class="market-section" id="research-panel">
+        <h3>Research laboratory</h3>
+        <p id="research-summary"></p>
+        <form id="research-form">
+          <label>Action <select id="research-action">
+            <option value="researchBuyLot">Buy amber</option>
+            <option value="researchExtract">Extract DNA</option>
+            <option value="researchExpedition">Send expedition</option>
+            <option value="researchEquipment">Upgrade equipment</option>
+            <option value="researchHire">Hire scientist</option>
+            <option value="researchCancel">Cancel experiment</option>
+            <option value="researchFocus">Set research focus</option>
+            <option value="researchSplice">Splice genetic trait</option>
+          </select></label>
+          <label>Item <select id="research-item" required></select></label>
+          <label id="research-trait-label" hidden>Trait <select id="research-trait"></select></label>
+          <button>Run research action</button>
+        </form>
+        <details><summary>Genome progress</summary><ul id="research-genomes"></ul></details>
+        <details><summary>Active research and expeditions</summary><ul id="research-jobs"></ul></details>
+      </section>
       <section class="market-section">
         <h3>Dinosaur marketplace</h3>
         <p>List a dinosaur for sale, or select an enclosure tile in your park before buying. All prices are in game currency.</p>
