@@ -7,3 +7,7 @@ venv/
 .idea/
 .vscode/
 _site/
+
+# Local server credentials
+.env
+.env.*
