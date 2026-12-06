@@ -65,11 +65,11 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
       return;
     }
     const g=group.id;
-    root.append(text('h4',group.name),text('p','Founder: '+group.founder+' · Treasury: '+money(group.treasury)),
+    root.append(text('h4',group.name),text('p','Leader: '+group.founder+' · Treasury: '+money(group.treasury)),
       text('p','Members: '+group.members.map(m=>m.name).join(', ')));
     const amount=amountField();
     form(root,'Contribute to treasury',[amount.field],()=>{
-      if(confirm('Contributions are not refundable. The founder controls grants. Contribute '+money(amount.input.value)+'?'))
+      if(confirm('Contributions are not refundable. Grants require majority approval in multi-member groups. Contribute '+money(amount.input.value)+'?'))
         act({type:'contribute',groupId:g,amount:Number(amount.input.value)});
     });
     if(group.isFounder) {
@@ -77,12 +77,31 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
         const target=select('Invite park',data.availableMembers);
         form(root,'Send invitation',[target.field],()=>act({type:'invite',groupId:g,target:target.input.value}));
       }
-      const target=select('Grant recipient',group.members), value=amountField();
-      form(root,'Authorise grant',[target.field,value.field],()=>{
-        if(confirm('Allocate '+money(value.input.value)+' from the treasury?'))
-          act({type:'grant',groupId:g,target:target.input.value,amount:Number(value.input.value)});
-      });
     } else root.append(button('Leave consortium',{type:'leave',groupId:g},'Leave this consortium? Contributions and published genomes remain with the organisation.'));
+    const solo=group.members.length===1;
+    const target=select('Grant recipient',group.members), value=amountField();
+    form(root,solo?'Authorise grant':'Propose grant',[target.field,value.field],()=>{
+      if(confirm((solo?'Allocate ':'Propose allocating ')+money(value.input.value)+' from the treasury?'))
+        act({type:solo?'grant':'proposeGrant',groupId:g,target:target.input.value,amount:Number(value.input.value)});
+    });
+    if(!solo) {
+      const candidates=group.members.filter(m=>m.id!==group.leaderId);
+      if(candidates.length) {
+        const candidate=select('Leadership candidate',candidates);
+        form(root,'Propose leader',[candidate.field],()=>act({type:'proposeLeader',groupId:g,target:candidate.input.value}));
+      }
+      root.append(text('h4','Member votes'),text('p','A strict majority of all members must approve. Votes expire after 24 real-world hours.'));
+      for(const proposal of group.proposals||[]) {
+        const row=document.createElement('div');
+        row.append(text('p',(proposal.kind==='grant'?'Grant '+money(proposal.amount)+' to ':'Elect leader: ')+proposal.target+
+          ' · '+proposal.status+' · '+proposal.yes+' for / '+proposal.no+' against · '+(Math.floor(proposal.electorate/2)+1)+' approvals needed'));
+        if(proposal.status==='open'&&proposal.myVote==null) {
+          row.append(button('Vote for',{type:'vote',groupId:g,proposalId:proposal.id,approve:true}),
+            button('Vote against',{type:'vote',groupId:g,proposalId:proposal.id,approve:false}));
+        }
+        root.append(row);
+      }
+    }
     root.append(text('h4','Shared genome library'));
     const own=snapshot?.ownPark?.s?.research?.genomes||{};
     const names=Object.fromEntries((snapshot?.catalog?.animals||[]).map(a=>[a.id,a.name]));
