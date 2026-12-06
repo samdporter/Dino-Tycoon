@@ -6464,7 +6464,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     },
     deliverGenome: function (species, quality) {
       var q = S.research.genomes[species];
-      if (!tradeSpecies(SP[species]) || !Number.isFinite(q) || !Number.isInteger(quality) ||
+      if (!tradeSpecies(SP[species]) || !Number.isFinite(q) || !Number.isFinite(quality) ||
           quality < RC.unlockGenome || quality > 100) return fail('Invalid contracted genome');
       if (q < quality) addGenome(species, quality - q);
       bus.emit('research');
