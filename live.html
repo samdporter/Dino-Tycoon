@@ -109,12 +109,13 @@
       </section>
       <section class="market-section" id="contracts-panel">
         <h3>Research contracts</h3>
-        <p>Commission a genome from another laboratory. The reward is held in escrow until delivery or refund.</p>
+        <p>Commission a genome from another laboratory. Deadlines run in real time, even offline. A claimed contract that defaults incurs 10% compensation (rounded up), with unpaid compensation becoming debt.</p>
+        <p id="commercial-profile" hidden></p>
         <form id="contract-form">
           <label>Species <select id="contract-species" required></select></label>
           <label>Genome target (%) <input name="target" type="number" min="50" max="100" step="1" value="85" required></label>
           <label>Reward (£ game currency) <input name="reward" type="number" min="1" max="1000000" step="1" required></label>
-          <label>Deadline (active world minutes) <input name="minutes" type="number" min="15" max="240" step="1" value="60" required></label>
+          <label>Deadline (real-world minutes) <input name="minutes" type="number" min="15" max="10080" step="1" value="1440" required></label>
           <button>Fund research contract</button>
         </form>
         <button id="refresh-contracts" class="secondary">Refresh contracts</button>
