@@ -1,8 +1,10 @@
 import { config } from './config.mjs';
 import { createApi } from './api.mjs';
+import { createResearchPanel } from './research-ui.mjs';
 
 const api = createApi(config);
 const $ = id => document.getElementById(id);
+const researchPanel = createResearchPanel(action => run(() => sendCommand(action)));
 let busy = false, catalogSignature = '', saleSignature = '', activeWorld = null, latest = null, tile = null, viewerReady = false, poll = null;
 function status(message, error = false) {
   $('status').textContent = message;
@@ -77,12 +79,14 @@ function applySnapshot(snapshot) {
   if (document.activeElement !== price && !price.dataset.edited) price.value = state.ticketPrice;
   updateBuildItems();
   updateSaleAnimals();
+  researchPanel.update(snapshot);
   sendSnapshot();
 }
 function leavePark() {
   clearInterval(poll);
   poll = null;
   activeWorld = latest = tile = null;
+  researchPanel.update(null);
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
