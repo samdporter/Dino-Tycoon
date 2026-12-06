@@ -56,3 +56,29 @@ test('one fixed world clock advances both headless parks', () => {
   assert.ok(world.view('a').ownPark.s.time > startA);
   assert.ok(world.view('b').ownPark.s.time > startB);
 });
+
+test('server catalog and additional controls use the original simulation and ignore client options', () => {
+  const park = createPark({ seed: 17 });
+  const catalog = park.catalog();
+  assert.ok(catalog.fences.some(f => f.id === 'chainlink'));
+  assert.ok(catalog.objects.some(o => o.id === 'research_lab'));
+  assert.ok(catalog.animals.some(a => a.id === 'dryosaurus'));
+  assert.ok(!catalog.animals.some(a => a.id === 'deer'));
+  assert.equal(park.command({ type: 'setOpen', open: false }).ok, true);
+  assert.equal(park.command({ type: 'setTicketPrice', price: 33, dry: true }).ok, true);
+  const state = JSON.parse(park.checkpoint()).s;
+  assert.equal(state.open, false);
+  assert.equal(state.ticketPrice, 33);
+  const before = park.checkpoint();
+  for (const command of [
+    { type: 'paintTerrain', i: 5, j: 5, terrain: 'grass', radius: 100000 },
+    { type: 'placeFence', edge: { axis: 'x', i: 0.5, j: 0 }, fence: 'chainlink' },
+    { type: 'placeObject', i: 3, j: 3, object: '__proto__', rotation: 0 },
+    { type: 'setTicketPrice', price: -1 },
+    { type: 'setOpen', open: 'false' },
+    { type: 'addAnimal', i: 5, j: 5, species: 'deer' },
+    { type: 'releaseForSale', animalId: 1, price: 1000000 },
+    { type: 'receivePurchase', price: 1 }
+  ]) assert.throws(() => park.command(command), /Invalid|Unsupported/);
+  assert.equal(park.checkpoint(), before);
+});
