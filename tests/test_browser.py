@@ -1587,7 +1587,7 @@ def test_dino_live_research_contract_board(browser):
         panel.locator("#contract-species").select_option("dryosaurus")
         panel.get_by_label("Genome target (%)").fill("90")
         panel.get_by_label("Reward (£ game currency)").fill("300")
-        panel.get_by_label("Deadline (active world minutes)").fill("45")
+        panel.get_by_label("Deadline (real-world minutes)").fill("45")
         panel.get_by_role("button", name="Fund research contract").click()
         page.wait_for_function("window.contractActions.length === 3")
         assert page.evaluate("window.contractActions") == [
