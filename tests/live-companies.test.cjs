@@ -62,3 +62,14 @@ test('Company HTTP routes require authentication and dispatch validated requests
     assert.deepEqual(await (await fetch(url,{method:'POST',headers,body:JSON.stringify(action)})).json(),{token:'player',world:id,action});
   } finally {await new Promise(resolve=>server.close(resolve));}
 });
+
+test('Secondary share listings and purchases reject malformed quotes and ignore claimed ownership',()=>{
+  assert.deepEqual(companyTerms({type:'listShares',companyId:id,quantity:20,price:5,holder:'spoof'}),
+    {type:'listShares',companyId:id,quantity:20,price:5});
+  assert.deepEqual(companyTerms({type:'buyShares',companyId:id,offerId:id,quantity:20,price:5}),
+    {type:'buyShares',companyId:id,offerId:id,quantity:20,price:5});
+  assert.throws(()=>companyTerms({type:'buyShares',companyId:id,offerId:'bad',quantity:20,price:5}),/Invalid company terms/);
+  assert.throws(()=>companyTerms({type:'listShares',companyId:id,quantity:1000000,price:2}),/Invalid company terms/);
+  assert.deepEqual(companyTerms({type:'cancelShares',companyId:id,offerId:id}),
+    {type:'cancelShares',companyId:id,offerId:id});
+});
