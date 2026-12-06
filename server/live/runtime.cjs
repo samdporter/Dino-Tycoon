@@ -75,6 +75,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
     const p = w.parks.get(actor);
     return { worldId: w.id, name: w.name, parkName: p.name, ticks: w.ticks,
       members: [...w.parks.values()].map(p => p.name),
+      catalog: p.engine.catalog?.(),
       ownPark: JSON.parse(p.engine.checkpoint()) };
   }
   async function pulse() {
