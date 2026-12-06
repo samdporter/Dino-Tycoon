@@ -31,3 +31,8 @@ button:disabled{opacity:.55;cursor:default}
 #invitation{margin-top:18px}
 #invitation button{margin-top:10px}
 [hidden]{display:none!important}
+
+#park-view{width:100%;height:clamp(300px,55vh,600px);border:1px solid var(--line);border-radius:8px;background:#14271a}
+#park form{margin:16px 0;padding-top:12px;border-top:1px solid var(--line)}
+select{font:inherit;color:var(--paper);background:#152219;border:1px solid var(--line);min-height:44px;border-radius:8px;padding:9px 12px}
+#world-list button{margin-top:8px}
