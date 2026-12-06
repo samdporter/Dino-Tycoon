@@ -27,14 +27,14 @@ class PublicServerTests(unittest.TestCase):
         cls.thread.join(timeout=2)
 
     def test_entrypoint_and_script(self):
-        for path in ['/', '/index.html', '/zoo.html', '/src/shared/15-storage.js', '/styles/tycoon.css']:
+        for path in ['/', '/index.html', '/zoo.html', '/live.html', '/src/live/lobby-ui.mjs', '/src/shared/15-storage.js', '/styles/tycoon.css']:
             with self.subTest(path=path), urlopen(self.base + path) as response:
                 self.assertEqual(response.status, 200)
                 self.assertIn('no-cache', response.headers['Cache-Control'])
                 response.read()
 
     def test_both_games_load_all_declared_assets(self):
-        for entry in ['/index.html', '/zoo.html']:
+        for entry in ['/index.html', '/zoo.html', '/live.html']:
             with urlopen(self.base + entry) as response:
                 html = response.read().decode('utf-8')
             for asset in re.findall(r'(?:src|href)="((?:src|styles|vendor)/[^" ]+)"', html):
@@ -60,7 +60,7 @@ class PublicServerTests(unittest.TestCase):
                 self.assertTrue(all(path.startswith((f'{game}/', 'shared/')) for path in scripts))
 
     def test_private_files_and_traversal_are_not_served(self):
-        for path in ['/.git/config', '/README.md', '/server.py', '/tests/test_browser.py', '/%2e%2e/README.md', '/src/%2e%2e/README.md', '/src/']:
+        for path in ['/.git/config', '/README.md', '/server.py', '/server/live/lobby.cjs', '/supabase/functions/_shared/lobby.mjs', '/tests/test_browser.py', '/%2e%2e/README.md', '/src/%2e%2e/README.md', '/src/']:
             with self.subTest(path=path):
                 with self.assertRaises(HTTPError) as error:
                     urlopen(self.base + path)
