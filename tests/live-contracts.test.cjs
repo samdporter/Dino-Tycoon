@@ -14,10 +14,10 @@ function park(q,money) {
 }
 function setup() {
   const a=park(40,500),b=park(85,100);
-  const world={ticks:0,parks:new Map([['a',{engine:a}],['b',{engine:b}]])};
+  const world={ticks:0,wallNow:Date.parse('2026-12-06T12:00:00Z'),parks:new Map([['a',{engine:a}],['b',{engine:b}]])};
   const contract={id:cid,customer_id:'a',provider_id:'b',species:'dryosaurus',
-    target:80,reward:250,status:'claimed',deadline_ticks:72000};
-  const stage=(actor,input,c=contract)=>stageContract({world,actor,input,contract:c,makePark:createPark});
+    target:80,reward:250,status:'claimed',deadline_at:'2026-12-06T13:00:00Z'};
+  const stage=(actor,input,c=contract)=>stageContract({world,actor,input,contract:c,makePark:createPark,wallNow:world.wallNow});
   return {a,b,world,contract,stage};
 }
 test('funding and delivery conserve cash plus escrow and preserve provider knowledge',()=>{
@@ -45,14 +45,15 @@ test('invalid funding and unauthorised or premature transitions cannot change pa
   assert.equal(a.checkpoint(),before);
   assert.equal(b.checkpoint(),other);
 });
-test('customer can refund open and expired requests; provider can abandon; no late delivery',()=>{
+test('only unexpired open requests can be refunded through normal staging; expired claims cannot deliver',()=>{
   const {world,stage,contract}=setup();
   world.parks.get('a').engine=stage('a',terms).staged.get('a');
   const open={...contract,status:'open',provider_id:null};
   assert.equal(state(stage('a',{type:'refund',contractId:cid},open).staged.get('a')).money,500);
-  assert.equal(state(stage('b',{type:'refund',contractId:cid}).staged.get('a')).money,500);
-  world.ticks=contract.deadline_ticks;
-  assert.equal(state(stage('a',{type:'refund',contractId:cid}).staged.get('a')).money,500);
+  assert.throws(()=>stage('b',{type:'refund',contractId:cid}),{status:409});
+  world.wallNow=Date.parse(contract.deadline_at);
+  assert.equal(world.ticks,0);
+  assert.throws(()=>stage('a',{type:'refund',contractId:cid}),{status:409});
   assert.throws(()=>stage('b',{type:'deliver',contractId:cid}),{status:409});
   assert.throws(()=>stage('b',{type:'claim',contractId:cid},open),{status:409});
 });
@@ -82,7 +83,7 @@ test('runtime commits funding and settlement exactly once; rejected commit disca
     createContract:async(w,actor,rev,t,tms,parks)=>{
       if(!commit(rev,parks)) return null;
       contract={id:cid,customer_id:actor,provider_id:null,status:'open',
-        species:tms.species,target:tms.target,reward:tms.reward,deadline_ticks:t+tms.minutes*1200};
+        species:tms.species,target:tms.target,reward:tms.reward,deadline_at:new Date(Date.now()+tms.minutes*60000).toISOString()};
       return cid;
     },
     listContracts:async()=>contract?[structuredClone(contract)]:[],
@@ -109,4 +110,77 @@ test('runtime commits funding and settlement exactly once; rejected commit disca
   assert.equal((await runtime.snapshot('a','world')).ownPark.s.research.genomes.dryosaurus,80);
   await assert.rejects(runtime.contractCommand('b','world',{type:'deliver',contractId:cid}),{status:409});
   assert.equal(row.members[1].checkpoint.s.money,350);
+});
+
+test('runtime reconciles overdue contracts on reopening a frozen world and reloads committed balances',async()=>{
+  const {a,b}=setup();
+  const deadline='2026-12-06T13:00:00Z';
+  const row={id:'world',name:'Research',revision:1,ticks:0,economic_now:'2026-12-07T12:00:00Z',
+    next_contract_deadline:deadline,commercial:{b:{delivered:0,defaults:0,debt:0}},members:[
+      {id:'a',name:'Customer',checkpoint:JSON.parse(a.checkpoint())},
+      {id:'b',name:'Lab',checkpoint:JSON.parse(b.checkpoint())}
+    ]};
+  row.members[0].checkpoint.s.money=250;
+  let settlements=0;
+  const store={
+    authenticate:async token=>token,
+    loadWorld:async()=>structuredClone(row),
+    commitWorld:async()=>{throw Error('Unexpected clock commit');},
+    reconcileContracts:async(w,actor)=>{
+      assert.equal(w,'world');
+      assert.ok(['a','b'].includes(actor));
+      settlements++;
+      row.members[0].checkpoint.s.money+=275;
+      row.members[1].checkpoint.s.money-=25;
+      row.revision++;
+      row.next_contract_deadline=null;
+      row.commercial.b.defaults=1;
+      return 1;
+    }
+  };
+  const runtime=createRuntime({store,now:()=>0});
+  await assert.rejects(runtime.snapshot('outsider','world'),{status:404});
+  const customer=await runtime.snapshot('a','world');
+  assert.equal(customer.ownPark.s.money,525);
+  assert.equal(customer.ticks,0);
+  const provider=await runtime.snapshot('b','world');
+  assert.equal(provider.ownPark.s.money,75);
+  assert.equal(provider.commercial.defaults,1);
+  assert.equal(settlements,1);
+});
+
+test('debt blocks contract claims and repayment uses the database settlement, not client amounts',async()=>{
+  const {a,b}=setup();
+  const row={id:'world',name:'Research',revision:1,ticks:0,economic_now:'2026-12-06T12:00:00Z',
+    commercial:{b:{delivered:0,defaults:1,debt:25}},members:[
+      {id:'a',name:'Customer',checkpoint:JSON.parse(a.checkpoint())},
+      {id:'b',name:'Lab',checkpoint:JSON.parse(b.checkpoint())}
+    ]};
+  const record={id:cid,customer_id:'a',provider_id:'b',status:'defaulted',
+    deadline_at:'2026-12-05T12:00:00Z',penalty_due:25,penalty_paid:0};
+  let repayments=0;
+  const store={
+    authenticate:async token=>token,
+    loadWorld:async()=>structuredClone(row),
+    commitWorld:async()=>{throw Error('Unexpected clock commit');},
+    getContract:async()=>structuredClone(record),
+    reconcileContracts:async(w,actor,id,action)=>{
+      assert.deepEqual([w,actor,id,action],['world','b',cid,'repay']);
+      if(repayments) return -1;
+      repayments++;
+      row.members[0].checkpoint.s.money+=25;
+      row.members[1].checkpoint.s.money-=25;
+      row.commercial.b.debt=0;
+      row.revision++;
+      return 1;
+    }
+  };
+  const runtime=createRuntime({store,now:()=>0});
+  await assert.rejects(runtime.contractCommand('b','world',{type:'claim',contractId:cid}),/outstanding compensation/);
+  await assert.rejects(runtime.contractCommand('a','world',{type:'repay',contractId:cid}),{status:409});
+  const result=await runtime.contractCommand('b','world',{type:'repay',contractId:cid,amount:1});
+  assert.equal(result.ownPark.s.money,75);
+  assert.equal(result.commercial.debt,0);
+  await assert.rejects(runtime.contractCommand('b','world',{type:'repay',contractId:cid}),{status:409});
+  assert.equal(repayments,1);
 });
