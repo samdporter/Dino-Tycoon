@@ -102,6 +102,40 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
         root.append(row);
       }
     }
+    root.append(text('h4','Joint expeditions'),
+      text('p','Use the treasury to fund a dig team. A majority must approve; the operator then launches the expedition. Returned amber belongs to the consortium.'));
+    const projects=(data.expeditions||[]).filter(e=>e.groupId===g);
+    const pending=projects.some(e=>e.status==='active'||(['voting','approved'].includes(e.status)&&Date.parse(e.deadlineAt)>Date.now()));
+    const quotes=(data.expeditionQuotes||[]).filter(q=>q.canStart&&q.cost<=group.treasury);
+    if(!pending&&quotes.length) {
+      const site=select('Joint dig site',quotes.map(q=>({id:q.id,name:q.name+' · '+money(q.cost)+' · '+q.minDays+'–'+q.maxDays+' game days'})));
+      form(root,'Propose expedition',[site.field],()=>act({type:'proposeExpedition',groupId:g,site:site.input.value}));
+    } else if(!pending) root.append(text('p','No available joint expeditions within the current treasury budget.'));
+    for(const project of projects) {
+      const row=document.createElement('div'), action={groupId:g,projectId:project.id};
+      const expired=['voting','approved'].includes(project.status)&&Date.parse(project.deadlineAt)<=Date.now();
+      const siteName=(snapshot?.research?.sites||[]).find(s=>s.id===project.site)?.name||project.site;
+      row.append(text('p',siteName+' · '+project.operator+' · '+(expired?'expired':project.status)+' · '+money(project.cost??project.budget)));
+      if(!expired&&project.status==='voting') {
+        row.append(text('p',project.yes+' for / '+project.no+' against · '+(Math.floor(project.electorate/2)+1)+' approvals needed'));
+        if(project.myVote==null) row.append(button('Approve expedition',{...action,type:'voteExpedition',approve:true}),
+          button('Reject expedition',{...action,type:'voteExpedition',approve:false}));
+      }
+      if(!expired&&project.status==='approved'&&project.mine)
+        row.append(button('Launch expedition',{...action,type:'launchExpedition'},'Spend up to '+money(project.budget)+' from the consortium treasury to launch this dig?'));
+      if(!expired&&project.mine&&['voting','approved'].includes(project.status))
+        row.append(button('Cancel expedition',{...action,type:'cancelExpedition'}));
+      if(project.status==='active') {
+        if(project.hoursRemaining!=null) row.append(text('p',Math.ceil(project.hoursRemaining)+' game hours remaining'));
+        else row.append(text('p','Returned amber · '+project.claimed+' samples claimed'));
+        for(const sample of project.samples||[]) {
+          row.append(text('p','Amber grade '+sample.grade+' · acquired day '+sample.day),
+            button('Claim sample '+sample.id,{...action,type:'claimExpeditionSample',sampleId:sample.id},'Transfer this sample to your own laboratory?'));
+        }
+      }
+      if(project.status==='complete')row.append(text('p',project.claimed+' samples distributed.'));
+      root.append(row);
+    }
     root.append(text('h4','Shared genome library'));
     const own=snapshot?.ownPark?.s?.research?.genomes||{};
     const names=Object.fromEntries((snapshot?.catalog?.animals||[]).map(a=>[a.id,a.name]));
