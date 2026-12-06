@@ -5,6 +5,7 @@ import { createContractPanel } from './contracts-ui.mjs';
 import { createConsortiumPanel } from './consortium-ui.mjs';
 import { createPatentPanel } from './patents-ui.mjs';
 import { createLoanPanel } from './loans-ui.mjs';
+import { createCompanyPanel } from './companies-ui.mjs';
 
 const api = createApi(config);
 const $ = id => document.getElementById(id);
@@ -13,6 +14,7 @@ const contractPanel = createContractPanel({run,getWorld:()=>activeWorld,api,appl
 const consortiumPanel = createConsortiumPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 const patentPanel = createPatentPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 const loanPanel = createLoanPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
+const companyPanel = createCompanyPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 let busy = false, catalogSignature = '', saleSignature = '', activeWorld = null, latest = null, tile = null, viewerReady = false, poll = null;
 function status(message, error = false) {
   $('status').textContent = message;
@@ -92,6 +94,7 @@ function applySnapshot(snapshot) {
   consortiumPanel.update(snapshot);
   patentPanel.update(snapshot);
   loanPanel.update(snapshot);
+  companyPanel.update(snapshot);
   sendSnapshot();
 }
 function leavePark() {
@@ -103,6 +106,7 @@ function leavePark() {
   consortiumPanel.update(null);
   patentPanel.update(null);
   loanPanel.update(null);
+  companyPanel.update(null);
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
