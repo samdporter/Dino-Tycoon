@@ -134,3 +134,9 @@ Open your multiplayer park, hatch a dinosaur in an appropriate enclosure, then l
 The database allows at most 20 open listings per seller. Listings do not reserve animals; a dinosaur that dies or becomes unfit for transport cannot be bought, and the seller can cancel the listing. Automatic expiration, richer sale descriptions and price discovery are not implemented. The buyer cannot choose a different price or override the seller. An ambiguous network failure requires refreshing the market and receipt history rather than blindly retrying.
 
 `GET /worlds/:id/market` lists offers, `POST /worlds/:id/market` accepts explicit list/cancel/buy operations, and `GET /worlds/:id/market/receipts` returns only the caller's completed sales and purchases. All require a verified world member. The migration is applied to the hosted project; the Node service and client remain on the development branch until verified. Database fixture tests covered listing, duplicate rejection, ownership checks, stale commits, repeat acceptance and atomic receipts. CI tests cover the real engine transfer plus a mocked-persistence market concurrency scenario; neither substitutes for a real two-user hosted session.
+
+## Research laboratory
+
+The park includes the existing amber market, DNA extraction, expeditions, equipment upgrades, scientist recruitment, job cancellation, genome focus and trait splicing. The server validates explicit commands and automatically selects a scientist when no scientist ID is supplied. Research status, genomes and jobs appear only in the owner's snapshot. No changes to the existing simulation's research rules are needed.
+
+The next economy extension is player-to-player amber/sample trade, followed by research contracts and shared research. The laboratory is not yet a shared consortium. Tests include the command boundary and an actual engine checkpoint round trip; run `node --test tests/live-research.test.cjs` for the focused suite.
