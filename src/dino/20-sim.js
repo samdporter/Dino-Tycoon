@@ -6451,6 +6451,22 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function tradePrice(price) { return Number.isSafeInteger(price) && price > 0 && price <= 1000000; }
   function tradeSpecies(sp) { return sp && !sp.modern && !sp.hybrid && (!sp.realm || sp.realm === 'land'); }
   Z.LiveTransfer = {
+    patentTrait: function (species, trait) {
+      return !!tradeSpecies(SP[species]) && Object.prototype.hasOwnProperty.call(TR,trait) &&
+        Array.isArray(S.research.traits[species]) && S.research.traits[species].indexOf(trait)>=0;
+    },
+    receiveTrait: function (species, trait, price) {
+      var R=S.research, list=R.traits[species];
+      if (!tradePrice(price) || !tradeSpecies(SP[species]) || !Object.prototype.hasOwnProperty.call(TR,trait) ||
+          !Array.isArray(list) || R.genomes[species]<RC.spliceMinGenome) return fail('Trait licence requires a compatible genome of at least 80%');
+      if (list.indexOf(trait)>=0) return fail('This breeding line already has the trait');
+      if (R.jobs.some(function(j){return j.kind==='splice'&&j.species===species&&j.trait===trait;})) return fail('Cancel the existing splice experiment first');
+      if (S.money<price) return fail('Not enough money');
+      list.push(trait);
+      spend(price,'research');
+      bus.emit('research');
+      return okr(price);
+    },
     contractSpecies: function (species) { return !!tradeSpecies(SP[species]) && Number.isFinite(S.research.genomes[species]); },
     reserveEscrow: function (amount) {
       if (!tradePrice(amount) || S.money < amount) return fail('Not enough money to fund escrow');
