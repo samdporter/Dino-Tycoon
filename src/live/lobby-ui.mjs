@@ -235,6 +235,9 @@ function updateSaleAnimals() {
     : kind === 'egg'
     ? (latest?.ownPark.s.research?.eggs || []).filter(e=>e.lineageId&&!e.guaranteed&&!e.waiting&&e.t>0)
         .map(e=>({id:e.id,name:e.species+' egg · '+e.genomeQ+'% · '+(e.traits.join(', ')||'No traits')+' · Egg '+e.id}))
+    : kind === 'stud'
+    ? animals.filter(a=>a.sex==='m'&&!a.baby&&a.enc&&!a.sick&&!a.injured&&a.health>0)
+        .map(a=>({id:a.id,name:a.name+' ('+a.species+') · Breeding service'}))
     : animals.map(a => ({id:a.id, name:a.name + ' (' + a.species + ')'}));
   const pedigrees=$('pedigree-list');
   if(pedigrees) {
@@ -283,23 +286,37 @@ async function refreshMarket() {
   for (const offer of offers) {
     const li = document.createElement('li');
     const title = document.createElement('strong');
-    title.textContent = offer.name + ' (' + offer.species + ')' + (offer.metadata?.degraded ? ' · Degraded' : '') + (offer.kind === 'genome' ? ' · '+offer.metadata.quality+'% complete' : offer.kind === 'egg' ? ' · '+offer.metadata.genomeQ+'% genome · '+(offer.metadata.traits.join(', ')||'No traits')+' · '+Math.round(100*offer.metadata.chance)+'% hatch chance' : '');
+    title.textContent = offer.name + ' (' + offer.species + ')' + (offer.metadata?.degraded ? ' · Degraded' : '') + (offer.kind === 'genome' ? ' · '+offer.metadata.quality+'% complete' : offer.kind === 'egg' ? ' · '+offer.metadata.genomeQ+'% genome · '+(offer.metadata.traits.join(', ')||'No traits')+' · '+Math.round(100*offer.metadata.chance)+'% hatch chance' : offer.kind === 'stud' ? ' · '+offer.metadata.genomeQ+'% effective genome · Sire '+offer.metadata.lineageId : '');
     const detail = document.createElement('span');
     detail.textContent = offer.seller + ' · £' + offer.price.toLocaleString('en-GB');
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = offer.mine ? 'Cancel listing' : offer.kind === 'genome' ? 'Buy genome licence' : offer.kind === 'amber' ? 'Buy amber' : offer.kind === 'egg' ? 'Buy egg' : 'Buy dinosaur';
+    button.textContent = offer.mine ? 'Cancel listing' : offer.kind === 'genome' ? 'Buy genome licence' : offer.kind === 'amber' ? 'Buy amber' : offer.kind === 'egg' ? 'Buy egg' : offer.kind === 'stud' ? 'Buy breeding service' : 'Buy dinosaur';
+    let femaleSelect, femaleLabel;
+    if(!offer.mine && offer.kind==='stud') {
+      femaleLabel=document.createElement('label');
+      femaleLabel.textContent='Your female ';
+      femaleSelect=document.createElement('select');
+      for(const a of (latest?.ownPark.s.animals||[]).filter(a=>a.species===offer.species&&a.sex==='f'&&!a.baby&&!a.pregnant&&a.enc&&!a.sick&&!a.injured)) {
+        const option=document.createElement('option');option.value=String(a.id);option.textContent=a.name;
+        femaleSelect.append(option);
+      }
+      femaleLabel.append(femaleSelect);
+    }
     button.addEventListener('click', () => run(async () => {
-      if (!offer.mine && !['amber','genome'].includes(offer.kind) && !tile) { status('Select a destination enclosure tile first.', true); return; }
+      if (!offer.mine && offer.kind==='stud' && !femaleSelect?.value) { status('No eligible female selected. Refresh the market after preparing one.',true);return; }
+      if (!offer.mine && !['amber','genome','stud'].includes(offer.kind) && !tile) { status('Select a destination enclosure tile first.', true); return; }
       if (!offer.mine && !confirm('Buy ' + offer.name + ' for £' + offer.price + ' in game currency?')) return;
       const result = await api.marketCommand(activeWorld, offer.mine
         ? {type:'cancel', offerId:offer.id}
-        : {type:'buy', offerId:offer.id, ...(['amber','genome'].includes(offer.kind) ? {} : {i:tile.i, j:tile.j})});
+        : {type:'buy', offerId:offer.id, ...(offer.kind==='stud' ? {femaleId:Number(femaleSelect.value)} : ['amber','genome'].includes(offer.kind) ? {} : {i:tile.i, j:tile.j})});
       if (result.ownPark) applySnapshot(result);
       status(offer.mine ? 'Listing cancelled.' : 'Purchase completed and both parks saved.');
       await refreshMarket();
     }));
-    li.append(title, detail, button);
+    li.append(title,detail);
+    if(femaleLabel)li.append(femaleLabel);
+    li.append(button);
     list.append(li);
   }
 }
@@ -312,7 +329,7 @@ $('sale-form').addEventListener('submit', event => {
   const price = Number(new FormData(event.currentTarget).get('price'));
   if (!assetId) { status('Select an asset to list.', true); return; }
   run(async () => {
-    await api.marketCommand(activeWorld, kind === 'genome' ? {type:'listGenome', species:assetId, price} : kind === 'amber' ? {type:'listAmber', sampleId:assetId, price} : kind === 'egg' ? {type:'listEgg', eggId:assetId, price} : {type:'list', animalId:assetId, price});
+    await api.marketCommand(activeWorld, kind === 'genome' ? {type:'listGenome', species:assetId, price} : kind === 'amber' ? {type:'listAmber', sampleId:assetId, price} : kind === 'egg' ? {type:'listEgg', eggId:assetId, price} : kind === 'stud' ? {type:'listStud',animalId:assetId,price} : {type:'list', animalId:assetId, price});
     status('Asset listed for sale.');
     event.target.elements.price.value = '';
     await refreshMarket();
