@@ -59,7 +59,7 @@
       <p id="park-members"></p>
       <details id="geography-panel" class="market-section">
         <summary>World map &amp; transport</summary>
-        <p class="notice">Distances affect the cost of transporting dinosaurs, eggs and amber. Delivery is currently immediate.</p>
+        <p class="notice">Distances affect the cost and delivery time of dinosaurs, eggs and amber.</p>
         <svg id="world-map" viewBox="0 0 1000 1000" role="img" aria-label="World map with regional hubs and player parks"></svg>
         <ul id="world-locations"></ul>
       </details>
@@ -92,6 +92,12 @@
       </form>
       <button id="toggle-open" class="secondary">Open / close park</button>
       <button id="refresh-park" class="secondary">Refresh park</button>
+      <details id="shipments-panel" class="market-section">
+        <summary>Freight &amp; carriage jobs</summary>
+        <p>Purchased cargo travels in real time. Select a suitable enclosure tile before collecting eggs or dinosaurs. Accept carriage jobs to earn part of the freight fee.</p>
+        <button id="refresh-shipments" class="secondary">Refresh freight board</button>
+        <ul id="shipment-list"></ul>
+      </details>
       <section class="market-section" id="research-panel">
         <h3>Research laboratory</h3>
         <p id="research-summary"></p>

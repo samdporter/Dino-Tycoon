@@ -6541,11 +6541,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       bus.emit('research');
       return { ok: true, sample: asset };
     },
-    receiveAmber: function (sample, price) {
-      if (!tradePrice(price) || !sample || !SITE[sample.site] || !Number.isInteger(sample.grade) ||
+    receiveAmber: function (sample, price, prepaid) {
+      if ((!tradePrice(price) && !(prepaid === true && price === 0 && S.liveIdentity)) || !sample || !SITE[sample.site] || !Number.isInteger(sample.grade) ||
           sample.grade < 1 || sample.grade > 3 || !Number.isInteger(sample.day) || sample.day < 0)
         return fail('Invalid amber sample');
-      if (S.money < price) return fail('Not enough money');
+      if (price > 0 && S.money < price) return fail('Not enough money');
       if (S.research.samples.length >= sampleCap()) return fail('The sample store is full');
       var asset = { id: newId(), site: sample.site, grade: sample.grade, day: sample.day, degraded: !!sample.degraded };
       S.research.samples.push(asset);
@@ -6609,14 +6609,14 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       bus.emit('research');
       return { ok: true, egg: asset };
     },
-    receiveEgg: function (egg, i, j, price) {
+    receiveEgg: function (egg, i, j, price, prepaid) {
       var sp = egg && SP[egg.species], R = S.research;
-      if (!tradePrice(price) || !tradeSpecies(sp) || typeof egg.lineageId !== 'string' ||
+      if ((!tradePrice(price) && !(prepaid === true && price === 0 && S.liveIdentity)) || !tradeSpecies(sp) || typeof egg.lineageId !== 'string' ||
           !Number.isFinite(egg.genomeQ) || egg.genomeQ < 50 || egg.genomeQ > 100 ||
           !Array.isArray(egg.traits) || egg.traits.some(function (t) { return !Object.prototype.hasOwnProperty.call(TR,t); }) ||
           !(egg.chance > 0 && egg.chance <= 1) || !(egg.t > 0 && egg.t <= egg.total) || !Number.isFinite(egg.total))
         return fail('Invalid egg');
-      if (S.money < price) return fail('Not enough money');
+      if (price > 0 && S.money < price) return fail('Not enough money');
       if (!RT.hatcheries.length || R.eggs.length >= RT.hatcheries.length * RC.eggSlots)
         return fail('A connected hatchery with a free egg slot is required');
       if (!Number.isInteger(i) || !Number.isInteger(j) || !Z.inb(i,j) || !inMap(i,j)) return fail('Outside your land');
@@ -6641,10 +6641,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       earn(price, 'animals');
       return { ok: true, animal: animal };
     },
-    receive: function (animal, i, j, price) {
+    receive: function (animal, i, j, price, prepaid) {
       var sp = animal && SP[animal.species];
-      if (!tradePrice(price) || !tradeSpecies(sp)) return fail('Invalid trade');
-      if (S.money < price) return fail('Not enough money');
+      if ((!tradePrice(price) && !(prepaid === true && price === 0 && S.liveIdentity)) || !tradeSpecies(sp)) return fail('Invalid trade');
+      if (price > 0 && S.money < price) return fail('Not enough money');
       if (!Number.isInteger(i) || !Number.isInteger(j) || !Z.inb(i,j) || !inMap(i,j)) return fail('Outside your land');
       var t = i + j * N, spot = animalSpotCheck(sp, t);
       if (spot) return fail(spot);

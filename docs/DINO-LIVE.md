@@ -269,3 +269,12 @@ Physical market purchases include a buyer-paid NPC freight charge. The distance 
 Delivery is immediate. Hubs are landmarks, not yet route nodes or player businesses. Excavation sites, regional bonuses, selectable locations, real-time shipments, capacity, third-party carriers, insurance and visits remain future work. Dashed map lines are illustrative distance paths, not existing roads.
 
 The hosted migration and rollback fixture for freight settlement passed. Run `node --test tests/live-geography.test.cjs` for focused geography and runtime coverage. Full application regressions remain outstanding.
+
+
+## Persistent freight and carriage
+
+Physical purchases now dispatch cargo instead of inserting it immediately into the buyer's park. The buyer pays the listing price and freight at dispatch, the seller receives the price, and the asset is held in a private database shipment record. Arrival takes 2 minutes plus 1 minute per started 100 km, measured using database UTC time. Offline parks do not need to be running for transport to arrive. The buyer collects arrived cargo into a suitable enclosure or sample store; capacity and access are checked at collection, not reserved at dispatch. Failed collection leaves the asset in storage without additional payment. Eggs, amber and dinosaurs retain the state captured at dispatch; transit and storage do not advance biological time. Genome licences and breeding services remain immediate.
+
+A third world member can accept an unassigned carriage job before arrival, up to three simultaneously travelling shipments. The carrier receives half the freight fee (rounded down) on claiming payment after arrival, independently of buyer collection. Unassigned cargo uses NPC freight, and the remaining fee is a currency sink. This is a first transport business mechanic, not a physical vehicle simulation: carrier location, vehicle costs, route planning, insurance and service failures are not yet modelled. No cancellation, cargo expiry, membership deletion settlement or automatic collection is implemented. Shipment status and public carriage terms are visible to relevant parties; cargo itself is never sent to other clients.
+
+The migration was applied to Dino-Live; the rollback fixture verifies amber custody, deadline checks, fee tampering, carrier consent and payout. Full engine and browser regressions remain outstanding.

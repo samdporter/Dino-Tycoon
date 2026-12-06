@@ -280,6 +280,37 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_world: worldId, p_seller: sellerId, p_offer: offerId
       });
     },
+    async listShipments(worldId,actorId,now) {
+      if(!uuid.test(worldId)||!uuid.test(actorId))throw new LobbyError(400,'Invalid ID');
+      const select='id,seller_id,buyer_id,kind,price,fee,km,arrives_at,collected_at,carrier_id,carrier_paid_at';
+      const query=new URLSearchParams({world_id:'eq.'+worldId,select,
+        or:'(seller_id.eq.'+actorId+',buyer_id.eq.'+actorId+',carrier_id.eq.'+actorId+',and(carrier_id.is.null,arrives_at.gt.'+now+'))',
+        order:'arrives_at.desc',limit:'400'});
+      return request('/rest/v1/live_shipments?'+query,serverHeaders);
+    },
+    async getShipment(worldId,buyerId,shipmentId) {
+      if(![worldId,buyerId,shipmentId].every(id=>uuid.test(id)))throw new LobbyError(400,'Invalid ID');
+      const query=new URLSearchParams({world_id:'eq.'+worldId,buyer_id:'eq.'+buyerId,id:'eq.'+shipmentId,select:'id,kind,cargo,arrives_at,collected_at'});
+      return (await request('/rest/v1/live_shipments?'+query,serverHeaders))[0]||null;
+    },
+    async dispatchShipment(worldId,buyerId,offerId,revision,ticks,parks,cargo,fee) {
+      return request('/rest/v1/rpc/live_dispatch_shipment',serverHeaders,{
+        p_world:worldId,p_buyer:buyerId,p_offer:offerId,p_revision:revision,p_ticks:ticks,p_parks:parks,p_cargo:cargo,p_fee:fee
+      });
+    },
+    async collectShipment(worldId,buyerId,shipmentId,revision,ticks,parks,newId) {
+      return request('/rest/v1/rpc/live_collect_shipment',serverHeaders,{
+        p_world:worldId,p_buyer:buyerId,p_shipment:shipmentId,p_revision:revision,p_ticks:ticks,p_parks:parks,p_new_asset:newId
+      });
+    },
+    async takeCarriage(worldId,actorId,shipmentId) {
+      return request('/rest/v1/rpc/live_take_carriage',serverHeaders,{p_world:worldId,p_actor:actorId,p_shipment:shipmentId});
+    },
+    async payCarriage(worldId,actorId,shipmentId,revision,ticks,parks) {
+      return request('/rest/v1/rpc/live_pay_carriage',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_shipment:shipmentId,p_revision:revision,p_ticks:ticks,p_parks:parks
+      });
+    },
     async acceptFreightedOffer(worldId,buyerId,offerId,revision,ticks,parks,newAssetId,fee) {
       return request('/rest/v1/rpc/live_accept_freighted_sale',serverHeaders,{
         p_world:worldId,p_buyer:buyerId,p_offer:offerId,p_revision:revision,p_ticks:ticks,

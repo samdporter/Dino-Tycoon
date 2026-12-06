@@ -8,6 +8,7 @@ const {terms:patentTerms,checkSplice,stageLicence}=require('./patents.cjs');
 const {loanTerms}=require('./loans.cjs');
 const {companyTerms}=require('./companies.cjs');
 const {worldMap,freightQuote}=require('./geography.cjs');
+const {quote:shippingQuote,stageDispatch,stageCollection,shipmentView}=require('./shipments.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -362,6 +363,42 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         return {contractId:creating?result:input.contractId,...view(w,actor)};
       });
     },
+    async shipments(token,id) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        const rows=await store.listShipments(id,actor,new Date(w.economicNow).toISOString());
+        return rows.map(row=>shipmentView(row,w.parks,actor,w.economicNow));
+      });
+    },
+    async shipmentCommand(token,id,input) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        if(typeof input.shipmentId!=='string'||!offerIdPattern.test(input.shipmentId)||!['collect','carry','pay'].includes(input.type))
+          throw new LobbyError(400,'Invalid shipment action');
+        await save(w);
+        try {
+          let accepted;
+          const parks=Object.fromEntries([...w.parks].map(([key,p])=>[key,JSON.parse(p.engine.checkpoint())]));
+          if(input.type==='collect') {
+            const shipment=await store.getShipment(id,actor,input.shipmentId);
+            if(!shipment||shipment.collected_at||Date.parse(shipment.arrives_at)>w.economicNow)
+              throw new LobbyError(409,'Shipment is not ready for collection');
+            const staged=stageCollection({buyer:w.parks.get(actor).engine,shipment,input,makePark});
+            parks[actor]=JSON.parse(staged.buyer.checkpoint());
+            accepted=await store.collectShipment(id,actor,input.shipmentId,w.revision,w.ticks,parks,staged.newId);
+          } else if(input.type==='carry') {
+            accepted=await store.takeCarriage(id,actor,input.shipmentId);
+          } else {
+            accepted=await store.payCarriage(id,actor,input.shipmentId,w.revision,w.ticks,parks);
+          }
+          if(!accepted)throw new LobbyError(409,'Shipment action rejected. Refresh the freight board.');
+          worlds.delete(id);
+          return {shipmentId:input.shipmentId,...view(await open(id,actor),actor)};
+        } catch(error){worlds.delete(id);throw error;}
+      });
+    },
     async market(token, id) {
       const actor = await store.authenticate(token);
       return serial(id, async () => {
@@ -371,7 +408,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           id: o.id, seller: w.parks.get(o.seller_id).name, mine: o.seller_id === actor,
           species: o.species, name: o.animal_name, price: o.price,
           ...(store.acceptFreightedOffer && !['genome','stud'].includes(o.asset_kind) && o.seller_id!==actor
-            ? {freight:freightQuote(id,o.seller_id,actor,o.asset_kind||'dinosaur')} : {}),
+            ? {freight:(store.dispatchShipment?shippingQuote:freightQuote)(id,o.seller_id,actor,o.asset_kind||'dinosaur')} : {}),
           ...(['amber','genome','egg','stud'].includes(o.asset_kind) ? { kind: o.asset_kind, metadata: o.asset_metadata } : {})
         }));
       });
@@ -481,6 +518,17 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         const stud = offer.asset_kind === 'stud';
         const freight=store.acceptFreightedOffer?freightQuote(id,offer.seller_id,actor,offer.asset_kind||'dinosaur'):null;
         if(freight && input.freightFee!==freight.fee) throw new LobbyError(409,'Freight quote changed. Refresh the market.');
+        if(freight&&store.dispatchShipment) {
+          await save(w);
+          const staged=stageDispatch({seller:w.parks.get(offer.seller_id).engine,buyer:w.parks.get(actor).engine,offer,freight,makePark});
+          const parks=Object.fromEntries([...w.parks].map(([key,p])=>[key,JSON.parse((key===actor?staged.buyer:key===offer.seller_id?staged.seller:p.engine).checkpoint())]));
+          try {
+            if(!await store.dispatchShipment(id,actor,offer.id,w.revision,w.ticks,parks,staged.cargo,freight.fee))
+              throw new LobbyError(409,'Dispatch rejected. Refresh the market.');
+            worlds.delete(id);
+            return {shipmentId:offer.id,...view(await open(id,actor),actor)};
+          } catch(error){worlds.delete(id);throw error;}
+        }
         if (!amber && !genome && !stud && (!Number.isInteger(input.i) || !Number.isInteger(input.j))) {
           throw new LobbyError(400, 'Select an enclosure tile');
         }

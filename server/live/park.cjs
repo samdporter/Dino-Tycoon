@@ -74,6 +74,9 @@ function createPark({ seed, save, identity } = {}) {
     receiveStud: (sire, femaleId, price) => copy(z.LiveTransfer.receiveStud(sire, femaleId, price)),
     releaseEgg: (eggId, price) => copy(z.LiveTransfer.releaseEgg(eggId, price)),
     receiveEgg: (egg, i, j, price) => copy(z.LiveTransfer.receiveEgg(egg, i, j, price)),
+    receiveShipment: (kind,cargo,i,j) => copy(kind==='amber'?z.LiveTransfer.receiveAmber(cargo,0,true):
+      kind==='egg'?z.LiveTransfer.receiveEgg(cargo,i,j,0,true):
+      kind==='dinosaur'?z.LiveTransfer.receive(cargo,i,j,0,true):{ok:false,msg:'Invalid cargo'}),
     releaseAmber: (sampleId, price) => copy(z.LiveTransfer.releaseAmber(sampleId, price)),
     receiveAmber: (sample, price) => copy(z.LiveTransfer.receiveAmber(sample, price)),
     releaseForSale: (animalId, price) => copy(z.LiveTransfer.release(animalId, price)),
