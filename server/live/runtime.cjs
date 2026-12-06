@@ -9,6 +9,7 @@ const {loanTerms}=require('./loans.cjs');
 const {companyTerms}=require('./companies.cjs');
 const {worldMap,freightQuote}=require('./geography.cjs');
 const visits=require('./visits.cjs');
+const industry=require('./industry.cjs');
 const {quote:shippingQuote,stageDispatch,stageCollection,shipmentView}=require('./shipments.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -114,7 +115,8 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
   }
   function view(w, actor) {
     const p = w.parks.get(actor);
-    return { worldId: w.id, name: w.name, parkName: p.name, ticks: w.ticks,
+    const industryById=new Map([...w.parks].map(([id,park])=>[id,park.engine.industry?.()]));
+    return { industry:industryById.get(actor),industryDirectory:industry.directory(w,actor,industryById),worldId: w.id, name: w.name, parkName: p.name, ticks: w.ticks,
       members: [...w.parks.values()].map(p => p.name),
       geography: worldMap(w.id,w.parks,actor),
       visitSettings:p.engine.visitSettings?.(),
@@ -382,7 +384,16 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       return serial(id,async()=>{
         const w=await open(id,actor);
         const rows=await store.listShipments(id,actor,new Date(w.economicNow).toISOString());
-        return rows.map(row=>shipmentView(row,w.parks,actor,w.economicNow));
+        const info=w.parks.get(actor).engine.industry?.();
+        if(!store.takeIndustrialCarriage||!info)return rows.map(row=>shipmentView(row,w.parks,actor,w.economicNow));
+        const active=await store.countActiveCarriage(id,actor,new Date(w.economicNow).toISOString());
+        const balance=JSON.parse(w.parks.get(actor).engine.checkpoint()).s.money;
+        return rows.map(row=>{
+          const view=shipmentView(row,w.parks,actor,w.economicNow);
+          if(!view.canCarry)return view;
+          const terms=industry.carriageTerms(info,row,active,balance);
+          return {...view,canCarry:!terms.reason,carriageCost:terms.cost,carriageProfit:terms.profit,carriageBlocked:terms.reason};
+        });
       });
     },
     async shipmentCommand(token,id,input) {
@@ -403,7 +414,18 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
             parks[actor]=JSON.parse(staged.buyer.checkpoint());
             accepted=await store.collectShipment(id,actor,input.shipmentId,w.revision,w.ticks,parks,staged.newId);
           } else if(input.type==='carry') {
-            accepted=await store.takeCarriage(id,actor,input.shipmentId);
+            if(store.takeIndustrialCarriage){
+              const engine=w.parks.get(actor).engine;
+              const rows=await store.listShipments(id,actor,new Date(w.economicNow).toISOString());
+              const row=rows.find(s=>s.id===input.shipmentId);
+              if(!row||!shipmentView(row,w.parks,actor,w.economicNow).canCarry)throw new LobbyError(409,'Carriage job is unavailable.');
+              const active=await store.countActiveCarriage(id,actor,new Date(w.economicNow).toISOString());
+              const terms=industry.requireCarriage(engine.industry(),row,active,JSON.parse(engine.checkpoint()).s.money);
+              if(input.carriageCost!==terms.cost)throw new LobbyError(409,'Operating cost quote changed. Refresh the freight board.');
+              // The SQL function checks the actor checkpoint against the committed revision.
+              w.dirty=true;await save(w);
+              accepted=await store.takeIndustrialCarriage(id,actor,input.shipmentId,w.revision,w.ticks,terms.capacity,terms.cost,parks);
+            }else accepted=await store.takeCarriage(id,actor,input.shipmentId);
           } else {
             accepted=await store.payCarriage(id,actor,input.shipmentId,w.revision,w.ticks,parks);
           }

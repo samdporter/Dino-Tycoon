@@ -4988,7 +4988,17 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function eqLevel(id) { var R = S.research; return R && R.equipment[id] || 0; }
   function scientists() { var o = []; for (var k = 0; k < S.staff.length; k++) if (S.staff[k].type === 'scientist') o.push(S.staff[k]); return o; }
   function labCapacity() { return RT.labs.length * (RC.labCap + eqLevel('lab_bench')); }
-  function sampleCap() { return RC.baseSampleCap + RC.cryoCap * eqLevel('cryo_store'); }
+  function sampleCap() {
+    var bonus = 0;
+    if (Z.LiveIndustry && S && S.objects && Z.Power) {
+      for (var k = 0; k < S.objects.length; k++) {
+        var o = S.objects[k];
+        if (o.type === 'live_cold_store' && buildingConnected(o) && (Z.Power.objectInfo(o.id) || {}).powered)
+          bonus += Z.LiveIndustry.sampleBonus;
+      }
+    }
+    return RC.baseSampleCap + RC.cryoCap * eqLevel('cryo_store') + bonus;
+  }
   function labOnline() { return RT.labs.length > 0 && S.research.labOffline <= 0 && !(Z.Power && Z.Power.labDown()); }   // power package: no power, no lab
   function rlog(text, kind, toast) {
     var R = S.research; R.log.push({ day: S.day, text: text, kind: kind || 'info' }); if (R.log.length > 60) R.log.shift();

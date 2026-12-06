@@ -9,11 +9,13 @@ import { createCompanyPanel } from './companies-ui.mjs';
 import { createGeographyPanel } from './geography-ui.mjs';
 import { createShipmentPanel } from './shipments-ui.mjs';
 import { createVisitPanel } from './visits-ui.mjs';
+import { createIndustryPanel } from './industry-ui.mjs';
 
 const api = createApi(config);
 const geographyPanel=createGeographyPanel();
 const shipmentPanel=createShipmentPanel({run,getWorld:()=>activeWorld,getTile:()=>tile,api,applySnapshot,status});
 const $ = id => document.getElementById(id);
+const industryPanel=createIndustryPanel({run,sendCommand,status});
 const visitPanel=createVisitPanel({run,getWorld:()=>activeWorld,getTile:()=>tile,api,sendCommand,status});
 const researchPanel = createResearchPanel(action => run(() => sendCommand(action)));
 const contractPanel = createContractPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
@@ -103,6 +105,7 @@ function applySnapshot(snapshot) {
   companyPanel.update(snapshot);
   geographyPanel.update(snapshot.geography);
   visitPanel.update(snapshot);
+  industryPanel.update(snapshot);
   sendSnapshot();
 }
 function leavePark() {
@@ -118,6 +121,7 @@ function leavePark() {
   geographyPanel.update(null);
   shipmentPanel.clear();
   visitPanel.clear();
+  industryPanel.update(null);
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();

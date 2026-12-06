@@ -14,6 +14,9 @@ export function createShipmentPanel({run,getWorld,getTile,api,applySnapshot,stat
       detail.textContent=row.status+' · '+row.km+' km · Arrival '+new Date(row.arrival).toLocaleString()+
         ' · '+(row.carrier||'NPC freight')+' · £'+row.fee+' freight'+(row.role==='carrier'?' · £'+row.reward+' reward':'');
       li.append(title,detail);
+      if(row.carriageCost!==undefined){
+        const terms=document.createElement('p');terms.textContent='Operating cost £'+row.carriageCost+' · Expected profit £'+row.carriageProfit+(row.carriageBlocked?' · '+row.carriageBlocked:'');li.append(terms);
+      }
       const type=row.canCollect?'collect':row.canCarry?'carry':row.canPay?'pay':null;
       if(type) {
         const button=document.createElement('button');button.type='button';
@@ -21,7 +24,7 @@ export function createShipmentPanel({run,getWorld,getTile,api,applySnapshot,stat
         button.addEventListener('click',()=>run(async()=>{
           const tile=getTile();
           if(type==='collect'&&row.kind!=='amber'&&!tile){status('Select a destination enclosure tile first.',true);return;}
-          const result=await api.shipmentCommand(world,{type,shipmentId:row.id,...(type==='collect'&&tile?{i:tile.i,j:tile.j}:{})});
+          const result=await api.shipmentCommand(world,{type,shipmentId:row.id,...(type==='carry'&&row.carriageCost!==undefined?{carriageCost:row.carriageCost}:{}),...(type==='collect'&&tile?{i:tile.i,j:tile.j}:{})});
           applySnapshot(result);
           status(type==='collect'?'Cargo collected.':type==='carry'?'Carriage accepted.':'Carriage payment received.');
           await refresh();

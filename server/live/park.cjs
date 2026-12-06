@@ -5,11 +5,12 @@ const vm = require('node:vm');
 const { randomUUID } = require('node:crypto');
 const { researchCommand, researchView } = require('./research.cjs');
 const visits=require('./visits.cjs');
+const industry=require('./industry.cjs');
 const root = path.resolve(__dirname, '../..');
-const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'live-park.html'), 'utf8');
 const scripts = [...html.matchAll(/<script defer src="(src\/[^"]+)"/g)]
   .map(([, file]) => file)
-  .filter(file => /^(00|10|19|2\d\w?)-/.test(path.basename(file)) || file.endsWith('-config.js'))
+  .filter(file => /^(00|10|19|2\d\w?)-/.test(path.basename(file)) || file.endsWith('-config.js') || file.endsWith('/industry-data.js'))
   .map(file => new vm.Script(fs.readFileSync(path.join(root, file), 'utf8'), { filename: file }));
 
 // Contexts isolate the existing Z namespace and its closure state between parks.
@@ -55,6 +56,7 @@ function createPark({ seed, save, identity } = {}) {
       animals: publicItems(z.DATA.animals.filter(a => !a.modern))
     }),
     research: () => copy(researchView(z)),
+    industry: () => copy(industry.view(z)),
     visitSettings: () => copy(visits.settings(z.state)),
     visitorScene: () => copy(visits.scene(z)),
     tick(seconds) {
@@ -88,6 +90,9 @@ function createPark({ seed, save, identity } = {}) {
     command(action) {
       if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('Invalid command');
       switch (action.type) {
+        case 'buyFreightVehicle':
+        case 'advertiseIndustry':
+          return copy(industry.command(z,action));
         case 'setVisitAccess':
         case 'setVisitRestriction':
           return visits.changeSettings(z.state,action,z.Sim.inMap);

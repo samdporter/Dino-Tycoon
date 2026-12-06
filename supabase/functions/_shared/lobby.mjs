@@ -309,6 +309,16 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_world:worldId,p_buyer:buyerId,p_shipment:shipmentId,p_revision:revision,p_ticks:ticks,p_parks:parks,p_new_asset:newId
       });
     },
+    async countActiveCarriage(worldId,actorId,now) {
+      if(!uuid.test(worldId)||!uuid.test(actorId))throw new LobbyError(400,'Invalid ID');
+      const query=new URLSearchParams({world_id:'eq.'+worldId,carrier_id:'eq.'+actorId,arrives_at:'gt.'+now,select:'id',limit:'21'});
+      return (await request('/rest/v1/live_shipments?'+query,serverHeaders)).length;
+    },
+    async takeIndustrialCarriage(worldId,actorId,shipmentId,revision,ticks,capacity,cost,parks) {
+      return request('/rest/v1/rpc/live_take_industrial_carriage',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_shipment:shipmentId,p_revision:revision,p_ticks:ticks,p_capacity:capacity,p_cost:cost,p_parks:parks
+      });
+    },
     async takeCarriage(worldId,actorId,shipmentId) {
       return request('/rest/v1/rpc/live_take_carriage',serverHeaders,{p_world:worldId,p_actor:actorId,p_shipment:shipmentId});
     },
