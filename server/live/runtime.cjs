@@ -3,6 +3,7 @@ const { createPark } = require('./park.cjs');
 const { LobbyError } = require('./lobby.cjs');
 const { stageDinosaurSale, stageAmberSale, stageGenomeSale } = require('./trade.cjs');
 const { stageContract, uuid: contractIdPattern } = require('./contracts.cjs');
+const {terms:consortiumTerms,stageImport}=require('./consortium.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -135,6 +136,35 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         w.dirty = true;
         await save(w);
         return { result, ...view(w, actor) };
+      });
+    },
+    async consortium(token,id) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        await open(id,actor);
+        return store.consortiumView(id,actor);
+      });
+    },
+    async consortiumCommand(token,id,input) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        const action=consortiumTerms(input);
+        await save(w);
+        let parks=null;
+        if(action.type==='publish'&&!w.parks.get(actor).engine.contractSpecies(action.species))
+          throw new LobbyError(409,'Species unavailable for sharing');
+        if(action.type==='import') parks=stageImport({world:w,actor,action,
+          view:await store.consortiumView(id,actor),makePark});
+        try {
+          const groupId=await store.consortiumAction(id,actor,w.revision,action,parks);
+          if(!groupId) throw new LobbyError(409,'Consortium action rejected');
+          if(['contribute','grant','import'].includes(action.type)) {
+            worlds.delete(id);
+            return {groupId,...view(await open(id,actor),actor)};
+          }
+          return {groupId,...view(w,actor)};
+        } catch(error) {worlds.delete(id);throw error;}
       });
     },
     async contracts(token,id) {
