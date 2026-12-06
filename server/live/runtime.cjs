@@ -2,6 +2,7 @@ const { randomInt } = require('node:crypto');
 const { createPark } = require('./park.cjs');
 const { LobbyError } = require('./lobby.cjs');
 const { stageDinosaurSale, stageAmberSale, stageGenomeSale } = require('./trade.cjs');
+const { stageContract, uuid: contractIdPattern } = require('./contracts.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -116,6 +117,53 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         w.dirty = true;
         await save(w);
         return { result, ...view(w, actor) };
+      });
+    },
+    async contracts(token,id) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        const rows=await store.listContracts(id,actor);
+        return rows.filter(c=>c.status==='open'||c.customer_id===actor||c.provider_id===actor).map(c=>({
+          id:c.id,species:c.species,target:c.target,reward:c.reward,status:c.status,
+          customer:w.parks.get(c.customer_id)?.name||'Former member',
+          provider:c.provider_id?(w.parks.get(c.provider_id)?.name||'Former member'):null,
+          mine:c.customer_id===actor,assigned:c.provider_id===actor,
+          minutesLeft:Math.max(0,(c.deadline_ticks-w.ticks)/1200)
+        }));
+      });
+    },
+    async contractCommand(token,id,input) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        const creating=input.type==='create';
+        if(!creating && (typeof input.contractId!=='string'||!contractIdPattern.test(input.contractId)))
+          throw new LobbyError(400,'Invalid contract ID');
+        const contract=creating?null:await store.getContract(id,input.contractId);
+        // Flush the clock and finances first so escrow deltas are relative to
+        // the same durable revision that the database will validate.
+        await save(w);
+        const {staged,terms}=stageContract({world:w,actor,input,contract,makePark});
+        const parks=Object.fromEntries([...w.parks].map(([key,p])=>
+          [key,JSON.parse((staged.get(key)||p.engine).checkpoint())]));
+        let result;
+        try {
+          result=creating
+            ? await store.createContract(id,actor,w.revision,w.ticks,terms,parks)
+            : await store.transitionContract(id,actor,input.contractId,input.type,w.revision,w.ticks,parks);
+          if(!result) throw new LobbyError(409,'Contract changed or limit reached. Refresh contracts.');
+        } catch(error) {
+          worlds.delete(id);
+          throw error;
+        }
+        if(staged.size) {
+          for(const [key,engine] of staged) w.parks.get(key).engine=engine;
+          w.revision++;
+          w.lastSaved=now();
+          w.dirty=false;
+        }
+        return {contractId:creating?result:input.contractId,...view(w,actor)};
       });
     },
     async market(token, id) {
