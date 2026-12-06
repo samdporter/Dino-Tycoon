@@ -73,6 +73,17 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
   }
 
   return Object.freeze({
+    // Internal server methods; the public lobby transport does not expose these.
+    authenticate: actor,
+    async loadWorld(id) {
+      if (!uuid.test(id)) throw new LobbyError(400, 'Invalid world ID');
+      return request('/rest/v1/rpc/live_load_world', serverHeaders, { p_world: id });
+    },
+    async commitWorld(id, revision, ticks, parks) {
+      return request('/rest/v1/rpc/live_commit_world', serverHeaders, {
+        p_world: id, p_revision: revision, p_ticks: ticks, p_parks: parks
+      });
+    },
     async list(token) {
       const userId = await actor(token);
       const params = new URLSearchParams({
