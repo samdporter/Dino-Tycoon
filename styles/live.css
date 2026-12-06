@@ -36,3 +36,8 @@ button:disabled{opacity:.55;cursor:default}
 #park form{margin:16px 0;padding-top:12px;border-top:1px solid var(--line)}
 select{font:inherit;color:var(--paper);background:#152219;border:1px solid var(--line);min-height:44px;border-radius:8px;padding:9px 12px}
 #world-list button{margin-top:8px}
+
+.market-section{padding:14px;margin:20px 0 0}
+#market-list{list-style:none;padding:0}
+#market-list li{border-top:1px solid var(--line);padding:12px 0;display:grid;gap:8px}
+#market-list li span{color:var(--muted)}
