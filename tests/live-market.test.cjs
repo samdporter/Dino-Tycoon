@@ -22,6 +22,10 @@ function setup() {
       return true;
     },
     listOffers: async () => offer ? [structuredClone(offer)] : [],
+    listReceipts: async () => receipt ? [{
+      id:offerId,seller_id:'a',buyer_id:receipt.buyer,species:'dryosaurus',
+      animal_name:'Fern',price:receipt.price,closed_at:'2026-01-01T00:00:00Z'
+    }] : [],
     getOffer: async (world,requested) => offer?.id === requested ? structuredClone(offer) : null,
     createOffer: async (world,seller,revision,animal,price) => {
       if (offer || revision !== row.revision) return null;
@@ -88,6 +92,13 @@ test('world members can list and purchase once; stored price overrides client pr
   assert.equal(row.members.reduce((sum,m)=>sum+m.checkpoint.s.animals.length,0),1);
   assert.equal(receipt().price,250);
   assert.deepEqual(await runtime.market('a',id),[]);
+  const sold = await runtime.receipts('a',id);
+  const bought = await runtime.receipts(receipt().buyer,id);
+  assert.equal(sold[0].direction,'sold');
+  assert.equal(bought[0].direction,'bought');
+  assert.equal(bought[0].counterparty,'Seller');
+  assert.deepEqual(await runtime.receipts(receipt().buyer === 'b' ? 'c' : 'b',id),[]);
+  await assert.rejects(runtime.receipts('outsider',id),{status:404});
 });
 
 test('a rejected atomic sale discards staged state; cancellation is seller-only', async () => {
