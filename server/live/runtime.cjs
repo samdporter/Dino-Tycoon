@@ -151,6 +151,14 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         const w=await open(id,actor);
         const action=consortiumTerms(input);
         await save(w);
+        if(['proposeGrant','proposeLeader','vote'].includes(action.type)) {
+          try {
+            const proposalId=await store.governanceAction(id,actor,w.revision,action);
+            if(!proposalId) throw new LobbyError(409,'Governance action rejected');
+            worlds.delete(id);
+            return {proposalId,...view(await open(id,actor),actor)};
+          } catch(error) {worlds.delete(id);throw error;}
+        }
         let parks=null;
         if(action.type==='publish'&&!w.parks.get(actor).engine.contractSpecies(action.species))
           throw new LobbyError(409,'Species unavailable for sharing');
