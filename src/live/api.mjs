@@ -22,6 +22,10 @@ export function createApi(config, fetchImpl = fetch) {
   }
   const auth = (path, options) => request(config.supabaseUrl + '/auth/v1/' + path, options);
   const lobby = (path, options = {}) => request(config.lobbyUrl + path, { ...options, authenticated: true });
+  const simulation = (id, suffix = '', options = {}) => {
+    if (!config.simulationUrl) throw new Error('The simulation server is not connected yet.');
+    return request(config.simulationUrl + '/worlds/' + encodeURIComponent(id) + '/park' + suffix, { ...options, authenticated: true });
+  };
   return {
     async signIn(email, password) {
       const data = await auth('token?grant_type=password', { method: 'POST', body: { email, password } });
@@ -39,6 +43,8 @@ export function createApi(config, fetchImpl = fetch) {
     clear() { token = null; },
     list: () => lobby('/worlds'),
     create: body => lobby('/worlds', { method: 'POST', body }),
-    join: body => lobby('/worlds/join', { method: 'POST', body })
+    join: body => lobby('/worlds/join', { method: 'POST', body }),
+    snapshot: id => simulation(id),
+    command: (id, body) => simulation(id, '/command', { method: 'POST', body })
   };
 }
