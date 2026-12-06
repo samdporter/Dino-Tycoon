@@ -92,6 +92,13 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
     async consortiumView(worldId, actorId) {
       return request('/rest/v1/rpc/live_consortium_view',serverHeaders,{p_world:worldId,p_actor:actorId});
     },
+    async governanceAction(worldId, actorId, revision, action) {
+      return request('/rest/v1/rpc/live_governance_action',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_revision:revision,p_group:action.groupId,
+        p_action:action.type,p_proposal:action.proposalId??null,p_target:action.target??null,
+        p_amount:action.amount??null,p_vote:action.approve??null
+      });
+    },
     async consortiumAction(worldId, actorId, revision, action, parks=null) {
       return request('/rest/v1/rpc/live_consortium_action',serverHeaders,{
         p_world:worldId,p_actor:actorId,p_revision:revision,p_action:action.type,
