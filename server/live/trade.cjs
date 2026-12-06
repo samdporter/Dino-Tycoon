@@ -42,4 +42,20 @@ function stageAmberSale({ seller, buyer, offer, makePark = createPark }) {
     receipt: { kind: 'amber', sample, price: offer.price,
       previousSampleId: offer.sampleId, newSampleId: received.id } };
 }
-module.exports = { stageDinosaurSale, stageAmberSale };
+function stageGenomeSale({ seller, buyer, offer, makePark = createPark }) {
+  if (!seller || !buyer || seller === buyer || !offer ||
+      typeof offer.species !== 'string' || !Number.isFinite(offer.quality) ||
+      offer.quality < 50 || offer.quality > 100 ||
+      !Number.isSafeInteger(offer.price) || offer.price < 1 || offer.price > 1000000) {
+    return { ok: false, msg: 'Invalid genome sale' };
+  }
+  const stagedSeller = makePark({ save: seller.checkpoint() });
+  const stagedBuyer = makePark({ save: buyer.checkpoint() });
+  const released = stagedSeller.licenseGenome(offer.species, offer.quality, offer.price);
+  if (!released.ok) return released;
+  const received = stagedBuyer.receiveGenome(offer.species, offer.quality, offer.price);
+  if (!received.ok) return received;
+  return { ok: true, seller: stagedSeller, buyer: stagedBuyer,
+    receipt: { kind: 'genome', species: offer.species, quality: received.quality, price: offer.price } };
+}
+module.exports = { stageDinosaurSale, stageAmberSale, stageGenomeSale };
