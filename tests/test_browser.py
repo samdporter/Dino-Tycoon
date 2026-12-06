@@ -1457,3 +1457,83 @@ def test_dino_live_research_panel(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_amber_market_without_destination_tile(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors, commands = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    origin = BASE.rstrip("/")
+    world_id = "00000000-0000-0000-0000-000000000001"
+    offer_id = "00000000-0000-0000-0000-000000000002"
+    state = {"money": 500, "staff": [], "animals": [], "open": False,
+             "ticketPrice": 10, "research": {"samples": [
+                 {"id": 7, "site": "morrison", "grade": 2, "day": 1}
+             ]}}
+    snapshot = {"worldId": world_id, "name": "Test world", "parkName": "Lab",
+                "ticks": 0, "members": ["Lab", "Excavator"],
+                "ownPark": {"s": state}, "catalog": {}}
+    offers = [{"id": offer_id, "seller": "Excavator", "mine": False,
+               "name": "Amber · grade 3", "species": "morrison", "price": 100,
+               "kind": "amber", "metadata": {"site": "morrison", "grade": 3, "day": 1, "degraded": True}}]
+
+    def respond(route, data):
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        route.fulfill(status=200, headers=headers, json=data)
+
+    def mock_auth(route):
+        if "/auth/v1/token" in route.request.url:
+            return respond(route, {"access_token": "test-token", "user": {"email": "player@example.com"}})
+        return respond(route, [{"id": world_id, "name": "Test world", "parkName": "Lab", "maxPlayers": 8, "isHost": True}])
+
+    def mock_sim(route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return respond(route, {})
+        assert req.headers.get("authorization") == "Bearer test-token"
+        if req.url.endswith("/receipts"):
+            return respond(route, [])
+        if req.url.endswith("/park"):
+            return respond(route, snapshot)
+        if req.method == "GET":
+            return respond(route, offers)
+        action = req.post_data_json
+        commands.append(action)
+        if action["type"] == "listAmber":
+            return respond(route, {"offerId": "listed"})
+        if action["type"] == "buy":
+            offers.clear()
+            state["money"] -= 100
+            return respond(route, snapshot)
+        raise AssertionError(action)
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", mock_auth)
+    page.route("http://127.0.0.1:8787/**", mock_sim)
+    page.route(BASE + "live-park.html", lambda r: r.fulfill(status=200, content_type="text/html", body="<html></html>"))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_role("button", name="Open park").click()
+        page.get_by_role("button", name="Buy amber").wait_for()
+        page.locator("#sale-kind").select_option("amber")
+        page.locator("#sale-animal").select_option("7")
+        page.locator("#sale-form").get_by_label("Asking price").fill("125")
+        page.get_by_role("button", name="List for sale").click()
+        page.get_by_text("Asset listed for sale.", exact=True).wait_for()
+        assert commands[0] == {"type": "listAmber", "sampleId": 7, "price": 125}
+        assert page.locator("#tile").input_value() == ""
+        page.get_by_role("button", name="Buy amber").click()
+        page.get_by_text("Purchase completed and both parks saved.", exact=True).wait_for()
+        assert commands[1] == {"type": "buy", "offerId": offer_id}
+        assert "£400" in page.locator("#park-stats").inner_text()
+        assert not errors, errors
+    finally:
+        context.close()
