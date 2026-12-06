@@ -8,9 +8,17 @@ The server runs separate instances of the existing simulation. A world routes va
 
 The Supabase migration adds private worlds, membership and v2 park checkpoints. The lobby verifies Supabase Auth tokens before listing, creating or joining worlds. Only the server can access the database; invitation codes are generated randomly and stored as SHA-256 digests. Save the invitation when creating a world; rotation/recovery is not implemented yet.
 
+## Hosted preview
+
+The stateless lobby is deployed as the Supabase Edge Function `dino-lobby`. It uses the same lobby module as the Node server. The browser uses only a publishable key; every world request validates the user's access token before accessing the database.
+
+Open `live.html` from the game title screen after the branch is merged and deployed. Sign-in uses a session held in memory; reloads require signing in again. Keep email confirmation enabled. In [Supabase Auth URL configuration](https://supabase.com/dashboard/project/ewpczljprkpgflasqlff/auth/url-configuration), set the Site URL to `https://samdporter.github.io/Dino-Tycoon/live.html` and add that exact URL to the redirect allowlist (and `http://127.0.0.1:8000/live.html` for local tests). Registration uses the current lobby URL as its email confirmation redirect.
+
+For local preview run `python3 server.py` and open `http://127.0.0.1:8000/live.html`. It defaults to the hosted lobby. For a self-hosted backend edit `src/live/config.mjs` and the CSP connect-src in `live.html`. The Edge Function handles only the lobby, not the simulation. Add account and world creation throttling, invitation rotation, password recovery and operational monitoring before broad public use.
+
 ## Run the development lobby
 
-Node.js 20+; no npm dependencies. Apply the SQL migration in `supabase/migrations/` to your own Supabase project (the hosted Dino-Live project already has it).
+Node.js 22.12+; no npm dependencies. Apply the SQL migration in `supabase/migrations/` to your own Supabase project (the hosted Dino-Live project already has it).
 
 Set these environment variables using the project's API settings:
 
@@ -35,11 +43,11 @@ The lobby listens on `127.0.0.1:8787` by default. `HOST` and `PORT` are configur
 | /worlds | POST | name, parkName, optional maxPlayers (2–20) |
 | /worlds/join | POST | invite, parkName |
 
-All world routes require an authenticated Supabase access token in the Authorization header. Create returns a world ID and invitation; join returns the world ID. The lobby does not yet initialise or restore simulations. A park's membership is durable, but simulation checkpoints are not yet automatically persisted. No account-registration UI or multiplayer game UI has been built.
+All world routes require an authenticated Supabase access token in the Authorization header. Create returns a world ID and invitation; join returns the world ID. The lobby does not yet initialise or restore simulations. A park's membership is durable, but simulation checkpoints are not yet automatically persisted. The registration and lobby UI is in live.html; gameplay is not connected.
 
 ## Next milestones
 
-1. Registration/sign-in UI and lobby integration; test with two real accounts.
+1. Verify registration/sign-in and the lobby with two real accounts.
 2. Connect durable checkpoints to the headless engine and schedule world ticks.
 3. Connect the existing 3D game to server commands and snapshots.
 4. Atomic player-to-player dinosaur trades, ownership and currency ledger.
