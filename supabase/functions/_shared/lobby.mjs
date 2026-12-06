@@ -223,6 +223,16 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_animal: animal.id, p_species: animal.species, p_name: animal.name, p_price: price
       });
     },
+    async createEggOffer(worldId,sellerId,revision,eggId,price) {
+      return request('/rest/v1/rpc/live_create_egg_sale',serverHeaders,{
+        p_world:worldId,p_seller:sellerId,p_revision:revision,p_egg:eggId,p_price:price
+      });
+    },
+    async acceptEggOffer(worldId,buyerId,offerId,revision,ticks,parks,newEggId) {
+      return request('/rest/v1/rpc/live_accept_egg_sale',serverHeaders,{
+        p_world:worldId,p_buyer:buyerId,p_offer:offerId,p_revision:revision,p_ticks:ticks,p_parks:parks,p_new_egg:newEggId
+      });
+    },
     async createAmberOffer(worldId, sellerId, revision, sampleId, price) {
       return request('/rest/v1/rpc/live_create_amber_sale', serverHeaders, {
         p_world: worldId, p_seller: sellerId, p_revision: revision, p_sample: sampleId, p_price: price
