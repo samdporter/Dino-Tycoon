@@ -29,7 +29,21 @@ function createPark({ seed, save } = {}) {
   // World time is controlled by the server, not the player's saved speed.
   z.state.speed = 1;
   const copy = value => JSON.parse(JSON.stringify(value));
+  const tile = a => Number.isInteger(a.i) && Number.isInteger(a.j) && z.inb(a.i, a.j);
+  const edge = e => e && ['x', 'z'].includes(e.axis) && Number.isInteger(e.i) &&
+    Number.isInteger(e.j) && e.i >= 0 && e.j >= 0 &&
+    (e.axis === 'x' ? e.i < z.N && e.j <= z.N : e.i <= z.N && e.j < z.N);
+  const id = n => Number.isSafeInteger(n) && n > 0;
+  const known = (list, value) => typeof value === 'string' && list.some(item => item.id === value);
+  const publicItems = list => list.map(({ id, name, cost }) => ({ id, name, cost }));
   return Object.freeze({
+    catalog: () => copy({
+      paths: publicItems(z.DATA.paths),
+      fences: publicItems(z.DATA.fences),
+      terrain: publicItems(z.DATA.terrain),
+      objects: publicItems([...z.DATA.buildings, ...z.DATA.scenery]),
+      animals: publicItems(z.DATA.animals.filter(a => !a.modern))
+    }),
     tick(seconds) {
       if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 0.25) throw new Error('Invalid tick');
       z.Sim.tick(seconds);
@@ -43,11 +57,39 @@ function createPark({ seed, save } = {}) {
           if (!['keeper', 'cleaner', 'guide'].includes(action.staff)) throw new Error('Invalid staff type');
           return copy(z.Sim.hireStaff(action.staff));
         case 'placePath':
-          if (!Number.isInteger(action.i) || !Number.isInteger(action.j) ||
-              !z.inb(action.i, action.j) || !['paved', 'cobble'].includes(action.path)) {
+          if (!tile(action) || !known(z.DATA.paths, action.path)) {
             throw new Error('Invalid path command');
           }
           return copy(z.Sim.placePath(action.i, action.j, action.path));
+        case 'placeFence':
+          if (!edge(action.edge) || !known(z.DATA.fences, action.fence)) throw new Error('Invalid fence command');
+          return copy(z.Sim.placeFence({ axis: action.edge.axis, i: action.edge.i, j: action.edge.j }, action.fence));
+        case 'removeFence':
+          if (!edge(action.edge)) throw new Error('Invalid fence command');
+          return copy(z.Sim.removeFence({ axis: action.edge.axis, i: action.edge.i, j: action.edge.j }));
+        case 'paintTerrain':
+          if (!tile(action) || !known(z.DATA.terrain, action.terrain) ||
+              !Number.isInteger(action.radius) || action.radius < 0 || action.radius > 3) throw new Error('Invalid terrain command');
+          return copy(z.Sim.paintTerrain(action.i, action.j, action.terrain, action.radius));
+        case 'placeObject':
+          if (!tile(action) || !known([...z.DATA.buildings, ...z.DATA.scenery], action.object) ||
+              !Number.isInteger(action.rotation) || action.rotation < 0 || action.rotation > 3) throw new Error('Invalid construction command');
+          return copy(z.Sim.placeObject(action.object, action.i, action.j, action.rotation));
+        case 'bulldoze':
+          if (!tile(action)) throw new Error('Invalid demolition command');
+          return copy(z.Sim.bulldoze(action.i, action.j));
+        case 'addAnimal':
+          if (!tile(action) || !known(z.DATA.animals.filter(a => !a.modern), action.species)) throw new Error('Invalid hatch command');
+          return copy(z.Sim.addAnimal(action.species, action.i, action.j));
+        case 'moveAnimal':
+          if (!tile(action) || !id(action.animalId)) throw new Error('Invalid move command');
+          return copy(z.Sim.moveAnimal(action.animalId, action.i, action.j));
+        case 'setOpen':
+          if (typeof action.open !== 'boolean') throw new Error('Invalid park opening command');
+          return copy(z.Sim.setOpen(action.open));
+        case 'setTicketPrice':
+          if (!Number.isInteger(action.price) || action.price < 0 || action.price > 100) throw new Error('Invalid ticket price');
+          return copy(z.Sim.setTicketPrice(action.price));
         default:
           throw new Error('Unsupported command');
       }
