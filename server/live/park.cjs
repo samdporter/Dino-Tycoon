@@ -52,6 +52,8 @@ function createPark({ seed, save } = {}) {
     },
     checkpoint: () => z.Sim.save(),
     // Internal server capability, deliberately unreachable through command().
+    licenseGenome: (species, quality, price) => copy(z.LiveTransfer.licenseGenome(species, quality, price)),
+    receiveGenome: (species, quality, price) => copy(z.LiveTransfer.receiveGenome(species, quality, price)),
     releaseAmber: (sampleId, price) => copy(z.LiveTransfer.releaseAmber(sampleId, price)),
     receiveAmber: (sample, price) => copy(z.LiveTransfer.receiveAmber(sample, price)),
     releaseForSale: (animalId, price) => copy(z.LiveTransfer.release(animalId, price)),
