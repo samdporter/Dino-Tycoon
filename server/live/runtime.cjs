@@ -1,6 +1,8 @@
 const { randomInt } = require('node:crypto');
 const { createPark } = require('./park.cjs');
 const { LobbyError } = require('./lobby.cjs');
+const { stageDinosaurSale } = require('./trade.cjs');
+const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
 // prevent stale writers from overwriting a committed world.
@@ -113,6 +115,77 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         w.dirty = true;
         await save(w);
         return { result, ...view(w, actor) };
+      });
+    },
+    async market(token, id) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        const offers = await store.listOffers(id);
+        return offers.filter(o => w.parks.has(o.seller_id)).map(o => ({
+          id: o.id, seller: w.parks.get(o.seller_id).name, mine: o.seller_id === actor,
+          species: o.species, name: o.animal_name, price: o.price
+        }));
+      });
+    },
+    async marketCommand(token, id, input) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        if (input.type === 'list') {
+          if (!Number.isSafeInteger(input.animalId) || input.animalId < 1 ||
+              !Number.isSafeInteger(input.price) || input.price < 1 || input.price > 1000000) {
+            throw new LobbyError(400, 'Invalid listing');
+          }
+          const park = w.parks.get(actor).engine;
+          // Validate eligibility on a copy, not the live park.
+          const probe = makePark({ save: park.checkpoint() }).releaseForSale(input.animalId, input.price);
+          if (!probe.ok) throw new LobbyError(409, probe.msg);
+          await save(w);
+          const offerId = await store.createOffer(id, actor, w.revision,
+            { ...probe.animal, id: input.animalId }, input.price);
+          if (!offerId) throw new LobbyError(409, 'Listing unavailable or already listed');
+          return { offerId };
+        }
+        if (typeof input.offerId !== 'string' || !offerIdPattern.test(input.offerId)) {
+          throw new LobbyError(400, 'Invalid offer ID');
+        }
+        if (input.type === 'cancel') {
+          if (!await store.cancelOffer(id, actor, input.offerId)) throw new LobbyError(409, 'Offer cannot be cancelled');
+          return { cancelled: true };
+        }
+        if (input.type !== 'buy' || !Number.isInteger(input.i) || !Number.isInteger(input.j)) {
+          throw new LobbyError(400, 'Invalid market action');
+        }
+        const offer = await store.getOffer(id, input.offerId);
+        if (!offer || offer.seller_id === actor || !w.parks.has(offer.seller_id)) {
+          throw new LobbyError(409, 'Offer unavailable');
+        }
+        // Price and animal identity come exclusively from the persisted offer.
+        const sale = stageDinosaurSale({
+          seller: w.parks.get(offer.seller_id).engine, buyer: w.parks.get(actor).engine,
+          offer: { animalId: offer.animal_id, price: offer.price },
+          destination: { i: input.i, j: input.j }, makePark
+        });
+        if (!sale.ok) throw new LobbyError(409, sale.msg);
+        const parks = Object.fromEntries([...w.parks].map(([key,p]) => [
+          key, JSON.parse((key === actor ? sale.buyer : key === offer.seller_id ? sale.seller : p.engine).checkpoint())
+        ]));
+        try {
+          if (!await store.acceptOffer(id, actor, offer.id, w.revision, w.ticks, parks, sale.receipt.newAnimalId)) {
+            throw new LobbyError(409, 'Sale changed. Refresh the market.');
+          }
+        } catch (error) {
+          // A lost response may hide a successful commit. Reload, never retry blindly.
+          worlds.delete(id);
+          throw error;
+        }
+        w.parks.get(actor).engine = sale.buyer;
+        w.parks.get(offer.seller_id).engine = sale.seller;
+        w.revision++;
+        w.lastSaved = now();
+        w.dirty = false;
+        return { receipt: { ...sale.receipt, offerId: offer.id }, ...view(w, actor) };
       });
     },
     pulse,
