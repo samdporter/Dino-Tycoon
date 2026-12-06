@@ -51,13 +51,19 @@ function createServer({ lobby, runtime, allowedOrigin }) {
     const contractRequest = runtime && contractRoute && ['GET','POST'].includes(method);
     const consortiumRoute = /^\/worlds\/([0-9a-f-]{36})\/consortium$/i.exec(route);
     const consortiumRequest = runtime && consortiumRoute && ['GET','POST'].includes(method);
-    if (!parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !((method === 'GET' && route === '/worlds') ||
+    const patentRoute = /^\/worlds\/([0-9a-f-]{36})\/patents$/i.exec(route);
+    const patentRequest = runtime && patentRoute && ['GET','POST'].includes(method);
+    if (!parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !((method === 'GET' && route === '/worlds') ||
           (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
       return send(404, { error: 'Not found' });
     }
     try {
       const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization || '')?.[1];
       if (!token) throw new LobbyError(401, 'Sign in first');
+      if (patentRequest) {
+        if (method === 'GET') return send(200, await runtime.patents(token,patentRoute[1]));
+        return send(200, await runtime.patentCommand(token,patentRoute[1],await readBody(req)));
+      }
       if (consortiumRequest) {
         if (method === 'GET') return send(200, await runtime.consortium(token,consortiumRoute[1]));
         return send(200, await runtime.consortiumCommand(token,consortiumRoute[1],await readBody(req)));
