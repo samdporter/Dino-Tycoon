@@ -1898,3 +1898,60 @@ def test_dino_live_company_board(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_joint_expedition_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createConsortiumPanel}=await import('./src/live/consortium-ui.mjs');
+            window.jointActions=[];
+            const group={id:'group',name:'Field science',founder:'My lab',isFounder:true,
+                treasury:1000,leaderId:'a',proposals:[],members:[{id:'a',name:'My lab'},{id:'b',name:'Partner'}],
+                genomes:[],ledger:[]};
+            const snapshot={research:{sites:[{id:'morrison',name:'Morrison'}]},
+                ownPark:{s:{research:{genomes:{}}}}};
+            const data={organisations:[group],invitations:[],availableMembers:[],expeditions:[],
+                expeditionQuotes:[{id:'morrison',name:'Morrison',canStart:true,cost:450,minDays:2,maxDays:4}]};
+            const panel=createConsortiumPanel({
+                run:fn=>fn(),getWorld:()=> 'world',status:()=>{},applySnapshot:s=>panel.update(s),
+                api:{consortium:async()=>data,consortiumCommand:async(id,action)=>{
+                    window.jointActions.push(action);
+                    if(action.type==='proposeExpedition'){
+                        data.expeditions.push({id:'project',groupId:'group',site:'morrison',operator:'My lab',
+                            budget:450,status:'approved',mine:true,electorate:2,yes:2,no:0,myVote:true,
+                            deadlineAt:new Date(Date.now()+3600000).toISOString(),samples:[],claimed:0});
+                    }
+                    if(action.type==='launchExpedition'){
+                        const e=data.expeditions[0];e.status='active';e.cost=450;e.hoursRemaining=null;
+                        e.samples=[{id:91,site:'morrison',grade:3,day:3}];
+                        group.treasury-=450;
+                    }
+                    if(action.type==='claimExpeditionSample'){
+                        const e=data.expeditions[0];e.samples=[];e.claimed=1;e.status='complete';
+                    }
+                    return snapshot;
+                }}
+            });
+            document.querySelector('#park').hidden=false;panel.update(snapshot);await panel.refresh();
+        }""")
+        panel = page.locator("#consortium-panel")
+        panel.get_by_label("Joint dig site").select_option("morrison")
+        panel.get_by_role("button", name="Propose expedition").click()
+        panel.get_by_role("button", name="Launch expedition").click()
+        panel.get_by_text("Leader: My lab · Treasury: £550", exact=True).wait_for()
+        panel.get_by_role("button", name="Claim sample 91").click()
+        panel.get_by_text("1 samples distributed.", exact=True).wait_for()
+        assert page.evaluate("window.jointActions") == [
+            {"type": "proposeExpedition", "groupId": "group", "site": "morrison"},
+            {"type": "launchExpedition", "groupId": "group", "projectId": "project"},
+            {"type": "claimExpeditionSample", "groupId": "group", "projectId": "project", "sampleId": 91},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
