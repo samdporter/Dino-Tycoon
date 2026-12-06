@@ -232,8 +232,11 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
     async consortium(token,id) {
       const actor=await store.authenticate(token);
       return serial(id,async()=>{
-        await open(id,actor);
-        return store.consortiumView(id,actor);
+        const w=await open(id,actor);
+        if(store.jointView) await save(w);
+        const data=await store.consortiumView(id,actor);
+        if(store.jointView) data.expeditions=await store.jointView(id,actor);
+        return data;
       });
     },
     async consortiumCommand(token,id,input) {
@@ -242,6 +245,31 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         const w=await open(id,actor);
         const action=consortiumTerms(input);
         await save(w);
+        if(['proposeExpedition','voteExpedition','launchExpedition','cancelExpedition','claimExpeditionSample'].includes(action.type)) {
+          let parks=null, jobId=null, cost=null, capacity=null, budget=null;
+          const park=w.parks.get(actor).engine;
+          if(action.type==='proposeExpedition') {
+            const quote=park.sharedExpeditionQuote(action.site);
+            if(!quote.canStart) throw new LobbyError(409,quote.why||quote.msg||'Site unavailable');
+            budget=quote.cost;
+          }
+          if(action.type==='launchExpedition') {
+            const project=(await store.jointView(id,actor)).find(e=>e.id===action.projectId&&e.groupId===action.groupId);
+            if(!project?.mine||project.status!=='approved') throw new LobbyError(409,'Approved expedition unavailable');
+            const staged=makePark({save:park.checkpoint()});
+            const result=staged.launchSharedExpedition(project.site,project.id,project.budget);
+            if(!result.ok) throw new LobbyError(409,result.msg);
+            jobId=result.jobId;cost=result.cost;
+            parks=Object.fromEntries([...w.parks].map(([key,p])=>[key,JSON.parse((key===actor?staged:p.engine).checkpoint())]));
+          }
+          if(action.type==='claimExpeditionSample') capacity=park.research().summary.sampleCap;
+          try {
+            const projectId=await store.jointAction(id,actor,w.revision,w.ticks,action,{parks,jobId,cost,capacity,budget});
+            if(!projectId) throw new LobbyError(409,'Expedition action rejected. Refresh the consortium.');
+            worlds.delete(id);
+            return {projectId,...view(await open(id,actor),actor)};
+          } catch(error){worlds.delete(id);throw error;}
+        }
         if(['proposeGrant','proposeLeader','vote'].includes(action.type)) {
           try {
             const proposalId=await store.governanceAction(id,actor,w.revision,action);
