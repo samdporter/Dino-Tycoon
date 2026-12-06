@@ -2,6 +2,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
+const { randomUUID } = require('node:crypto');
 const { researchCommand, researchView } = require('./research.cjs');
 const root = path.resolve(__dirname, '../..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
@@ -12,7 +13,7 @@ const scripts = [...html.matchAll(/<script defer src="(src\/[^"]+)"/g)]
 
 // Contexts isolate the existing Z namespace and its closure state between parks.
 // They run trusted repository code only; vm is not a security sandbox.
-function createPark({ seed, save } = {}) {
+function createPark({ seed, save, identity } = {}) {
   const context = vm.createContext({
     console,
     btoa: s => Buffer.from(s, 'binary').toString('base64'),
@@ -29,6 +30,13 @@ function createPark({ seed, save } = {}) {
   }
   // World time is controlled by the server, not the player's saved speed.
   z.state.speed = 1;
+  // The namespace survives staged copies and restores. Legacy animals receive
+  // stable identifiers on first load; unknown ancestry is not fabricated.
+  z.state.liveIdentity ||= identity || randomUUID();
+  for (const a of z.state.animals) {
+    a.lineageId ||= z.state.liveIdentity + ':' + a.id;
+    a.parentIds ||= [];
+  }
   const copy = value => JSON.parse(JSON.stringify(value));
   const tile = a => Number.isInteger(a.i) && Number.isInteger(a.j) && z.inb(a.i, a.j);
   const edge = e => e && ['x', 'z'].includes(e.axis) && Number.isInteger(e.i) &&
@@ -60,6 +68,8 @@ function createPark({ seed, save } = {}) {
     deliverGenome: (species, quality) => copy(z.LiveTransfer.deliverGenome(species, quality)),
     licenseGenome: (species, quality, price) => copy(z.LiveTransfer.licenseGenome(species, quality, price)),
     receiveGenome: (species, quality, price) => copy(z.LiveTransfer.receiveGenome(species, quality, price)),
+    releaseEgg: (eggId, price) => copy(z.LiveTransfer.releaseEgg(eggId, price)),
+    receiveEgg: (egg, i, j, price) => copy(z.LiveTransfer.receiveEgg(egg, i, j, price)),
     releaseAmber: (sampleId, price) => copy(z.LiveTransfer.releaseAmber(sampleId, price)),
     receiveAmber: (sample, price) => copy(z.LiveTransfer.receiveAmber(sample, price)),
     releaseForSale: (animalId, price) => copy(z.LiveTransfer.release(animalId, price)),
