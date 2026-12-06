@@ -46,3 +46,27 @@ test('private research view uses existing catalog and excludes modern animals', 
   const {z} = fixture();
   assert.deepEqual(researchView(z),{summary:{labs:1},sites:[{id:'site',name:'Site'}],equipment:[{id:'bench',name:'Bench'}],traits:[{id:'docile',name:'Docile'}],species:[{id:'dryo',name:'Dryo'}]});
 });
+
+test('original engine research catalogue and commands persist in restored parks', () => {
+  const { createPark } = require('../server/live/park.cjs');
+  const park = createPark({seed:17});
+  const view = park.research();
+  assert.ok(view.species.some(s=>s.id==='dryosaurus'));
+  assert.ok(view.sites.length>0);
+  assert.ok(view.equipment.length>0);
+  assert.equal(park.command({type:'researchFocus',species:'dryosaurus'}).ok,true);
+  const before = JSON.parse(park.checkpoint()).s;
+  const lot = before.research.market[0];
+  assert.ok(lot);
+  const purchase = park.command({type:'researchBuyLot',lotId:lot.id,dry:true});
+  assert.equal(purchase.ok,true,purchase.msg);
+  const after = JSON.parse(park.checkpoint()).s;
+  assert.equal(after.money,before.money-lot.price);
+  assert.equal(after.research.samples.length,before.research.samples.length+1);
+  assert.ok(!after.research.market.some(l=>l.id===lot.id));
+  const restored = createPark({save:park.checkpoint()});
+  assert.equal(restored.research().summary.focus,'dryosaurus');
+  assert.equal(restored.research().summary.samples,after.research.samples.length);
+  assert.equal(restored.command({type:'researchFocus',species:null}).ok,true);
+  assert.equal(restored.research().summary.focus,null);
+});
