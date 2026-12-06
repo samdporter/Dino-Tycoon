@@ -47,13 +47,19 @@ function createServer({ lobby, runtime, allowedOrigin }) {
     const parkRequest = runtime && parkRoute && ((!parkRoute[2] && method === 'GET') || (parkRoute[2] && method === 'POST'));
     const marketRoute = /^\/worlds\/([0-9a-f-]{36})\/market(?:\/(receipts))?$/i.exec(route);
     const marketRequest = runtime && marketRoute && (method === 'GET' || (!marketRoute[2] && method === 'POST'));
-    if (!parkRequest && !marketRequest && !((method === 'GET' && route === '/worlds') ||
+    const contractRoute = /^\/worlds\/([0-9a-f-]{36})\/contracts$/i.exec(route);
+    const contractRequest = runtime && contractRoute && ['GET','POST'].includes(method);
+    if (!parkRequest && !marketRequest && !contractRequest && !((method === 'GET' && route === '/worlds') ||
           (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
       return send(404, { error: 'Not found' });
     }
     try {
       const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization || '')?.[1];
       if (!token) throw new LobbyError(401, 'Sign in first');
+      if (contractRequest) {
+        if (method === 'GET') return send(200, await runtime.contracts(token,contractRoute[1]));
+        return send(200, await runtime.contractCommand(token,contractRoute[1],await readBody(req)));
+      }
       if (marketRequest) {
         if (method === 'GET') return send(200, await (marketRoute[2] ? runtime.receipts(token, marketRoute[1]) : runtime.market(token, marketRoute[1])));
         return send(200, await runtime.marketCommand(token, marketRoute[1], await readBody(req)));
