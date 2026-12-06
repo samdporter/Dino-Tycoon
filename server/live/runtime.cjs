@@ -1,7 +1,7 @@
 const { randomInt } = require('node:crypto');
 const { createPark } = require('./park.cjs');
 const { LobbyError } = require('./lobby.cjs');
-const { stageDinosaurSale } = require('./trade.cjs');
+const { stageDinosaurSale, stageAmberSale } = require('./trade.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -125,7 +125,8 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         const offers = await store.listOffers(id);
         return offers.filter(o => w.parks.has(o.seller_id)).map(o => ({
           id: o.id, seller: w.parks.get(o.seller_id).name, mine: o.seller_id === actor,
-          species: o.species, name: o.animal_name, price: o.price
+          species: o.species, name: o.animal_name, price: o.price,
+          ...(o.asset_kind === 'amber' ? { kind: 'amber', metadata: o.asset_metadata } : {})
         }));
       });
     },
@@ -137,7 +138,8 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         return rows.filter(r => r.seller_id === actor || r.buyer_id === actor).map(r => ({
           id: r.id, direction: r.seller_id === actor ? 'sold' : 'bought',
           counterparty: w.parks.get(r.seller_id === actor ? r.buyer_id : r.seller_id)?.name || 'Former member',
-          name: r.animal_name, species: r.species, price: r.price, date: r.closed_at
+          name: r.animal_name, species: r.species, price: r.price, date: r.closed_at,
+          ...(r.asset_kind === 'amber' ? { kind: 'amber', metadata: r.asset_metadata } : {})
         }));
       });
     },
@@ -145,6 +147,19 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       const actor = await store.authenticate(token);
       return serial(id, async () => {
         const w = await open(id, actor);
+        if (input.type === 'listAmber') {
+          if (!Number.isSafeInteger(input.sampleId) || input.sampleId < 1 ||
+              !Number.isSafeInteger(input.price) || input.price < 1 || input.price > 1000000) {
+            throw new LobbyError(400, 'Invalid amber listing');
+          }
+          const park = w.parks.get(actor).engine;
+          const probe = makePark({ save: park.checkpoint() }).releaseAmber(input.sampleId, input.price);
+          if (!probe.ok) throw new LobbyError(409, probe.msg);
+          await save(w);
+          const offerId = await store.createAmberOffer(id, actor, w.revision, input.sampleId, input.price);
+          if (!offerId) throw new LobbyError(409, 'Sample unavailable or already listed');
+          return { offerId };
+        }
         if (input.type === 'list') {
           if (!Number.isSafeInteger(input.animalId) || input.animalId < 1 ||
               !Number.isSafeInteger(input.price) || input.price < 1 || input.price > 1000000) {
@@ -167,7 +182,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           if (!await store.cancelOffer(id, actor, input.offerId)) throw new LobbyError(409, 'Offer cannot be cancelled');
           return { cancelled: true };
         }
-        if (input.type !== 'buy' || !Number.isInteger(input.i) || !Number.isInteger(input.j)) {
+        if (input.type !== 'buy') {
           throw new LobbyError(400, 'Invalid market action');
         }
         const offer = await store.getOffer(id, input.offerId);
@@ -175,17 +190,24 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           throw new LobbyError(409, 'Offer unavailable');
         }
         // Price and animal identity come exclusively from the persisted offer.
-        const sale = stageDinosaurSale({
-          seller: w.parks.get(offer.seller_id).engine, buyer: w.parks.get(actor).engine,
-          offer: { animalId: offer.animal_id, price: offer.price },
-          destination: { i: input.i, j: input.j }, makePark
-        });
+        const amber = offer.asset_kind === 'amber';
+        if (!amber && (!Number.isInteger(input.i) || !Number.isInteger(input.j))) {
+          throw new LobbyError(400, 'Select an enclosure tile');
+        }
+        const parties = { seller: w.parks.get(offer.seller_id).engine, buyer: w.parks.get(actor).engine, makePark };
+        const sale = amber
+          ? stageAmberSale({ ...parties, offer: { sampleId: offer.animal_id, price: offer.price, metadata: offer.asset_metadata } })
+          : stageDinosaurSale({ ...parties, offer: { animalId: offer.animal_id, price: offer.price },
+              destination: { i: input.i, j: input.j } });
         if (!sale.ok) throw new LobbyError(409, sale.msg);
         const parks = Object.fromEntries([...w.parks].map(([key,p]) => [
           key, JSON.parse((key === actor ? sale.buyer : key === offer.seller_id ? sale.seller : p.engine).checkpoint())
         ]));
         try {
-          if (!await store.acceptOffer(id, actor, offer.id, w.revision, w.ticks, parks, sale.receipt.newAnimalId)) {
+          const accepted = amber
+            ? await store.acceptAmberOffer(id, actor, offer.id, w.revision, w.ticks, parks, sale.receipt.newSampleId)
+            : await store.acceptOffer(id, actor, offer.id, w.revision, w.ticks, parks, sale.receipt.newAnimalId);
+          if (!accepted) {
             throw new LobbyError(409, 'Sale changed. Refresh the market.');
           }
         } catch (error) {
