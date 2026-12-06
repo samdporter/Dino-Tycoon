@@ -204,7 +204,11 @@ function updateSaleAnimals() {
   const kind = $('sale-kind').value;
   const samples = latest?.ownPark.s.research?.samples || [];
   const siteName = id => latest?.research?.sites.find(s => s.id === id)?.name || id;
-  const items = kind === 'amber'
+  const genomes = latest?.ownPark.s.research?.genomes || {};
+  const items = kind === 'genome'
+    ? (latest?.catalog?.animals || []).filter(a => genomes[a.id] >= 50)
+        .map(a => ({id:a.id,name:a.name+' · '+genomes[a.id]+'% complete'}))
+    : kind === 'amber'
     ? samples.map(a => ({id:a.id,name:siteName(a.site)+' · Grade '+a.grade+(a.degraded?' · Degraded':'')+' · Sample '+a.id}))
     : animals.map(a => ({id:a.id, name:a.name + ' (' + a.species + ')'}));
   const signature = JSON.stringify([kind,items]);
@@ -227,7 +231,7 @@ async function refreshMarket() {
   history.replaceChildren();
   for (const receipt of receipts) {
     const li = document.createElement('li');
-    li.textContent = (receipt.direction === 'sold' ? 'Sold ' : 'Bought ') + receipt.name + ' · £' + receipt.price.toLocaleString('en-GB') + ' · ' + receipt.counterparty;
+    li.textContent = (receipt.direction === 'sold' ? 'Sold ' : 'Bought ') + receipt.name + (receipt.kind === 'genome' ? ' · '+receipt.metadata.quality+'%' : '') + ' · £' + receipt.price.toLocaleString('en-GB') + ' · ' + receipt.counterparty;
     history.append(li);
   }
   if (!receipts.length) { const li = document.createElement('li'); li.textContent = 'No completed trades.'; history.append(li); }
@@ -241,18 +245,18 @@ async function refreshMarket() {
   for (const offer of offers) {
     const li = document.createElement('li');
     const title = document.createElement('strong');
-    title.textContent = offer.name + ' (' + offer.species + ')' + (offer.metadata?.degraded ? ' · Degraded' : '');
+    title.textContent = offer.name + ' (' + offer.species + ')' + (offer.metadata?.degraded ? ' · Degraded' : '') + (offer.kind === 'genome' ? ' · '+offer.metadata.quality+'% complete' : '');
     const detail = document.createElement('span');
     detail.textContent = offer.seller + ' · £' + offer.price.toLocaleString('en-GB');
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = offer.mine ? 'Cancel listing' : offer.kind === 'amber' ? 'Buy amber' : 'Buy dinosaur';
+    button.textContent = offer.mine ? 'Cancel listing' : offer.kind === 'genome' ? 'Buy genome licence' : offer.kind === 'amber' ? 'Buy amber' : 'Buy dinosaur';
     button.addEventListener('click', () => run(async () => {
-      if (!offer.mine && offer.kind !== 'amber' && !tile) { status('Select a destination enclosure tile first.', true); return; }
+      if (!offer.mine && !['amber','genome'].includes(offer.kind) && !tile) { status('Select a destination enclosure tile first.', true); return; }
       if (!offer.mine && !confirm('Buy ' + offer.name + ' for £' + offer.price + ' in game currency?')) return;
       const result = await api.marketCommand(activeWorld, offer.mine
         ? {type:'cancel', offerId:offer.id}
-        : {type:'buy', offerId:offer.id, ...(offer.kind === 'amber' ? {} : {i:tile.i, j:tile.j})});
+        : {type:'buy', offerId:offer.id, ...(['amber','genome'].includes(offer.kind) ? {} : {i:tile.i, j:tile.j})});
       if (result.ownPark) applySnapshot(result);
       status(offer.mine ? 'Listing cancelled.' : 'Purchase completed and both parks saved.');
       await refreshMarket();
@@ -265,12 +269,12 @@ $('refresh-market').addEventListener('click', () => run(refreshMarket));
 $('sale-kind').addEventListener('change', updateSaleAnimals);
 $('sale-form').addEventListener('submit', event => {
   event.preventDefault();
-  const assetId = Number($('sale-animal').value);
   const kind = $('sale-kind').value;
+  const assetId = kind === 'genome' ? $('sale-animal').value : Number($('sale-animal').value);
   const price = Number(new FormData(event.currentTarget).get('price'));
   if (!assetId) { status('Select an asset to list.', true); return; }
   run(async () => {
-    await api.marketCommand(activeWorld, kind === 'amber' ? {type:'listAmber', sampleId:assetId, price} : {type:'list', animalId:assetId, price});
+    await api.marketCommand(activeWorld, kind === 'genome' ? {type:'listGenome', species:assetId, price} : kind === 'amber' ? {type:'listAmber', sampleId:assetId, price} : {type:'list', animalId:assetId, price});
     status('Asset listed for sale.');
     event.target.elements.price.value = '';
     await refreshMarket();
