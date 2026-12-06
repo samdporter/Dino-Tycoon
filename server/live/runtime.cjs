@@ -4,6 +4,7 @@ const { LobbyError } = require('./lobby.cjs');
 const { stageDinosaurSale, stageAmberSale, stageGenomeSale } = require('./trade.cjs');
 const { stageContract, uuid: contractIdPattern } = require('./contracts.cjs');
 const {terms:consortiumTerms,stageImport}=require('./consortium.cjs');
+const {terms:patentTerms,checkSplice,stageLicence}=require('./patents.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -129,6 +130,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       const actor = await store.authenticate(token);
       return serial(id, async () => {
         const w = await open(id, actor);
+        if(action.type==='researchSplice'&&store.patentView) checkSplice(action,await store.patentView(id,actor));
         let result;
         try { result = w.parks.get(actor).engine.command(action); }
         catch { worlds.delete(id); throw new LobbyError(400, 'Unsupported or invalid park action'); }
@@ -136,6 +138,32 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         w.dirty = true;
         await save(w);
         return { result, ...view(w, actor) };
+      });
+    },
+    async patents(token,id) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        await open(id,actor);
+        return store.patentView(id,actor);
+      });
+    },
+    async patentCommand(token,id,input) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        const action=patentTerms(input);
+        await save(w);
+        let parks=null;
+        if(action.type==='register'&&!w.parks.get(actor).engine.patentTrait(action.species,action.trait))
+          throw new LobbyError(409,'Research the trait before registering a patent');
+        if(action.type==='buy') parks=stageLicence({world:w,actor,action,
+          patent:await store.getPatent(id,action.patentId),makePark});
+        try {
+          const patentId=await store.patentAction(id,actor,w.revision,action,parks);
+          if(!patentId) throw new LobbyError(409,'Patent action rejected. Refresh the register.');
+          worlds.delete(id);
+          return {patentId,...view(await open(id,actor),actor)};
+        } catch(error) {worlds.delete(id);throw error;}
       });
     },
     async consortium(token,id) {
