@@ -2,7 +2,12 @@
 export function createContractPanel({run, getWorld, api, applySnapshot, status}) {
   const $=id=>document.getElementById(id);
   let signature='';
+  let profile=null;
   function update(snapshot) {
+    profile=snapshot?.commercial||null;
+    const summary=$('commercial-profile');
+    summary.hidden=!profile;
+    summary.textContent=profile?'Completed: '+profile.delivered+' · Defaults: '+profile.defaults+' · Compensation owed: £'+profile.debt.toLocaleString('en-GB'):'';
     const select=$('contract-species');
     const items=(snapshot?.catalog?.animals||[]);
     const key=JSON.stringify(items);
@@ -36,8 +41,10 @@ export function createContractPanel({run, getWorld, api, applySnapshot, status})
       heading.textContent=c.species+' · '+c.target+'% genome';
       const detail=document.createElement('p');
       detail.textContent=c.customer+' · £'+c.reward.toLocaleString('en-GB')+' · '+c.status+
-        (c.status==='open'||c.status==='claimed'?' · '+Math.ceil(c.minutesLeft)+' active minutes left':'')+
-        (c.provider?' · Laboratory: '+c.provider:'');
+        (c.status==='open'||c.status==='claimed'?' · '+Math.ceil(c.minutesLeft)+' real minutes left':'')+
+        (c.provider?' · Laboratory: '+c.provider:'')+
+        (c.deadlineAt?' · Deadline: '+new Date(c.deadlineAt).toLocaleString():'')+
+        (c.status==='defaulted'?' · '+(c.defaultReason||'default')+' · Compensation £'+c.penaltyPaid+' / £'+c.penaltyDue:'');
       li.append(heading,detail);
       const action=(label,type)=>{
         const button=document.createElement('button');
@@ -45,6 +52,7 @@ export function createContractPanel({run, getWorld, api, applySnapshot, status})
         button.textContent=label;
         button.addEventListener('click',()=>run(async()=>{
           if(getWorld()!==world) return;
+          if(type==='abandon'&&!confirm('Abandon this contract? You will owe the customer 10% compensation, rounded up.')) return;
           const result=await api.contractCommand(world,{type,contractId:c.id});
           applySnapshot(result);
           status('Contract updated.');
@@ -52,10 +60,11 @@ export function createContractPanel({run, getWorld, api, applySnapshot, status})
         }));
         li.append(button);
       };
-      if(c.status==='open'&&!c.mine&&c.minutesLeft>0) action('Claim contract','claim');
+      if(c.status==='open'&&!c.mine&&c.minutesLeft>0&&!(profile?.debt>0)) action('Claim contract','claim');
       if(c.status==='claimed'&&c.assigned&&c.minutesLeft>0) action('Deliver genome','deliver');
-      if(c.mine&&(c.status==='open'||(c.status==='claimed'&&c.minutesLeft<=0))) action('Refund escrow','refund');
-      if(c.status==='claimed'&&c.assigned) action('Abandon contract','refund');
+      if(c.mine&&c.status==='open'&&c.minutesLeft>0) action('Refund escrow','refund');
+      if(c.status==='claimed'&&c.assigned&&c.minutesLeft>0) action('Abandon contract','abandon');
+      if(c.status==='defaulted'&&c.assigned&&c.penaltyPaid<c.penaltyDue) action('Pay compensation debt','repay');
       list.append(li);
     }
   }
