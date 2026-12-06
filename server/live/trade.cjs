@@ -76,4 +76,21 @@ function stageEggSale({seller,buyer,offer,destination,makePark=createPark}) {
   return {ok:true,seller:stagedSeller,buyer:stagedBuyer,
     receipt:{kind:'egg',egg:metadata,price:offer.price,newEggId:received.id}};
 }
-module.exports = { stageDinosaurSale, stageAmberSale, stageGenomeSale, stageEggSale };
+function stageStudSale({seller,buyer,offer,femaleId,makePark=createPark}) {
+  if (!seller || !buyer || seller===buyer || !offer ||
+      !Number.isSafeInteger(offer.animalId) || offer.animalId<1 ||
+      !Number.isSafeInteger(femaleId) || femaleId<1 ||
+      !Number.isSafeInteger(offer.price) || offer.price<1 || offer.price>1000000)
+    return {ok:false,msg:'Invalid breeding service'};
+  const stagedSeller=makePark({save:seller.checkpoint()}),stagedBuyer=makePark({save:buyer.checkpoint()});
+  const released=stagedSeller.releaseStud(offer.animalId,offer.price);
+  if (!released.ok) return released;
+  const sire=released.sire;
+  if (!offer.metadata || ['species','lineageId','genomeQ','name'].some(k=>sire[k]!==offer.metadata[k]))
+    return {ok:false,msg:'Breeding service changed; the seller must relist it'};
+  const received=stagedBuyer.receiveStud(sire,femaleId,offer.price);
+  if (!received.ok) return received;
+  return {ok:true,seller:stagedSeller,buyer:stagedBuyer,
+    receipt:{kind:'stud',sire,femaleId:received.femaleId,price:offer.price}};
+}
+module.exports = { stageDinosaurSale, stageAmberSale, stageGenomeSale, stageEggSale, stageStudSale };
