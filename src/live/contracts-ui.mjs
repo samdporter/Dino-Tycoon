@@ -60,7 +60,7 @@ export function createContractPanel({run, getWorld, api, applySnapshot, status})
         }));
         li.append(button);
       };
-      if(c.status==='open'&&!c.mine&&c.minutesLeft>0&&!(profile?.debt>0)) action('Claim contract','claim');
+      if(c.status==='open'&&!c.mine&&c.minutesLeft>0&&!(profile?.debt>0||profile?.loanDebt>0)) action('Claim contract','claim');
       if(c.status==='claimed'&&c.assigned&&c.minutesLeft>0) action('Deliver genome','deliver');
       if(c.mine&&c.status==='open'&&c.minutesLeft>0) action('Refund escrow','refund');
       if(c.status==='claimed'&&c.assigned&&c.minutesLeft>0) action('Abandon contract','abandon');
