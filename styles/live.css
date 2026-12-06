@@ -1,0 +1,33 @@
+*{box-sizing:border-box}
+:root{color-scheme:dark;--paper:#f2e7cf;--muted:#b8bcaa;--amber:#e7ba6b;--surface:#26382b;--line:#52634e}
+body{margin:0;background:radial-gradient(ellipse at top,#364a32,#111d16 70%);min-height:100vh;color:var(--paper);font:16px/1.5 system-ui,sans-serif}
+main{width:min(100% - 32px,600px);margin:auto;padding:24px 0 48px}
+nav,.heading,.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+a{color:var(--amber);text-underline-offset:3px}
+header{text-align:center;padding:36px 0 16px}
+header p{margin:4px 0;color:var(--muted)}
+.eyebrow{font-size:.78rem;letter-spacing:.23em;font-weight:700}
+h1{font:700 clamp(2.5rem,10vw,4rem)/1.1 Georgia,serif;color:var(--amber);margin:8px 0}
+h2{font-size:1.2rem;margin:0 0 16px}
+.heading h2{margin:0}
+section{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:20px;margin:16px 0}
+.notice{border-left:3px solid var(--amber);padding-left:12px;color:var(--muted)}
+#status:empty{display:none}
+#status{padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+#status.error{border-color:#d58b79;color:#ffd3c5}
+form{display:grid;gap:14px}
+label{display:grid;gap:5px;font-weight:600;font-size:.92rem}
+input,button{font:inherit;border-radius:8px;min-height:44px;padding:9px 12px}
+input{width:100%;min-width:0;background:#152219;border:1px solid var(--line);color:var(--paper)}
+button{background:var(--amber);color:#182218;border:1px solid transparent;font-weight:700;cursor:pointer}
+button.secondary{background:transparent;border-color:var(--line);color:var(--paper)}
+button:disabled{opacity:.55;cursor:default}
+:focus-visible{outline:3px solid var(--amber);outline-offset:3px}
+.actions button{flex:1}
+#user{color:var(--muted);overflow-wrap:anywhere}
+#world-list{list-style:none;margin:12px 0;padding:0}
+#world-list li{padding:12px 0;border-bottom:1px solid var(--line)}
+#world-list li span{display:block;color:var(--muted);font-size:.9rem}
+#invitation{margin-top:18px}
+#invitation button{margin-top:10px}
+[hidden]{display:none!important}
