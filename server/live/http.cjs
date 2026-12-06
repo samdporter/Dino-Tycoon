@@ -55,13 +55,19 @@ function createServer({ lobby, runtime, allowedOrigin }) {
     const patentRequest = runtime && patentRoute && ['GET','POST'].includes(method);
     const loanRoute = /^\/worlds\/([0-9a-f-]{36})\/loans$/i.exec(route);
     const loanRequest = runtime && loanRoute && ['GET','POST'].includes(method);
-    if (!parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
+    const companyRoute = /^\/worlds\/([0-9a-f-]{36})\/companies$/i.exec(route);
+    const companyRequest = runtime && companyRoute && ['GET','POST'].includes(method);
+    if (!companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
           (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
       return send(404, { error: 'Not found' });
     }
     try {
       const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization || '')?.[1];
       if (!token) throw new LobbyError(401, 'Sign in first');
+      if (companyRequest) {
+        if (method === 'GET') return send(200,await runtime.companies(token,companyRoute[1]));
+        return send(200,await runtime.companyCommand(token,companyRoute[1],await readBody(req)));
+      }
       if (loanRequest) {
         if (method === 'GET') return send(200,await runtime.loans(token,loanRoute[1]));
         return send(200,await runtime.loanCommand(token,loanRoute[1],await readBody(req)));
