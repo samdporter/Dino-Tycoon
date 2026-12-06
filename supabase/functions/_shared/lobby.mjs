@@ -283,10 +283,16 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
     async listShipments(worldId,actorId,now) {
       if(!uuid.test(worldId)||!uuid.test(actorId))throw new LobbyError(400,'Invalid ID');
       const select='id,seller_id,buyer_id,kind,price,fee,km,arrives_at,collected_at,carrier_id,carrier_paid_at';
-      const query=new URLSearchParams({world_id:'eq.'+worldId,select,
-        or:'(seller_id.eq.'+actorId+',buyer_id.eq.'+actorId+',carrier_id.eq.'+actorId+',and(carrier_id.is.null,arrives_at.gt.'+now+'))',
-        order:'arrives_at.desc',limit:'400'});
-      return request('/rest/v1/live_shipments?'+query,serverHeaders);
+      const party='seller_id.eq.'+actorId+',buyer_id.eq.'+actorId+',carrier_id.eq.'+actorId;
+      const relevant='or('+party+')';
+      const jobs='and(carrier_id.is.null,arrives_at.gt.'+now+',seller_id.neq.'+actorId+',buyer_id.neq.'+actorId+')';
+      const active=new URLSearchParams({world_id:'eq.'+worldId,select,
+        or:'(and('+relevant+',collected_at.is.null),and(carrier_id.eq.'+actorId+',carrier_paid_at.is.null),'+jobs+')',
+        order:'arrives_at.asc,id.asc',limit:'400'});
+      const history=new URLSearchParams({world_id:'eq.'+worldId,select,
+        or:'('+party+')',collected_at:'not.is.null',order:'collected_at.desc,id.asc',limit:'50'});
+      const rows=await Promise.all([request('/rest/v1/live_shipments?'+active,serverHeaders),request('/rest/v1/live_shipments?'+history,serverHeaders)]);
+      return [...new Map(rows.flat().map(row=>[row.id,row])).values()];
     },
     async getShipment(worldId,buyerId,shipmentId) {
       if(![worldId,buyerId,shipmentId].every(id=>uuid.test(id)))throw new LobbyError(400,'Invalid ID');

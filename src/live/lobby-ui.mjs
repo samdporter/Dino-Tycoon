@@ -318,9 +318,9 @@ async function refreshMarket() {
         ? {type:'cancel', offerId:offer.id}
         : {type:'buy', offerId:offer.id, ...(offer.freight?{freightFee:offer.freight.fee}:{}), ...(offer.kind==='stud' ? {femaleId:Number(femaleSelect.value)} : (offer.freight?.deliveryMinutes||['amber','genome'].includes(offer.kind)) ? {} : {i:tile.i, j:tile.j})});
       if (result.ownPark) applySnapshot(result);
-      status(offer.mine ? 'Listing cancelled.' : result.shipmentId?'Cargo dispatched. Track it on the freight board.':'Purchase completed and both parks saved.');
-      if(result.shipmentId)await shipmentPanel.open();
       await refreshMarket();
+      if(result.shipmentId)await shipmentPanel.open();
+      status(offer.mine ? 'Listing cancelled.' : result.shipmentId?'Cargo dispatched. Track it on the freight board.':'Purchase completed and both parks saved.');
     }));
     li.append(title,detail);
     if(femaleLabel)li.append(femaleLabel);
