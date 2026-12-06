@@ -86,6 +86,17 @@
       </form>
       <button id="toggle-open" class="secondary">Open / close park</button>
       <button id="refresh-park" class="secondary">Refresh park</button>
+      <section class="market-section">
+        <h3>Dinosaur marketplace</h3>
+        <p>List a dinosaur for sale, or select an enclosure tile in your park before buying. All prices are in game currency.</p>
+        <form id="sale-form">
+          <label>Dinosaur <select id="sale-animal" required></select></label>
+          <label>Asking price <input name="price" type="number" min="1" max="1000000" step="1" required></label>
+          <button>List for sale</button>
+        </form>
+        <button id="refresh-market" class="secondary">Refresh marketplace</button>
+        <ul id="market-list"></ul>
+      </section>
     </section>
   </main>
 </body>
