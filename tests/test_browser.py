@@ -1413,3 +1413,47 @@ def test_dino_live_renderer_is_read_only(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_research_panel(browser):
+    context = browser.new_context()
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createResearchPanel} = await import('./src/live/research-ui.mjs');
+            window.researchActions = [];
+            window.testResearch = createResearchPanel(a => window.researchActions.push(a));
+            document.querySelector('#park').hidden = false;
+            window.testResearch.update({
+                research: {
+                    summary:{labOnline:true,freeScientists:1,scientists:1,samples:1,sampleCap:10,funding:0},
+                    sites:[{id:'morrison',name:'Morrison',unlocked:true}],
+                    equipment:[{id:'bench',name:'Bench',level:0,max:3,next:{cost:100}}],
+                    traits:[{id:'docile',name:'Docile'}],
+                    species:[{id:'dryosaurus',name:'Dryosaurus'}]
+                },
+                ownPark:{s:{research:{market:[{id:9,site:'morrison',grade:2,price:100}],
+                    samples:[{id:7,site:'morrison',grade:1}],genomes:{dryosaurus:60},jobs:[],candidates:[]}}}
+            });
+        }""")
+        panel = page.locator("#research-panel")
+        assert "Lab online" in panel.locator("#research-summary").inner_text()
+        panel.locator("#research-action").select_option("researchExtract")
+        panel.locator("#research-item").select_option("7")
+        panel.get_by_role("button", name="Run research action").click()
+        assert page.evaluate("window.researchActions") == [{"type": "researchExtract", "sampleId": 7}]
+        panel.locator("#research-action").select_option("researchSplice")
+        panel.locator("#research-item").select_option("dryosaurus")
+        panel.locator("#research-trait").select_option("docile")
+        panel.get_by_role("button", name="Run research action").click()
+        assert page.evaluate("window.researchActions.at(-1)") == {
+            "type": "researchSplice", "species": "dryosaurus", "trait": "docile"
+        }
+        page.evaluate("window.testResearch.update(null)")
+        assert panel.is_hidden()
+        assert not errors, errors
+    finally:
+        context.close()
