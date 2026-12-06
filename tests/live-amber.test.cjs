@@ -68,3 +68,48 @@ test('trusted amber transfer methods cannot be invoked as player commands', () =
   }
   assert.equal(seller.checkpoint(),before);
 });
+
+test('runtime routes amber purchase to amber RPC without an enclosure tile, preserving private receipts', async () => {
+  const {createRuntime}=require('../server/live/runtime.cjs');
+  const {seller,buyer,offer}=setup();
+  const offerId='00000000-0000-0000-0000-000000000001';
+  const row={id:'world',name:'Amber world',revision:1,ticks:0,members:[
+    {id:'a',name:'Excavator',checkpoint:JSON.parse(seller.checkpoint())},
+    {id:'b',name:'Laboratory',checkpoint:JSON.parse(buyer.checkpoint())}
+  ]};
+  let listed,receipt;
+  const store={
+    authenticate:async token=>token,
+    loadWorld:async()=>structuredClone(row),
+    commitWorld:async()=>{throw Error('Unexpected ordinary commit');},
+    createAmberOffer:async(w,s,r,sampleId,price)=>{
+      assert.deepEqual([w,s,r,sampleId,price],['world','a',1,offer.sampleId,250]);
+      listed={id:offerId,seller_id:s,animal_id:sampleId,price,asset_kind:'amber',
+        asset_metadata:offer.metadata,species:offer.metadata.site,animal_name:'Amber'};
+      return offerId;
+    },
+    listOffers:async()=>listed?[listed]:[],
+    getOffer:async()=>listed,
+    acceptAmberOffer:async(w,b,o,r,t,parks,id)=>{
+      assert.deepEqual([w,b,o,r,t],['world','b',offerId,1,0]);
+      for(const m of row.members) m.checkpoint=structuredClone(parks[m.id]);
+      row.revision++;
+      receipt={...listed,buyer_id:b,closed_at:'2026-12-06T00:00:00Z'};
+      assert.ok(parks.b.s.research.samples.some(s=>s.id===id));
+      listed=null;
+      return true;
+    },
+    listReceipts:async()=>receipt?[receipt]:[]
+  };
+  const runtime=createRuntime({store,now:()=>0});
+  await assert.rejects(runtime.marketCommand('b','world',{type:'listAmber',sampleId:999999,price:250}),{status:409});
+  await runtime.marketCommand('a','world',{type:'listAmber',sampleId:offer.sampleId,price:250});
+  assert.equal((await runtime.market('b','world'))[0].kind,'amber');
+  const result=await runtime.marketCommand('b','world',{type:'buy',offerId,price:1});
+  assert.equal(result.receipt.price,250);
+  assert.equal(row.members[0].checkpoint.s.money,state(seller).money+250);
+  assert.equal(row.members[1].checkpoint.s.money,state(buyer).money-250);
+  assert.equal((await runtime.receipts('a','world'))[0].kind,'amber');
+  await assert.rejects(runtime.marketCommand('b','world',{type:'buy',offerId}),{status:409});
+  await assert.rejects(runtime.market('outsider','world'),{status:404});
+});
