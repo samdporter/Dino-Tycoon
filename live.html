@@ -108,10 +108,11 @@
         <details><summary>Active research and expeditions</summary><ul id="research-jobs"></ul></details>
       </section>
       <section class="market-section">
-        <h3>Dinosaur marketplace</h3>
-        <p>List a dinosaur for sale, or select an enclosure tile in your park before buying. All prices are in game currency.</p>
+        <h3>Marketplace</h3>
+        <p>Trade dinosaurs and amber with other parks. Dinosaur purchases require a selected enclosure tile; amber goes directly to your laboratory.</p>
         <form id="sale-form">
-          <label>Dinosaur <select id="sale-animal" required></select></label>
+          <label>Asset type <select id="sale-kind"><option value="dinosaur">Dinosaur</option><option value="amber">Amber sample</option></select></label>
+          <label>Asset <select id="sale-animal" required></select></label>
           <label>Asking price <input name="price" type="number" min="1" max="1000000" step="1" required></label>
           <button>List for sale</button>
         </form>
