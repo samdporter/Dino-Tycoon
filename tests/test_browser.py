@@ -1548,3 +1548,53 @@ def test_dino_live_nonphysical_market_without_destination_tile(browser, kind):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_research_contract_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createContractPanel} = await import('./src/live/contracts-ui.mjs');
+            window.contractActions = [];
+            let records = [{id:'test-contract',species:'dryosaurus',target:85,reward:250,
+                status:'open',customer:'Other park',provider:null,mine:false,assigned:false,minutesLeft:60}];
+            const panel = createContractPanel({
+                run: fn => fn(), getWorld: () => 'test-world',
+                api: {
+                    contracts: async () => records,
+                    contractCommand: async (id,action) => {
+                        window.contractActions.push(action);
+                        if (action.type === 'claim') records[0] = {...records[0],status:'claimed',assigned:true,provider:'My lab'};
+                        if (action.type === 'deliver') records[0] = {...records[0],status:'delivered'};
+                        return {};
+                    }
+                },
+                applySnapshot: () => {}, status: () => {}
+            });
+            document.querySelector('#park').hidden = false;
+            panel.update({catalog:{animals:[{id:'dryosaurus',name:'Dryosaurus'}]}});
+            await panel.refresh();
+        }""")
+        panel = page.locator("#contracts-panel")
+        panel.get_by_role("button", name="Claim contract").click()
+        panel.get_by_role("button", name="Deliver genome").wait_for()
+        panel.get_by_role("button", name="Deliver genome").click()
+        panel.get_by_text("delivered", exact=False).wait_for()
+        panel.locator("#contract-species").select_option("dryosaurus")
+        panel.get_by_label("Genome target (%)").fill("90")
+        panel.get_by_label("Reward (£ game currency)").fill("300")
+        panel.get_by_label("Deadline (active world minutes)").fill("45")
+        panel.get_by_role("button", name="Fund research contract").click()
+        page.wait_for_function("window.contractActions.length === 3")
+        assert page.evaluate("window.contractActions") == [
+            {"type": "claim", "contractId": "test-contract"},
+            {"type": "deliver", "contractId": "test-contract"},
+            {"type": "create", "species": "dryosaurus", "target": 90, "reward": 300, "minutes": 45},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
