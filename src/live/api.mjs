@@ -24,7 +24,7 @@ export function createApi(config, fetchImpl = fetch) {
   const lobby = (path, options = {}) => request(config.lobbyUrl + path, { ...options, authenticated: true });
   const simulation = (id, suffix = '', options = {}) => {
     if (!config.simulationUrl) throw new Error('The simulation server is not connected yet.');
-    return request(config.simulationUrl + '/worlds/' + encodeURIComponent(id) + '/park' + suffix, { ...options, authenticated: true, useKey: false });
+    return request(config.simulationUrl + '/worlds/' + encodeURIComponent(id) + suffix, { ...options, authenticated: true, useKey: false });
   };
   return {
     async signIn(email, password) {
@@ -44,7 +44,9 @@ export function createApi(config, fetchImpl = fetch) {
     list: () => lobby('/worlds'),
     create: body => lobby('/worlds', { method: 'POST', body }),
     join: body => lobby('/worlds/join', { method: 'POST', body }),
-    snapshot: id => simulation(id),
-    command: (id, body) => simulation(id, '/command', { method: 'POST', body })
+    snapshot: id => simulation(id, '/park'),
+    command: (id, body) => simulation(id, '/park/command', { method: 'POST', body }),
+    market: id => simulation(id, '/market'),
+    marketCommand: (id, body) => simulation(id, '/market', { method: 'POST', body })
   };
 }
