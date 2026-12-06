@@ -141,3 +141,55 @@ test('Legacy animal identities survive reload and trusted breeding methods canno
   for(const type of ['releaseEgg','receiveEgg','releaseStud','receiveStud'])
     assert.throws(()=>p.command({type,animalId:a.id,price:1}),/Unsupported/);
 });
+
+for(const kind of ['egg','stud'])test('Runtime routes '+kind+' listings and purchases to the correct atomic transaction',async()=>{
+  const {createRuntime}=require('../server/live/runtime.cjs');
+  const offerId='00000000-0000-0000-0000-000000000001';
+  const asset=kind==='egg'
+    ? {species:'dryosaurus',lineageId:'a:7',genomeQ:85,traits:['vivid'],chance:0.8,t:5,total:10}
+    : {species:'dryosaurus',lineageId:'a:7',genomeQ:85,name:'Fern'};
+  const metadata=kind==='egg'
+    ? {species:asset.species,lineageId:asset.lineageId,genomeQ:asset.genomeQ,traits:asset.traits,chance:asset.chance}
+    : asset;
+  const cp=(money,owns)=>({v:2,s:{money,owns,received:false}});
+  const row={id:'world',name:'Industry',revision:1,ticks:0,members:[
+    {id:'a',name:'Breeder',checkpoint:cp(100,true)},
+    {id:'b',name:'Buyer',checkpoint:cp(500,false)}]};
+  const makePark=({save})=>{
+    const c=JSON.parse(save),s=c.s;
+    return {checkpoint:()=>JSON.stringify(c),tick(){},
+      releaseEgg(id,price){if(!s.owns||id!==7)return {ok:false};s.owns=false;s.money+=price;return {ok:true,egg:asset};},
+      releaseStud(id,price){if(!s.owns||id!==7)return {ok:false};s.money+=price;return {ok:true,sire:asset};},
+      receiveEgg(egg,i,j,price){if(i!==5||j!==6||s.money<price)return {ok:false};s.money-=price;s.received=true;return {ok:true,id:9};},
+      receiveStud(sire,femaleId,price){if(femaleId!==8||s.money<price)return {ok:false};s.money-=price;s.received=true;return {ok:true,femaleId};}
+    };
+  };
+  let listed,receipt;
+  const create=async(w,actor,rev,assetId,price)=>{
+    assert.deepEqual([w,actor,rev,assetId,price],['world','a',1,7,200]);
+    listed={id:offerId,seller_id:actor,animal_id:assetId,species:asset.species,animal_name:'Asset',asset_kind:kind,price,asset_metadata:metadata};
+    return offerId;
+  };
+  const accept=async(w,actor,offer,rev,ticks,parks,newId)=>{
+    assert.deepEqual([w,actor,offer,rev,ticks,newId],['world','b',offerId,1,0,kind==='egg'?9:8]);
+    assert.equal(parks.a.s.money,300);assert.equal(parks.b.s.money,300);
+    assert.equal(parks.a.s.owns,kind==='stud');assert.equal(parks.b.s.received,true);
+    row.members.forEach(m=>m.checkpoint=structuredClone(parks[m.id]));
+    row.revision++;receipt={...listed,buyer_id:actor};listed=null;return true;
+  };
+  const store={authenticate:async t=>t,loadWorld:async()=>structuredClone(row),
+    commitWorld:async()=>{throw Error('Unexpected ordinary commit');},
+    listOffers:async()=>listed?[listed]:[],getOffer:async()=>listed,listReceipts:async()=>receipt?[receipt]:[],
+    createEggOffer:create,createStudOffer:create,acceptEggOffer:accept,acceptStudOffer:accept};
+  const runtime=createRuntime({store,makePark,now:()=>0});
+  const listing=kind==='egg'?{type:'listEgg',eggId:7,price:200}:{type:'listStud',animalId:7,price:200};
+  await runtime.marketCommand('a','world',listing);
+  assert.equal((await runtime.market('b','world'))[0].kind,kind);
+  await assert.rejects(runtime.marketCommand('b','world',{type:'buy',offerId}),{status:400});
+  const buy={type:'buy',offerId,...(kind==='egg'?{i:5,j:6}:{femaleId:8}),price:1};
+  const result=await runtime.marketCommand('b','world',buy);
+  assert.equal(result.receipt.kind,kind);assert.equal(result.receipt.price,200);
+  assert.equal((await runtime.snapshot('a','world')).ownPark.s.money,300);
+  assert.equal((await runtime.receipts('b','world'))[0].kind,kind);
+  await assert.rejects(runtime.marketCommand('b','world',buy),{status:409});
+});
