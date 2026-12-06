@@ -49,6 +49,9 @@ function createPark({ seed, save } = {}) {
       z.Sim.tick(seconds);
     },
     checkpoint: () => z.Sim.save(),
+    // Internal server capability, deliberately unreachable through command().
+    releaseForSale: (animalId, price) => copy(z.LiveTransfer.release(animalId, price)),
+    receivePurchase: (animal, i, j, price) => copy(z.LiveTransfer.receive(animal, i, j, price)),
     // Deliberately narrow command surface. Never expose arbitrary Sim methods.
     command(action) {
       if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('Invalid command');
