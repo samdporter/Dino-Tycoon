@@ -8,20 +8,24 @@ function terms(input) {
     if(typeof input.name!=='string'||!input.name.trim()||input.name.trim().length>60) invalid();
     return {type,name:input.name.trim()};
   }
-  if(!['invite','join','decline','leave','publish','import','contribute','grant'].includes(type)||
+  if(!['invite','join','decline','leave','publish','import','contribute','grant','proposeGrant','proposeLeader','vote'].includes(type)||
       typeof input.groupId!=='string'||!uuid.test(input.groupId)) invalid();
   const result={type,groupId:input.groupId};
-  if(type==='invite'||type==='grant') {
+  if(['invite','grant','proposeGrant','proposeLeader'].includes(type)) {
     if(typeof input.target!=='string'||!uuid.test(input.target)) invalid();
     result.target=input.target;
   }
-  if(type==='contribute'||type==='grant') {
+  if(['contribute','grant','proposeGrant'].includes(type)) {
     if(!Number.isSafeInteger(input.amount)||input.amount<1||input.amount>1000000) invalid();
     result.amount=input.amount;
   }
   if(type==='publish'||type==='import') {
     if(typeof input.species!=='string'||!input.species||input.species.length>100) invalid();
     result.species=input.species;
+  }
+  if(type==='vote') {
+    if(typeof input.proposalId!=='string'||!uuid.test(input.proposalId)||typeof input.approve!=='boolean') invalid();
+    result.proposalId=input.proposalId;result.approve=input.approve;
   }
   return result;
 }
