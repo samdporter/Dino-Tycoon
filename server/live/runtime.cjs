@@ -70,6 +70,23 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       await save(w); // First access creates durable checkpoints, not just memory state.
       worlds.set(id, w);
     }
+    // Reconcile expired obligations before exposing or changing any park.
+    // Initialise new member checkpoints first, and flush dirty simulation state
+    // so the database does not settle against an older balance.
+    if (store.reconcileContracts && row.next_contract_deadline &&
+        Date.parse(row.next_contract_deadline)<=Date.parse(row.economic_now)) {
+      await save(w);
+      try {
+        const changed=await store.reconcileContracts(id,actor);
+        if(changed<0) throw new LobbyError(409,'Contract reconciliation failed');
+        if(changed>0) {
+          worlds.delete(id);
+          return open(id,actor);
+        }
+      } catch(error) { worlds.delete(id); throw error; }
+    }
+    w.commercial=row.commercial||{};
+    w.economicNow=Date.parse(row.economic_now)||Date.now();
     w.lastActive = now();
     advance(w);
     return w;
@@ -80,6 +97,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       members: [...w.parks.values()].map(p => p.name),
       catalog: p.engine.catalog?.(),
       research: p.engine.research?.(),
+      commercial: w.commercial?.[actor],
       ownPark: JSON.parse(p.engine.checkpoint()) };
   }
   async function pulse() {
@@ -129,7 +147,8 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           customer:w.parks.get(c.customer_id)?.name||'Former member',
           provider:c.provider_id?(w.parks.get(c.provider_id)?.name||'Former member'):null,
           mine:c.customer_id===actor,assigned:c.provider_id===actor,
-          minutesLeft:Math.max(0,(c.deadline_ticks-w.ticks)/1200)
+          deadlineAt:c.deadline_at, minutesLeft:Math.max(0,(Date.parse(c.deadline_at)-w.economicNow)/60000),
+          penaltyDue:c.penalty_due||0, penaltyPaid:c.penalty_paid||0, defaultReason:c.default_reason||null
         }));
       });
     },
@@ -144,7 +163,18 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         // Flush the clock and finances first so escrow deltas are relative to
         // the same durable revision that the database will validate.
         await save(w);
-        const {staged,terms}=stageContract({world:w,actor,input,contract,makePark});
+        // Default settlements and debt repayments are calculated from durable
+        // balances by PostgreSQL, not from a client-supplied amount.
+        if(input.type==='abandon'||input.type==='repay') {
+          if(!contract||contract.provider_id!==actor) throw new LobbyError(409,'Contract action unavailable');
+          try {
+            const changed=await store.reconcileContracts(id,actor,input.contractId,input.type);
+            if(changed<=0) throw new LobbyError(409,'No settlement available or insufficient funds');
+            worlds.delete(id);
+            return {contractId:input.contractId,...view(await open(id,actor),actor)};
+          } catch(error) {worlds.delete(id);throw error;}
+        }
+        const {staged,terms}=stageContract({world:w,actor,input,contract,makePark,wallNow:w.economicNow});
         const parks=Object.fromEntries([...w.parks].map(([key,p])=>
           [key,JSON.parse((staged.get(key)||p.engine).checkpoint())]));
         let result;
