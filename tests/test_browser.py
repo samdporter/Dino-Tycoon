@@ -1653,7 +1653,7 @@ def test_dino_live_consortium_board(browser):
             const {createConsortiumPanel} = await import('./src/live/consortium-ui.mjs');
             window.consortiumActions = [];
             const group={id:'group',name:'Genetics Alliance',founder:'My lab',isFounder:true,
-                treasury:0,members:[{id:'a',name:'My lab'},{id:'b',name:'Partner lab'}],
+                treasury:0,leaderId:'a',proposals:[],members:[{id:'a',name:'My lab'},{id:'b',name:'Partner lab'}],
                 genomes:[{species:'dryosaurus',quality:85.25,contributor:'Partner lab'}],ledger:[]};
             let data={organisations:[group],invitations:[],availableMembers:[{id:'c',name:'Excavator'}]};
             const snapshot={catalog:{animals:[{id:'dryosaurus',name:'Dryosaurus'}]},
@@ -1666,9 +1666,17 @@ def test_dino_live_consortium_board(browser):
                         group.treasury+=action.amount;
                         group.ledger.push({kind:'contribution',actor:'My lab',amount:action.amount});
                     }
-                    if(action.type==='grant') {
-                        group.treasury-=action.amount;
-                        group.ledger.push({kind:'grant',actor:'My lab',recipient:'Partner lab',amount:action.amount});
+                    if(action.type==='proposeGrant') {
+                        group.proposals.push({id:'proposal',kind:'grant',target:'Partner lab',amount:action.amount,
+                            status:'open',yes:1,no:0,electorate:2,myVote:null});
+                    }
+                    if(action.type==='vote') {
+                        const proposal=group.proposals[0];
+                        proposal.myVote=action.approve;
+                        proposal.yes=2;
+                        proposal.status='approved';
+                        group.treasury-=proposal.amount;
+                        group.ledger.push({kind:'grant',actor:'My lab',recipient:'Partner lab',amount:proposal.amount});
                     }
                     if(action.type==='import') snapshot.ownPark.s.research.genomes.dryosaurus=85.25;
                     return snapshot;
@@ -1684,17 +1692,21 @@ def test_dino_live_consortium_board(browser):
         contribution = panel.locator("form").filter(has=page.get_by_role("button", name="Contribute to treasury"))
         contribution.get_by_label("Amount (£ game currency)").fill("200")
         contribution.get_by_role("button", name="Contribute to treasury").click()
-        panel.get_by_text("Founder: My lab · Treasury: £200", exact=True).wait_for()
-        grant = panel.locator("form").filter(has=page.get_by_role("button", name="Authorise grant"))
+        panel.get_by_text("Leader: My lab · Treasury: £200", exact=True).wait_for()
+        grant = panel.locator("form").filter(has=page.get_by_role("button", name="Propose grant"))
         grant.get_by_label("Grant recipient").select_option("b")
         grant.get_by_label("Amount (£ game currency)").fill("100")
-        grant.get_by_role("button", name="Authorise grant").click()
-        panel.get_by_text("Founder: My lab · Treasury: £100", exact=True).wait_for()
+        grant.get_by_role("button", name="Propose grant").click()
+        panel.get_by_role("button", name="Vote for").wait_for()
+        assert "Treasury: £200" in panel.inner_text()
+        panel.get_by_role("button", name="Vote for").click()
+        panel.get_by_text("Leader: My lab · Treasury: £100", exact=True).wait_for()
         panel.get_by_role("button", name="Import genome").click()
         panel.get_by_role("button", name="Import genome").wait_for(state="detached")
         assert page.evaluate("window.consortiumActions") == [
             {"type": "contribute", "groupId": "group", "amount": 200},
-            {"type": "grant", "groupId": "group", "target": "b", "amount": 100},
+            {"type": "proposeGrant", "groupId": "group", "target": "b", "amount": 100},
+            {"type": "vote", "groupId": "group", "proposalId": "proposal", "approve": True},
             {"type": "import", "groupId": "group", "species": "dryosaurus"},
         ]
         assert not errors, errors
