@@ -1,6 +1,7 @@
 // Rendering only. Never run the simulation clock or write browser saves here.
 (function () {
   'use strict';
+  if(new URLSearchParams(location.search).get('visit')==='1')return;
   const world = document.getElementById('world');
   const status = document.getElementById('viewer-status');
   let started = false, last = 0, drag = null, failed = false;

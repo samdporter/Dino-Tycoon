@@ -8,6 +8,7 @@ const {terms:patentTerms,checkSplice,stageLicence}=require('./patents.cjs');
 const {loanTerms}=require('./loans.cjs');
 const {companyTerms}=require('./companies.cjs');
 const {worldMap,freightQuote}=require('./geography.cjs');
+const visits=require('./visits.cjs');
 const {quote:shippingQuote,stageDispatch,stageCollection,shipmentView}=require('./shipments.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -116,6 +117,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
     return { worldId: w.id, name: w.name, parkName: p.name, ticks: w.ticks,
       members: [...w.parks.values()].map(p => p.name),
       geography: worldMap(w.id,w.parks,actor),
+      visitSettings:p.engine.visitSettings?.(),
       catalog: p.engine.catalog?.(),
       research: p.engine.research?.(),
       commercial: w.commercial?.[actor],
@@ -141,6 +143,18 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
     } finally { pulsing = false; }
   }
   return {
+    async visits(token,id) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>visits.directory(await open(id,actor),actor));
+    },
+    async visit(token,id,input) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        const target=visits.resolveTarget(w,actor,input.parkId);
+        return {parkId:input.parkId,parkName:target.name,scene:target.engine.visitorScene()};
+      });
+    },
     async snapshot(token, id) {
       const actor = await store.authenticate(token);
       return serial(id, async () => view(await open(id, actor), actor));

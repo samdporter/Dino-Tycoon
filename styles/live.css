@@ -51,3 +51,11 @@ select{font:inherit;color:var(--paper);background:#152219;border:1px solid var(-
 .map-route{fill:none;stroke:#d9c49c;stroke-width:3px;stroke-dasharray:9 9;opacity:.6}
 .map-own{fill:var(--amber);stroke:#182218;stroke-width:4px}.map-park{fill:#f2e7cf;stroke:#182218;stroke-width:4px}
 #world-locations{list-style:none;padding:0;font-size:.9rem;color:var(--muted)}
+
+#visits-panel{border:1px solid var(--line);border-radius:8px}
+#visits-panel summary{cursor:pointer;font-weight:700}
+.visit-toggle{display:flex;align-items:center;gap:8px;margin:12px 0}
+.visit-toggle input{width:auto;min-height:auto}
+#visit-list{padding-left:0;list-style:none}
+#visit-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
+#visit-view{width:100%;height:clamp(350px,65vh,700px);border:1px solid var(--line);border-radius:8px;background:#14271a}

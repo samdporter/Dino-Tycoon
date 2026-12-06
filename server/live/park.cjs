@@ -4,6 +4,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const { randomUUID } = require('node:crypto');
 const { researchCommand, researchView } = require('./research.cjs');
+const visits=require('./visits.cjs');
 const root = path.resolve(__dirname, '../..');
 const html = fs.readFileSync(path.join(root, 'index.html'), 'utf8');
 const scripts = [...html.matchAll(/<script defer src="(src\/[^"]+)"/g)]
@@ -54,6 +55,8 @@ function createPark({ seed, save, identity } = {}) {
       animals: publicItems(z.DATA.animals.filter(a => !a.modern))
     }),
     research: () => copy(researchView(z)),
+    visitSettings: () => copy(visits.settings(z.state)),
+    visitorScene: () => copy(visits.scene(z)),
     tick(seconds) {
       if (!Number.isFinite(seconds) || seconds <= 0 || seconds > 0.25) throw new Error('Invalid tick');
       z.Sim.tick(seconds);
@@ -85,6 +88,9 @@ function createPark({ seed, save, identity } = {}) {
     command(action) {
       if (!action || typeof action !== 'object' || Array.isArray(action)) throw new Error('Invalid command');
       switch (action.type) {
+        case 'setVisitAccess':
+        case 'setVisitRestriction':
+          return visits.changeSettings(z.state,action,z.Sim.inMap);
         case 'hireStaff':
           if (!['keeper', 'cleaner', 'guide'].includes(action.staff)) throw new Error('Invalid staff type');
           return copy(z.Sim.hireStaff(action.staff));

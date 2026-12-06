@@ -63,6 +63,17 @@
         <svg id="world-map" viewBox="0 0 1000 1000" role="img" aria-label="World map with regional hubs and player parks"></svg>
         <ul id="world-locations"></ul>
       </details>
+      <details id="visits-panel" class="market-section">
+        <summary>Visit other parks</summary>
+        <div id="visit-settings" hidden>
+          <label class="visit-toggle"><input type="checkbox" id="visit-access"> Allow world members to visit my park</label>
+          <p>Visitors see the visible layout, not your private accounts or research. Mark selected tiles as restricted to stop public path access.</p>
+          <p id="visit-restriction-count"></p>
+          <div class="actions"><button type="button" id="restrict-visit-tile" class="secondary">Restrict selected tile</button><button type="button" id="allow-visit-tile" class="secondary">Allow selected tile</button></div>
+        </div>
+        <button type="button" id="refresh-visits" class="secondary">Refresh park directory</button>
+        <ul id="visit-list"></ul>
+      </details>
       <iframe id="park-view" title="3D park view"></iframe>
       <p>Drag to move the camera; scroll to zoom. Select a tile or fence edge to build.</p>
       <form id="path-form">
@@ -179,6 +190,11 @@
         <ul id="market-list"></ul>
         <details><summary>Your recent sales and purchases</summary><ul id="receipt-list"></ul></details>
       </section>
+    </section>
+  <section id="visit-screen" hidden>
+      <div class="heading"><h2 id="visit-title">Visiting park</h2><button type="button" id="leave-visit" class="secondary">Return to my park</button></div>
+      <p>Read-only visit. Drag to look around, use WASD or the walking buttons to follow public paths. Restricted areas cannot be entered.</p>
+      <iframe id="visit-view" title="Visitor first-person park view"></iframe>
     </section>
   </main>
 </body>

@@ -2,3 +2,7 @@ html,body,#world{width:100%;height:100%;margin:0;overflow:hidden;background:#142
 #world{touch-action:none}
 #viewer-status{position:absolute;inset:auto 12px 12px;margin:0;padding:8px 12px;background:#14271a;color:#f2e7cf;border-radius:8px;font:14px system-ui;pointer-events:none}
 #viewer-status:empty{display:none}
+
+#visitor-controls{position:absolute;top:8px;left:8px;right:8px;display:flex;gap:4px;flex-wrap:wrap}
+#visitor-controls[hidden]{display:none}
+#visitor-controls button{background:#26382b;color:#f2e7cf;border:1px solid #8c9b7f;padding:8px;border-radius:5px;font:13px system-ui;cursor:pointer}

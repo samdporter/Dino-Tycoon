@@ -8,11 +8,13 @@ import { createLoanPanel } from './loans-ui.mjs';
 import { createCompanyPanel } from './companies-ui.mjs';
 import { createGeographyPanel } from './geography-ui.mjs';
 import { createShipmentPanel } from './shipments-ui.mjs';
+import { createVisitPanel } from './visits-ui.mjs';
 
 const api = createApi(config);
 const geographyPanel=createGeographyPanel();
 const shipmentPanel=createShipmentPanel({run,getWorld:()=>activeWorld,getTile:()=>tile,api,applySnapshot,status});
 const $ = id => document.getElementById(id);
+const visitPanel=createVisitPanel({run,getWorld:()=>activeWorld,getTile:()=>tile,api,sendCommand,status});
 const researchPanel = createResearchPanel(action => run(() => sendCommand(action)));
 const contractPanel = createContractPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 const consortiumPanel = createConsortiumPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
@@ -100,6 +102,7 @@ function applySnapshot(snapshot) {
   loanPanel.update(snapshot);
   companyPanel.update(snapshot);
   geographyPanel.update(snapshot.geography);
+  visitPanel.update(snapshot);
   sendSnapshot();
 }
 function leavePark() {
@@ -114,6 +117,7 @@ function leavePark() {
   companyPanel.update(null);
   geographyPanel.update(null);
   shipmentPanel.clear();
+  visitPanel.clear();
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
@@ -141,6 +145,7 @@ async function enterPark(id) {
   }, 10000);
 }
 async function refreshPark() {
+  if (visitPanel.isVisiting()) return visitPanel.refreshVisit();
   if (activeWorld) applySnapshot(await api.snapshot(activeWorld));
 }
 async function sendCommand(action) {

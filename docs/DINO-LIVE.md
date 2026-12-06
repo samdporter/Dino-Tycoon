@@ -280,3 +280,12 @@ A third world member can accept an unassigned carriage job before arrival, up to
 The migration was applied to Dino-Live; the rollback fixture verifies all three cargo types, custody, deadline checks, fee tampering, carrier consent and payout. Full engine and browser regressions remain outstanding.
 
 Focused tests: `node --test tests/live-shipments.test.cjs tests/live-breeding.test.cjs`. The specialist-market browser test includes a timed shipment and collection flow. SQL fixture: `supabase/tests/live_persistent_shipments.sql`.
+
+
+## Visiting parks
+
+World members can opt into visits; all existing parks are private by default. Permission and restricted tiles are saved in the owner's ordinary authoritative checkpoint, so no additional database migration is needed. The park directory uses world-local opaque geographic IDs, not account IDs. Every visit request rechecks membership and the target's current consent; the visiting client refreshes every ten seconds and returns to its own park if access is revoked or the entrance becomes inaccessible.
+
+The visitor endpoint constructs an explicit visual scene, never sends the other player's checkpoint, and remaps object and animal IDs. The scene contains terrain, visible buildings, fences, paths and ordinary animal appearances, with no real finances, staff, genomes, research, ancestry, egg inventories, private animal names or RNG state. Hybrid animals are omitted for now. The browser builds a disposable synthetic renderer state from this data. The visual layout itself is disclosed to authorised visitors: restricted tiles are movement restrictions, not visual secrecy. Previously received visual data cannot be recalled on revocation.
+
+Visitors use the existing street-view camera with head-relative cardinal tile steps (WASD, touch buttons, drag to look). A server-built pedestrian graph begins at the main gate and excludes restricted tiles, fences, occupied tiles, water, ditches, steep slopes and enclosures. The owner can restrict or allow a selected tile; all other disconnected paths are inaccessible. Visitors have no management commands, server-side avatar, ticket charges, movement simulation, interiors or shared interactions. Single-player controls and saves are unaffected. Browser and engine regressions require local verification.
