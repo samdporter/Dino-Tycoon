@@ -6,6 +6,7 @@ const { stageContract, uuid: contractIdPattern } = require('./contracts.cjs');
 const {terms:consortiumTerms,stageImport}=require('./consortium.cjs');
 const {terms:patentTerms,checkSplice,stageLicence}=require('./patents.cjs');
 const {loanTerms}=require('./loans.cjs');
+const {companyTerms}=require('./companies.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 // A single active runtime per deployment is recommended. Database revision checks
@@ -159,6 +160,24 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         w.dirty = true;
         await save(w);
         return { result, ...view(w, actor) };
+      });
+    },
+    async companies(token,id) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{await open(id,actor);return store.companyView(id,actor);});
+    },
+    async companyCommand(token,id,input) {
+      const actor=await store.authenticate(token);
+      return serial(id,async()=>{
+        const w=await open(id,actor);
+        const action=companyTerms(input);
+        await save(w);
+        try {
+          const companyResult=await store.companyAction(id,actor,w.revision,action);
+          if(!companyResult) throw new LobbyError(409,'Company action rejected. Refresh the register and check terms and funds.');
+          worlds.delete(id);
+          return {companyResult,...view(await open(id,actor),actor)};
+        } catch(error){worlds.delete(id);throw error;}
       });
     },
     async loans(token,id) {
