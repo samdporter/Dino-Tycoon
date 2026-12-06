@@ -71,6 +71,10 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           : makePark({ seed: randomInt(1, 0x7fffffff), identity });
         w.parks.set(m.id, { name: m.name, engine });
         if (!m.checkpoint) w.dirty = true;
+        else if (!m.checkpoint.s?.liveIdentity || m.checkpoint.s.animals?.some(a=>!a.lineageId)) {
+          // Persist newly assigned legacy identities before any public listing.
+          if (JSON.parse(engine.checkpoint()).s?.liveIdentity) w.dirty = true;
+        }
       }
       await save(w); // First access creates durable checkpoints, not just memory state.
       worlds.set(id, w);
@@ -373,8 +377,6 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           const probe=makePark({save:park.checkpoint()}).releaseStud(input.animalId,input.price);
           if(!probe.ok) throw new LobbyError(409,probe.msg);
           await save(w);
-          // Legacy lineage IDs are assigned on load and must be saved before listing.
-          // Existing checkpoints may predate lineage; a normal dirty save handles these.
           const offerId=await store.createStudOffer(id,actor,w.revision,input.animalId,input.price,probe.sire);
           if(!offerId) throw new LobbyError(409,'Breeding service unavailable or already listed');
           return {offerId};
@@ -443,6 +445,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
         }
         if (stud && (!Number.isSafeInteger(input.femaleId) || input.femaleId<1))
           throw new LobbyError(400,'Select a female dinosaur');
+        if (stud) await save(w);
         const parties = { seller: w.parks.get(offer.seller_id).engine, buyer: w.parks.get(actor).engine, makePark };
         const sale = genome
           ? stageGenomeSale({ ...parties, offer: { species: offer.species, quality: offer.asset_metadata?.quality, price: offer.price } })
