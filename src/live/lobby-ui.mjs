@@ -110,6 +110,8 @@ function leavePark() {
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
+  $('pedigree-list').replaceChildren();
+  delete $('pedigree-list').dataset.signature;
   $('sale-form').reset();
   delete $('management-form').elements.price.dataset.edited;
   viewerReady = false;
@@ -230,7 +232,23 @@ function updateSaleAnimals() {
         .map(a => ({id:a.id,name:a.name+' · '+genomes[a.id]+'% complete'}))
     : kind === 'amber'
     ? samples.map(a => ({id:a.id,name:siteName(a.site)+' · Grade '+a.grade+(a.degraded?' · Degraded':'')+' · Sample '+a.id}))
+    : kind === 'egg'
+    ? (latest?.ownPark.s.research?.eggs || []).filter(e=>e.lineageId&&!e.guaranteed&&!e.waiting&&e.t>0)
+        .map(e=>({id:e.id,name:e.species+' egg · '+e.genomeQ+'% · '+(e.traits.join(', ')||'No traits')+' · Egg '+e.id}))
     : animals.map(a => ({id:a.id, name:a.name + ' (' + a.species + ')'}));
+  const pedigrees=$('pedigree-list');
+  if(pedigrees) {
+    const signature=JSON.stringify(animals.map(a=>[a.id,a.name,a.lineageId,a.parentIds]));
+    if(pedigrees.dataset.signature!==signature){
+      pedigrees.dataset.signature=signature;
+      pedigrees.replaceChildren();
+      for(const a of animals) {
+        const li=document.createElement('li');
+        li.textContent=a.name+' ('+a.species+') · '+(a.lineageId||'Unregistered')+' · Parents: '+(a.parentIds?.join(', ')||'Unknown / laboratory origin');
+        pedigrees.append(li);
+      }
+    }
+  }
   const signature = JSON.stringify([kind,items]);
   if (signature === saleSignature) return;
   saleSignature = signature;
@@ -265,12 +283,12 @@ async function refreshMarket() {
   for (const offer of offers) {
     const li = document.createElement('li');
     const title = document.createElement('strong');
-    title.textContent = offer.name + ' (' + offer.species + ')' + (offer.metadata?.degraded ? ' · Degraded' : '') + (offer.kind === 'genome' ? ' · '+offer.metadata.quality+'% complete' : '');
+    title.textContent = offer.name + ' (' + offer.species + ')' + (offer.metadata?.degraded ? ' · Degraded' : '') + (offer.kind === 'genome' ? ' · '+offer.metadata.quality+'% complete' : offer.kind === 'egg' ? ' · '+offer.metadata.genomeQ+'% genome · '+(offer.metadata.traits.join(', ')||'No traits')+' · '+Math.round(100*offer.metadata.chance)+'% hatch chance' : '');
     const detail = document.createElement('span');
     detail.textContent = offer.seller + ' · £' + offer.price.toLocaleString('en-GB');
     const button = document.createElement('button');
     button.type = 'button';
-    button.textContent = offer.mine ? 'Cancel listing' : offer.kind === 'genome' ? 'Buy genome licence' : offer.kind === 'amber' ? 'Buy amber' : 'Buy dinosaur';
+    button.textContent = offer.mine ? 'Cancel listing' : offer.kind === 'genome' ? 'Buy genome licence' : offer.kind === 'amber' ? 'Buy amber' : offer.kind === 'egg' ? 'Buy egg' : 'Buy dinosaur';
     button.addEventListener('click', () => run(async () => {
       if (!offer.mine && !['amber','genome'].includes(offer.kind) && !tile) { status('Select a destination enclosure tile first.', true); return; }
       if (!offer.mine && !confirm('Buy ' + offer.name + ' for £' + offer.price + ' in game currency?')) return;
@@ -294,7 +312,7 @@ $('sale-form').addEventListener('submit', event => {
   const price = Number(new FormData(event.currentTarget).get('price'));
   if (!assetId) { status('Select an asset to list.', true); return; }
   run(async () => {
-    await api.marketCommand(activeWorld, kind === 'genome' ? {type:'listGenome', species:assetId, price} : kind === 'amber' ? {type:'listAmber', sampleId:assetId, price} : {type:'list', animalId:assetId, price});
+    await api.marketCommand(activeWorld, kind === 'genome' ? {type:'listGenome', species:assetId, price} : kind === 'amber' ? {type:'listAmber', sampleId:assetId, price} : kind === 'egg' ? {type:'listEgg', eggId:assetId, price} : {type:'list', animalId:assetId, price});
     status('Asset listed for sale.');
     event.target.elements.price.value = '';
     await refreshMarket();
