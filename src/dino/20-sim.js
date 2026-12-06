@@ -6451,6 +6451,28 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function tradePrice(price) { return Number.isSafeInteger(price) && price > 0 && price <= 1000000; }
   function tradeSpecies(sp) { return sp && !sp.modern && !sp.hybrid && (!sp.realm || sp.realm === 'land'); }
   Z.LiveTransfer = {
+    releaseAmber: function (id, price) {
+      if (!tradePrice(price)) return fail('Invalid sale price');
+      var sample = sampleById(id);
+      if (!sample) return fail('Amber sample is no longer available');
+      var asset = { site: sample.site, grade: sample.grade, day: sample.day, degraded: !!sample.degraded };
+      S.research.samples.splice(S.research.samples.indexOf(sample), 1);
+      earn(price, 'research');
+      bus.emit('research');
+      return { ok: true, sample: asset };
+    },
+    receiveAmber: function (sample, price) {
+      if (!tradePrice(price) || !sample || !SITE[sample.site] || !Number.isInteger(sample.grade) ||
+          sample.grade < 1 || sample.grade > 3 || !Number.isInteger(sample.day) || sample.day < 0)
+        return fail('Invalid amber sample');
+      if (S.money < price) return fail('Not enough money');
+      if (S.research.samples.length >= sampleCap()) return fail('The sample store is full');
+      var asset = { id: newId(), site: sample.site, grade: sample.grade, day: sample.day, degraded: !!sample.degraded };
+      S.research.samples.push(asset);
+      spend(price, 'research');
+      bus.emit('research');
+      return okr(price, { id: asset.id });
+    },
     release: function (id, price) {
       if (!tradePrice(price)) return fail('Invalid sale price');
       var a = RT.aById.get(id), sp = a && SP[a.species];
