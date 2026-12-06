@@ -201,3 +201,14 @@ Approved grants are paid automatically in the same database transaction as the d
 Leadership can change by majority vote, after which the new leader controls invitations and the old leader may leave. The original founder_id database column now represents the current leader for backwards compatibility. The proposal history is private to current members; the UI displays the most recent 50 proposals, and the database retains voting records. No weighted shares, quorum negotiations, dissolution, removal votes or competing governance constitutions yet.
 
 The hosted migration is applied. SQL fixtures passed for majority approval, duplicate-vote rejection, atomic grants, leadership transfer, membership cancellation, expiry and outsider rejection. Run `node --test tests/live-consortium.test.cjs` for focused local tests. The existing browser test now exercises the voting flow.
+
+
+## Genetic patents
+
+A laboratory that successfully splices a trait into a supported terrestrial, non-hybrid species can register that species/trait pair as a patent. The first registration wins; ownership and licence price are visible to other world members. Unregistered research remains private. The owner can change the price for future purchasers, while existing licence receipts preserve their original payment.
+
+A permanent non-exclusive licence requires a compatible genome of at least 80% completion, sufficient funds, and no existing trait or matching splice experiment. It adds the trait to the buyer's research line, so the original simulation passes it to future hatchlings. Existing animals are unchanged. The owner retains the trait. Payment, trait acquisition and the receipt are atomic. A new splice of a patented trait is blocked for other laboratories unless licensed; prior independent research and already-running experiments are grandfathered. Purchased animals and natural breeding retain their existing traits under the original game rules.
+
+This is a deliberately limited IP system. Patents are permanent, owner-held, world-local, and not transferable. They cover species/trait pairs, not all species or genome completion. There are no recurring royalties, exclusive licences, consortium-owned patents, expiry, infringement damages or arbitration yet. Patent ownership is not a legal claim about real biotechnology. The initial implementation relies on the authoritative runtime command boundary and database revision checks to prevent new unlicensed splices.
+
+The hosted migration is applied. SQL fixtures passed for ownership, duplicate registration, stale revisions, price tampering, atomic trait acquisition and immutable receipts. Run `node --test tests/live-patents.test.cjs` for local regression tests. The patent board refreshes on demand.
