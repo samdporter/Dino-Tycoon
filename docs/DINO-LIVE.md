@@ -157,3 +157,14 @@ A laboratory can list a researched terrestrial, non-hybrid species with at least
 Licences are permanent non-exclusive copies of a genome snapshot, not exclusive IP rights: recipients can resell their knowledge, and traits are not included. Each listing is sold once; a seller may relist the same species. A seller whose genome has degraded below the advertised percentage must cancel and relist. Research contracts, escrow, trait licences, royalties and consortium governance are not yet implemented.
 
 The genome migration is applied to Dino-Live. Focused local tests: `node --test tests/live-genome.test.cjs`. The full browser market test covers both amber and genome purchases without a destination tile. Database tests and permission checks passed; real-account and local application tests are still required.
+
+
+## Commissioned research and escrow
+
+A customer posts a genome target (50–100%), reward and deadline of 15–240 active world minutes. The reward is deducted and held in the durable contract row. Any other world member can claim an open request. Once claimed, only that laboratory can deliver the target genome and receive payment. Existing knowledge qualifies; providers retain their genome and traits. The customer's knowledge never decreases. The reward is paid even if the customer independently reaches the target after funding the contract.
+
+Before a claim, the customer may cancel for a full refund. After a claim, the provider may abandon the contract, or the customer may request a refund once the deadline passes. The deadline uses world ticks, not wall time; expired contracts cannot be delivered or claimed. Refunds require an explicit action, not automatic expiry. Both checkpoint changes and contract status changes commit atomically. Ten outstanding customer requests and ten claimed jobs per provider are allowed.
+
+The board refreshes on demand. Completed contracts remain visible to their participants. The database restricts contract operations to the trusted server. World/member deletion will require a deliberate escrow and historical-record policy; foreign keys currently prevent deleting referenced members. Only supported terrestrial non-hybrid genomes can be commissioned. Consortiums, partial payments and negotiated terms are future work.
+
+The hosted migration is applied; run `node --test tests/live-contracts.test.cjs` for targeted tests. Local browser and real-account integration verification remain necessary.
