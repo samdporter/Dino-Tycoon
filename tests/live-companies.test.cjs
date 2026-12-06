@@ -20,3 +20,45 @@ test('Shareholder votes preserve false and reject forged identities and weights'
     {type:'vote',companyId:id,proposalId:id,yes:false});
   assert.throws(()=>companyTerms({type:'vote',companyId:id,proposalId:id,yes:'true'}),/Invalid company terms/);
 });
+
+test('Company runtime authenticates membership and reloads both parks after a purchase',async()=>{
+  const {createRuntime}=require('../server/live/runtime.cjs');
+  const cp=money=>({v:2,s:{money}});
+  const row={id:'world',name:'Finance',revision:1,ticks:0,members:[
+    {id:'a',name:'Founder',checkpoint:cp(1000)},{id:'b',name:'Investor',checkpoint:cp(500)}]};
+  const makePark=({save})=>({checkpoint:()=>save,tick(){}});
+  let sold=false;
+  const store={authenticate:async token=>token,loadWorld:async()=>structuredClone(row),
+    commitWorld:async()=>{throw Error('Unexpected ordinary save');},
+    companyView:async(w,actor)=>[{id,mine:actor==='a',myShares:actor==='b'&&sold?100:0}],
+    companyAction:async(w,actor,rev,action)=>{
+      assert.equal(rev,row.revision);
+      if(actor!=='b'||sold||action.type!=='buy'||action.price!==2)return null;
+      row.members[0].checkpoint.s.money+=200;row.members[1].checkpoint.s.money-=200;
+      row.revision++;sold=true;return id;
+    }};
+  const runtime=createRuntime({store,makePark,now:()=>0});
+  const buy={type:'buy',companyId:id,proposalId:id,quantity:100,price:2};
+  await assert.rejects(runtime.companies('outsider','world'),{status:404});
+  await assert.rejects(runtime.companyCommand('b','world',{...buy,price:1}),{status:409});
+  const result=await runtime.companyCommand('b','world',buy);
+  assert.equal(result.ownPark.s.money,300);
+  assert.equal((await runtime.snapshot('a','world')).ownPark.s.money,1200);
+  assert.equal((await runtime.companies('b','world'))[0].myShares,100);
+  await assert.rejects(runtime.companyCommand('b','world',buy),{status:409});
+});
+test('Company HTTP routes require authentication and dispatch validated requests to the runtime',async()=>{
+  const {createServer}=require('../server/live/http.cjs');
+  const runtime={companies:async(token,world)=>({token,world}),
+    companyCommand:async(token,world,action)=>({token,world,action})};
+  const server=createServer({runtime,lobby:{},allowedOrigin:'http://127.0.0.1:8000'});
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const url='http://127.0.0.1:'+server.address().port+'/worlds/'+id+'/companies';
+    assert.equal((await fetch(url)).status,401);
+    const headers={Authorization:'Bearer player','Content-Type':'application/json'};
+    assert.deepEqual(await (await fetch(url,{headers})).json(),{token:'player',world:id});
+    const action={type:'vote',companyId:id,proposalId:id,yes:false};
+    assert.deepEqual(await (await fetch(url,{method:'POST',headers,body:JSON.stringify(action)})).json(),{token:'player',world:id,action});
+  } finally {await new Promise(resolve=>server.close(resolve));}
+});
