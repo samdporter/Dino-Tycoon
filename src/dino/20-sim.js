@@ -6547,7 +6547,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         return fail('Only active, non-guaranteed eggs with frozen genetics can be sold');
       var asset = { species: egg.species, lineageId: egg.lineageId, genomeQ: egg.genomeQ,
         traits: egg.traits.slice(), chance: egg.chance, t: egg.t, total: egg.total,
-        coldHours: egg.coldHours || 0 };
+        cold: egg.cold || 0, ca: egg.ca || 0 };
       R.eggs.splice(R.eggs.indexOf(egg), 1);
       earn(price, 'animals');
       bus.emit('research');
