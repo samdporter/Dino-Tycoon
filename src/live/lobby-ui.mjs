@@ -3,12 +3,13 @@ import { createApi } from './api.mjs';
 
 const api = createApi(config);
 const $ = id => document.getElementById(id);
-let busy = false;
+let busy = false, activeWorld = null, latest = null, tile = null, viewerReady = false, poll = null;
 function status(message, error = false) {
   $('status').textContent = message;
   $('status').classList.toggle('error', error);
 }
 function signedOut() {
+  leavePark();
   api.clear();
   $('account').hidden = false;
   $('lobby').hidden = true;
@@ -26,11 +27,12 @@ async function run(work) {
   buttons.forEach(b => b.disabled = true);
   try { await work(); }
   catch (error) {
-    if (error.status === 401 && !$('lobby').hidden) signedOut();
+    if (error.status === 401 && $('account').hidden) signedOut();
     status(error.message || 'Something went wrong.', true);
   } finally {
     busy = false;
     buttons.forEach(b => b.disabled = false);
+    $('build-path').disabled = !tile;
   }
 }
 async function refresh() {
@@ -49,10 +51,88 @@ async function refresh() {
     title.textContent = world.name;
     const detail = document.createElement('span');
     detail.textContent = world.parkName + ' · ' + (world.isHost ? 'Host' : 'Member') + ' · Up to ' + world.maxPlayers + ' players';
-    li.append(title, detail);
+    const play = document.createElement('button');
+    play.type = 'button';
+    play.textContent = 'Open park';
+    play.addEventListener('click', () => run(() => enterPark(world.id)));
+    li.append(title, detail, play);
     list.append(li);
   }
 }
+// Only authenticated server snapshots enter the renderer. No local save is read or written.
+function sendSnapshot() {
+  if (viewerReady && latest) $('park-view').contentWindow.postMessage({
+    type: 'park-snapshot', checkpoint: latest.ownPark
+  }, location.origin);
+}
+function applySnapshot(snapshot) {
+  latest = snapshot;
+  const state = snapshot.ownPark.s;
+  $('park-title').textContent = snapshot.parkName;
+  $('park-stats').textContent = 'Balance: ' + Math.round(state.money).toLocaleString('en-GB', {style:'currency', currency:'GBP', maximumFractionDigits:0}) +
+    ' · Staff: ' + state.staff.length + ' · World time: ' + Math.floor(snapshot.ticks / 20) + 's';
+  $('park-members').textContent = snapshot.name + ' · Parks: ' + snapshot.members.join(', ');
+  sendSnapshot();
+}
+function leavePark() {
+  clearInterval(poll);
+  poll = null;
+  activeWorld = latest = tile = null;
+  viewerReady = false;
+  $('park').hidden = true;
+  $('park-view').removeAttribute('src');
+  $('tile').value = '';
+  $('build-path').disabled = true;
+}
+async function enterPark(id) {
+  const snapshot = await api.snapshot(id);
+  activeWorld = id;
+  $('lobby').hidden = true;
+  $('park').hidden = false;
+  applySnapshot(snapshot);
+  $('park-view').src = 'live-park.html';
+  status('Connected to world.');
+  poll = setInterval(() => {
+    if (!busy && activeWorld && !document.hidden) run(refreshPark);
+  }, 10000);
+}
+async function refreshPark() {
+  if (activeWorld) applySnapshot(await api.snapshot(activeWorld));
+}
+async function sendCommand(action) {
+  if (!activeWorld) return;
+  const response = await api.command(activeWorld, action);
+  applySnapshot(response);
+  status(response.result.ok ? 'Park updated and saved.' : (response.result.msg || 'Action rejected.'), !response.result.ok);
+}
+window.addEventListener('message', event => {
+  if (!activeWorld || event.origin !== location.origin || event.source !== $('park-view').contentWindow) return;
+  if (event.data?.type === 'viewer-ready') { viewerReady = true; sendSnapshot(); }
+  if (event.data?.type === 'viewer-error') status('The 3D viewer could not render this park. Try reopening it.', true);
+  if (event.data?.type === 'viewer-tile' && Number.isInteger(event.data.i) && Number.isInteger(event.data.j)) {
+    tile = { i: event.data.i, j: event.data.j };
+    $('tile').value = tile.i + ', ' + tile.j;
+    $('build-path').disabled = busy;
+  }
+});
+$('leave-park').addEventListener('click', () => run(async () => {
+  leavePark();
+  $('lobby').hidden = false;
+  status('');
+  await refresh();
+}));
+$('refresh-park').addEventListener('click', () => run(refreshPark));
+$('path-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const path = new FormData(event.currentTarget).get('path');
+  if (tile) run(() => sendCommand({ type: 'placePath', ...tile, path }));
+});
+$('staff-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const staff = new FormData(event.currentTarget).get('staff');
+  run(() => sendCommand({ type: 'hireStaff', staff }));
+});
+
 $('auth-form').addEventListener('submit', event => {
   event.preventDefault();
   const form = event.currentTarget;
