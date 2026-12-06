@@ -139,4 +139,12 @@ The database allows at most 20 open listings per seller. Listings do not reserve
 
 The park includes the existing amber market, DNA extraction, expeditions, equipment upgrades, scientist recruitment, job cancellation, genome focus and trait splicing. The server validates explicit commands and automatically selects a scientist when no scientist ID is supplied. Research status, genomes and jobs appear only in the owner's snapshot. No changes to the existing simulation's research rules are needed.
 
-The next economy extension is player-to-player amber/sample trade, followed by research contracts and shared research. The laboratory is not yet a shared consortium. Tests include the command boundary and an actual engine checkpoint round trip; run `node --test tests/live-research.test.cjs` for the focused suite.
+Player-to-player amber trade is now available. The next extension is research contracts and shared research. The laboratory is not yet a shared consortium. Tests include the command boundary and an actual engine checkpoint round trip; run `node --test tests/live-research.test.cjs` for the focused suite.
+
+## Amber supply chain
+
+The shared marketplace accepts individual amber samples as well as dinosaurs. Excavators can list samples at their chosen price, and laboratories can purchase them without selecting an enclosure. Site, grade, acquisition day and degradation are retained; the buyer must have sufficient funds and sample storage.
+
+Both parties' checkpoints and the sale receipt commit atomically. A listed sample is not reserved: if extracted or changed before sale, the purchase fails and the seller can cancel or relist it. The existing marketplace's limit of 20 active listings is shared across both asset types. The legacy animal ID and description columns in the database also hold amber asset identifiers and display descriptions; asset_kind and asset_metadata distinguish the types. No separate market or currency was introduced.
+
+The amber migration is applied to the hosted Dino-Live project. Run `node --test tests/live-amber.test.cjs` for the focused engine and marketplace tests. Full browser and real-account testing remain necessary before deployment.
