@@ -5291,7 +5291,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   // ---- expeditions ----
-  function expeditionInfo(siteId) {
+  function expeditionInfo(siteId, shared) {
     var R = S.research, site = SITE[siteId], base = { cost: 0, days: 0, canStart: false, why: '', samples: RC.expSamples.slice() };
     if (!site) { base.why = 'Unknown dig site'; return base; }
     var lvl = site.star, days = Math.round((RC.expDays[0] + RC.expDays[1]) / 2) + (lvl >= 2 ? 1 : 0), cost = Math.round(site.basePrice * RC.expCost * (R.priceIdx[siteId] || 1) / 10) * 10;
@@ -5301,18 +5301,19 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (site.star > S.unlocked.star) base.why = 'Needs a ' + site.star + '-star park';
     else if (active.some(function (j) { return j.site === siteId; })) base.why = 'A team is already digging there';
     else if (active.length >= RC.expMax) base.why = 'Both dig teams are already in the field';
-    else if (sampleCap() - R.samples.length < RC.expSamples[0] + active.length * RC.expSamples[0]) base.why = 'The sample store would be too full for the returning samples';
-    else if (S.money < base.cashCost) base.why = 'Not enough money (' + fmt(cost) + ')';
+    else if (!shared && sampleCap() - R.samples.length < RC.expSamples[0] + active.length * RC.expSamples[0]) base.why = 'The sample store would be too full for the returning samples';
+    else if (!shared && S.money < base.cashCost) base.why = 'Not enough money (' + fmt(cost) + ')';
     base.canStart = !base.why;
     return base;
   }
-  function startExpedition(siteId, opts) {
-    var dry = dryOf(arguments), R = S.research, info = expeditionInfo(siteId);
+  function startExpedition(siteId, opts, sharedProject) {
+    var dry = dryOf(arguments), R = S.research, info = expeditionInfo(siteId, !!sharedProject);
     if (!info.canStart) return fail(info.why);
     if (dry) return okr(info.cost);
-    payScience(info.cost);
+    if (!sharedProject) payScience(info.cost);
     var days = rng.int(info.minDays, info.maxDays);
     var job = { id: newId(), kind: 'expedition', site: siteId, t: days * 24, total: days * 24, days: days, cost: info.cost };
+    if (sharedProject) job.sharedProject = sharedProject;
     R.jobs.push(job);
     rlog('A dig team has left for ' + SITE[siteId].name + '. They should be back in about ' + days + ' days.', 'info');
     bus.emit('research');
@@ -5323,6 +5324,16 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var star = SITE[job.site].star;
     for (k = 0; k < n; k++) out.push(rollGrade(RC.expGrades));
     if (rng.chance(RC.expPristine)) { out.push(3); bonus.pristine = true; }
+    if (job.sharedProject) {
+      S.liveExpeditionFinds = S.liveExpeditionFinds || {};
+      S.liveExpeditionFinds[job.sharedProject] = out.map(function (g) {
+        return { id: newId(), site: job.site, grade: g, day: S.day, degraded: false };
+      });
+      R.stats.expeditions++;
+      rlog('The joint dig team returned with ' + out.length + ' amber samples for the consortium.', 'good');
+      bus.emit('research');
+      return;
+    }
     if (rng.chance(RC.expFossil)) { R.fossilCredits++; bonus.fossil = true; }
     if (Z.DNA) { var dn = Z.DNA.expeditionFind(job.site); if (dn) bonus.donor = dn; }
     var got = [];
@@ -6541,6 +6552,22 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       spend(price, 'research');
       bus.emit('research');
       return okr(price, { id: asset.id });
+    },
+    sharedExpeditionQuote: function (site) {
+      if (!Object.prototype.hasOwnProperty.call(SITE,site)) return fail('Unknown dig site');
+      return expeditionInfo(site,true);
+    },
+    launchSharedExpedition: function (site, projectId, budget) {
+      if (!S.liveIdentity || typeof projectId !== 'string' || !tradePrice(budget) ||
+          !Object.prototype.hasOwnProperty.call(SITE,site)) return fail('Invalid expedition');
+      var info=expeditionInfo(site,true);
+      if (!info.canStart) return fail(info.why);
+      if (info.cost>budget) return fail('Expedition cost exceeds approved budget');
+      if (S.research.jobs.some(function (j) { return j.sharedProject===projectId; }) ||
+          (S.liveExpeditionFinds && S.liveExpeditionFinds[projectId])) return fail('Expedition already launched');
+      var result=startExpedition(site,undefined,projectId);
+      if (result.ok) result.cost=info.cost;
+      return result;
     },
     releaseStud: function (id, price) {
       if (!tradePrice(price)) return fail('Invalid service price');
