@@ -89,6 +89,24 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_world:worldId,p_actor:actorId,p_contract:contractId,p_action:action
       });
     },
+    async loanView(worldId,actorId) {
+      return request('/rest/v1/rpc/live_loan_view',serverHeaders,{p_world:worldId,p_actor:actorId});
+    },
+    async loanAction(worldId,actorId,revision,action) {
+      return request('/rest/v1/rpc/live_loan_action',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_revision:revision,p_action:action.type,
+        p_loan:action.loanId??null,p_principal:action.principal??null,p_rate:action.rateBps??null,
+        p_minutes:action.termMinutes??null,p_amount:action.amount??null
+      });
+    },
+    async reconcileLoans(worldId,actorId) {
+      return request('/rest/v1/rpc/live_reconcile_loans',serverHeaders,{p_world:worldId,p_actor:actorId});
+    },
+    async commitIncubation(worldId,actorId,revision,ticks,species,eggId,parks) {
+      return request('/rest/v1/rpc/live_commit_incubation',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_revision:revision,p_ticks:ticks,p_species:species,p_egg:eggId,p_parks:parks
+      });
+    },
     async patentView(worldId,actorId) {
       return request('/rest/v1/rpc/live_patent_view',serverHeaders,{p_world:worldId,p_actor:actorId});
     },
@@ -96,12 +114,12 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       return request('/rest/v1/rpc/live_patent_action',serverHeaders,{
         p_world:worldId,p_actor:actorId,p_revision:revision,p_action:action.type,
         p_patent:action.patentId??null,p_species:action.species??null,p_trait:action.trait??null,
-        p_price:action.price??null,p_parks:parks
+        p_price:action.price??null,p_parks:parks,p_royalty:action.royalty??0,p_exclusive:action.exclusive??false
       });
     },
     async getPatent(worldId,patentId) {
       if(!uuid.test(worldId)||!uuid.test(patentId)) throw new LobbyError(400,'Invalid patent ID');
-      const params=new URLSearchParams({world_id:'eq.'+worldId,id:'eq.'+patentId,select:'id,owner_id,species,trait,price'});
+      const params=new URLSearchParams({world_id:'eq.'+worldId,id:'eq.'+patentId,select:'id,owner_id,species,trait,price,royalty,exclusive'});
       const rows=await request('/rest/v1/live_trait_patents?'+params,serverHeaders);
       return rows[0]||null;
     },
