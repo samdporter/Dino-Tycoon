@@ -84,12 +84,17 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
         p_world: id, p_revision: revision, p_ticks: ticks, p_parks: parks
       });
     },
+    async reconcileContracts(worldId, actorId, contractId=null, action=null) {
+      return request('/rest/v1/rpc/live_reconcile_contracts',serverHeaders,{
+        p_world:worldId,p_actor:actorId,p_contract:contractId,p_action:action
+      });
+    },
     async listContracts(worldId, actorId) {
       if (!uuid.test(worldId) || !uuid.test(actorId)) throw new LobbyError(400, 'Invalid ID');
       const params = new URLSearchParams({
         world_id: 'eq.' + worldId,
         or: '(status.eq.open,customer_id.eq.' + actorId + ',provider_id.eq.' + actorId + ')',
-        select: 'id,customer_id,provider_id,species,target,reward,status,deadline_ticks',
+        select: 'id,customer_id,provider_id,species,target,reward,status,deadline_at,penalty_due,penalty_paid,default_reason',
         order: 'created_at.desc,id.asc', limit: '500'
       });
       return request('/rest/v1/live_research_contracts?' + params, serverHeaders);
@@ -97,7 +102,7 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
     async getContract(worldId, contractId) {
       if (!uuid.test(worldId) || !uuid.test(contractId)) throw new LobbyError(400, 'Invalid contract ID');
       const params = new URLSearchParams({world_id:'eq.'+worldId,id:'eq.'+contractId,
-        select:'id,customer_id,provider_id,species,target,reward,status,deadline_ticks'});
+        select:'id,customer_id,provider_id,species,target,reward,status,deadline_at,penalty_due,penalty_paid,default_reason'});
       const rows = await request('/rest/v1/live_research_contracts?' + params, serverHeaders);
       return rows[0] || null;
     },
