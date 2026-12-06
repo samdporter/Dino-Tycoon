@@ -4,7 +4,7 @@ const integer = n => Number.isSafeInteger(n) && n >= 1 && n <= 1000000;
 function companyTerms(input) {
   const bad = () => { throw new LobbyError(400, 'Invalid company terms'); };
   const type = input?.type;
-  if (!['found','profile','issue','dividend','vote','buy','cancel'].includes(type)) bad();
+  if (!['found','profile','issue','dividend','vote','buy','cancel','listShares','buyShares','cancelShares'].includes(type)) bad();
   const action = {type};
   if (type !== 'found') {
     if (typeof input.companyId !== 'string' || !uuid.test(input.companyId)) bad();
@@ -20,11 +20,15 @@ function companyTerms(input) {
     if (typeof input.proposalId !== 'string' || !uuid.test(input.proposalId)) bad();
     action.proposalId=input.proposalId;
   }
-  if (['issue','buy','dividend'].includes(type)) {
+  if (['buyShares','cancelShares'].includes(type)) {
+    if (typeof input.offerId !== 'string' || !uuid.test(input.offerId)) bad();
+    action.offerId=input.offerId;
+  }
+  if (['issue','buy','dividend','listShares','buyShares'].includes(type)) {
     if (!integer(input.price)) bad();
     action.price=input.price;
   }
-  if (['issue','buy'].includes(type)) {
+  if (['issue','buy','listShares','buyShares'].includes(type)) {
     if (!integer(input.quantity) || input.quantity * input.price > 1000000) bad();
     action.quantity=input.quantity;
   }
