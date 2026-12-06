@@ -6,10 +6,10 @@ const reject = msg => { throw new LobbyError(409,msg); };
 function createTerms(input) {
   if (typeof input.species!=='string' || input.species.length>100 ||
       !integer(input.target,50,100) || !integer(input.reward,1,1000000) ||
-      !integer(input.minutes,15,240)) throw new LobbyError(400,'Invalid contract terms');
+      !integer(input.minutes,15,10080)) throw new LobbyError(400,'Invalid contract terms');
   return {species:input.species,target:input.target,reward:input.reward,minutes:input.minutes};
 }
-function stageContract({world,actor,input,contract,makePark}) {
+function stageContract({world,actor,input,contract,makePark,wallNow=Date.now()}) {
   const staged=new Map();
   const park=id=>{
     if(!world.parks.has(id)) reject('Contract member unavailable');
@@ -28,14 +28,13 @@ function stageContract({world,actor,input,contract,makePark}) {
   if(!['claim','deliver','refund'].includes(input.type) || typeof input.contractId!=='string' || !uuid.test(input.contractId))
     throw new LobbyError(400,'Invalid contract action');
   if(!contract || !['open','claimed'].includes(contract.status)) reject('Contract unavailable');
-  const expired=world.ticks>=contract.deadline_ticks;
+  const expired=wallNow>=Date.parse(contract.deadline_at);
   if(input.type==='claim') {
     if(contract.status!=='open'||actor===contract.customer_id||expired) reject('Contract cannot be claimed');
     return {staged};
   }
   if(input.type==='refund') {
-    if(!((actor===contract.customer_id&&(contract.status==='open'||expired))||
-      (actor===contract.provider_id&&contract.status==='claimed'))) reject('Contract cannot be refunded yet');
+    if(!(actor===contract.customer_id&&contract.status==='open'&&!expired)) reject('Contract cannot be refunded yet');
     check(park(contract.customer_id).creditEscrow(contract.reward));
     return {staged};
   }
