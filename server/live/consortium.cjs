@@ -1,0 +1,39 @@
+// Validate inputs before calling the server-only consortium RPC.
+const {LobbyError}=require('./lobby.cjs');
+const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+function terms(input) {
+  const type=input.type;
+  const invalid=()=>{throw new LobbyError(400,'Invalid consortium action');};
+  if(type==='create') {
+    if(typeof input.name!=='string'||!input.name.trim()||input.name.trim().length>60) invalid();
+    return {type,name:input.name.trim()};
+  }
+  if(!['invite','join','decline','leave','publish','import','contribute','grant'].includes(type)||
+      typeof input.groupId!=='string'||!uuid.test(input.groupId)) invalid();
+  const result={type,groupId:input.groupId};
+  if(type==='invite'||type==='grant') {
+    if(typeof input.target!=='string'||!uuid.test(input.target)) invalid();
+    result.target=input.target;
+  }
+  if(type==='contribute'||type==='grant') {
+    if(!Number.isSafeInteger(input.amount)||input.amount<1||input.amount>1000000) invalid();
+    result.amount=input.amount;
+  }
+  if(type==='publish'||type==='import') {
+    if(typeof input.species!=='string'||!input.species||input.species.length>100) invalid();
+    result.species=input.species;
+  }
+  return result;
+}
+function stageImport({world,actor,action,view,makePark}) {
+  const group=view.organisations.find(g=>g.id===action.groupId);
+  const genome=group?.genomes.find(g=>g.species===action.species);
+  if(!genome) throw new LobbyError(409,'Shared genome unavailable');
+  const park=makePark({save:world.parks.get(actor).engine.checkpoint()});
+  const q=JSON.parse(park.checkpoint()).s.research.genomes[action.species];
+  if(!park.contractSpecies(action.species)||q>=genome.quality) throw new LobbyError(409,'No genome improvement available');
+  const result=park.deliverGenome(action.species,genome.quality);
+  if(!result.ok) throw new LobbyError(409,result.msg);
+  return Object.fromEntries([...world.parks].map(([id,p])=>[id,JSON.parse((id===actor?park:p.engine).checkpoint())]));
+}
+module.exports={terms,stageImport};
