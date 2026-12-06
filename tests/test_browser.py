@@ -1388,3 +1388,28 @@ def test_dino_live_lobby(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_renderer_is_read_only(browser):
+    context = browser.new_context(viewport={"width": 900, "height": 650})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live-park.html")
+        page.wait_for_function("window.Z && Z.Sim && Z.World")
+        page.evaluate("""() => {
+            Z.Sim.newGame({seed: 17});
+            const checkpoint = JSON.parse(Z.Sim.save());
+            window.postMessage({type:'park-snapshot', checkpoint}, location.origin);
+        }""")
+        page.locator("#world canvas").wait_for()
+        page.wait_for_function("document.querySelector('#viewer-status').textContent === ''")
+        before = page.evaluate("Z.state.time")
+        page.wait_for_timeout(400)
+        assert page.evaluate("Z.state.time") == before
+        assert page.evaluate("!Z.Storage && !Z.Main")
+        assert page.evaluate("localStorage.getItem('amberacres.save.v2')") is None
+        assert not errors, errors
+    finally:
+        context.close()
