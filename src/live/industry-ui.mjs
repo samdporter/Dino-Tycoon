@@ -126,14 +126,28 @@ export function createIndustryPanel({ run, sendCommand, status, onRequestProposa
   function update(snapshot) {
     latestSnapshot = snapshot;
     latest = snapshot?.industry || null;
-    $('industry-panel').hidden = !latest;
     if (!latest) {
       enrichedDirectory = null;
       clearEdited();
+      const sum = $('industry-summary');
+      if (sum) {
+        sum.className = 'notice';
+        sum.textContent = 'Loading industrial premises...';
+      }
+      if ($('buy-freight-vehicle')) $('buy-freight-vehicle').textContent = 'Buy freight vehicle';
+      if ($('advertise-industry')) $('advertise-industry').checked = false;
+      if ($('industry-advert-status')) $('industry-advert-status').textContent = '';
+      if ($('industry-services')) $('industry-services').textContent = '';
+      $('industry-facilities')?.replaceChildren();
+      $('industry-directory')?.replaceChildren();
       return;
     }
     const v = latest;
-    $('industry-summary').textContent = v.fleet + ' vehicles · ' + v.parking + ' total bays · ' + v.capacity + ' operational vehicle slots';
+    const sum = $('industry-summary');
+    if (sum) {
+      sum.className = '';
+      sum.textContent = v.fleet + ' vehicles · ' + v.parking + ' total bays · ' + v.capacity + ' operational vehicle slots';
+    }
     $('buy-freight-vehicle').textContent = 'Buy freight vehicle · £' + v.vehicleCost;
     $('advertise-industry').checked = v.advertise;
     $('industry-advert-status').textContent = v.canAdvertise ? 'Trade office connected.' : 'A connected trade office is required to advertise.';

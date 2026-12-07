@@ -33,8 +33,14 @@ function researchCommand(z, action) {
       if (action.species === null || species(action.species)) return api.setFocus(action.species);
       break;
     case 'researchSplice':
+      if (action.guide !== undefined && (typeof action.guide !== 'number' || !Number.isFinite(action.guide) || action.guide < 0 || action.guide > 1)) {
+        throw new Error('Invalid research command');
+      }
       if (species(action.species) && known(z.DATA.traits, action.trait) && scientist(action.staffId)) {
-        return api.startSplice(action.species, action.trait, action.staffId);
+        const guideOpts = action.guide !== undefined ? { guide: action.guide } : undefined;
+        return guideOpts
+          ? api.startSplice(action.species, action.trait, action.staffId, guideOpts)
+          : api.startSplice(action.species, action.trait, action.staffId);
       }
       break;
     default:
@@ -51,7 +57,7 @@ function researchView(z) {
     sites: api.sites().map(site=>{
       if(!z.state?.liveRegion||!api.expeditionInfo)return site;
       const q=api.expeditionInfo(site.id);
-      return {...site,expedition:{cost:q.cost,cashCost:q.cashCost,region:q.region,local:q.local,discount:q.discount}};
+      return {...site,expedition:{cost:q.cost,cashCost:q.cashCost,days:q.days,minDays:q.minDays,maxDays:q.maxDays,region:q.region,local:q.local,distant:Boolean(q.distant),discount:q.discount}};
     }),
     equipment: api.equipment(),
     traits: items(z.DATA.traits),

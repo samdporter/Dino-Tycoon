@@ -1324,6 +1324,22 @@ def test_dino_tycoon_has_no_play_timer(browser):
         context.close()
 
 
+def _live_open_hq_tab(page, tab_id: str, subtab_id: str | None = None) -> None:
+    page.wait_for_function("document.querySelector('#hq-tabs')?.dataset.hqWired === 'true'")
+    page.locator(f'#hq-tabs [data-hq-tab="{tab_id}"]').click()
+    page.wait_for_function(
+        f"document.querySelector('#park')?.dataset.hqTab === {json.dumps(tab_id)}"
+    )
+    if subtab_id is not None:
+        page.locator(
+            f'#hq-pane-{tab_id} .hq-subtab[data-hq-subtab="{subtab_id}"]'
+        ).click()
+        page.wait_for_function(
+            f"document.querySelector('#hq-pane-{tab_id} [data-hq-subpane=\"{subtab_id}\"]')"
+            "?.classList.contains('is-sub-active')"
+        )
+
+
 def test_dino_live_lobby(browser):
     context = browser.new_context(viewport={"width": 390, "height": 844})
     page = context.new_page()
@@ -1385,6 +1401,231 @@ def test_dino_live_lobby(browser):
         page.get_by_role("button", name="Sign in", exact=True).wait_for()
         assert page.locator("#lobby").is_hidden()
         assert page.get_by_role("link", name="Single-player", exact=False).get_attribute("href") == "index.html"
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_enter_my_park_and_hq_tabs(browser):
+    context = browser.new_context(viewport={"width": 1280, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    origin = BASE.rstrip("/")
+    world_id = "00000000-0000-0000-0000-000000000001"
+    snapshot_holder = {}
+
+    def reply(route, data):
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        return route.fulfill(status=200, headers=headers, json=data)
+
+    def mock_auth(route):
+        if "/auth/v1/token" in route.request.url:
+            return reply(route, {"access_token": "test-token", "user": {"email": "player@example.com"}})
+        return reply(route, [{"id": world_id, "name": "World", "parkName": "My park", "maxPlayers": 8}])
+
+    def mock_sim(route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return reply(route, {})
+        path = req.url.split("?")[0]
+        if path.endswith("/park"):
+            return reply(route, snapshot_holder["snapshot"])
+        if path.endswith("/exchange"):
+            return reply(route, {
+                "bids": [], "asks": [], "recentFills": [],
+                "overall": {"bestBid": None, "bestAsk": None, "spreadPct": None, "recentVolume": 0, "sampleSize": 0, "stale": True},
+                "bySite": {}, "mySamples": []
+            })
+        if path.endswith("/proposals"):
+            return reply(route, {"proposals": [], "directory": [], "members": [], "mySamples": []})
+        if path.endswith("/supply"):
+            return reply(route, {"agreements": [], "obligations": [], "reputation": {}, "members": [], "mySamples": []})
+        if path.endswith("/warehouses"):
+            return reply(route, {"warehouses": [], "lots": [], "mySamples": [], "commodities": {}, "carrierServices": []})
+        if path.endswith("/freight"):
+            return reply(route, {"services": [], "myServices": [], "reliability": {}, "activeShipments": []})
+        if path.endswith("/production"):
+            return reply(route, {"commodities": {}, "facilities": [], "recipes": [], "jobs": []})
+        if path.endswith("/consortium"):
+            return reply(route, {"organisations": [], "invitations": [], "availableMembers": []})
+        if path.endswith("/economy"):
+            return reply(route, {
+                "playerToPlayerValue": 0, "distinctCounterparties": 0, "currencySinks": 0,
+                "escrowLocked": 0, "orderFulfilmentRate": {"rate": None, "filled": 0, "sampleSize": 0},
+                "contractCompletionRate": {"rate": None, "fulfilled": 0, "sampleSize": 0},
+                "supplierHHI": None, "directory": [], "activity": []
+            })
+        if path.endswith("/espionage"):
+            return reply(route, {
+                "serverNowMs": 1700000000000, "securityLevel": 1, "opsLevel": 1, "heat": 0,
+                "sweepActive": False, "sweepUntilMs": 0, "shieldUntilMs": 0,
+                "incidents": [], "cooldowns": {}, "targets": [], "log": []
+            })
+        return reply(route, [])
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", mock_auth)
+    page.route("http://127.0.0.1:8787/**", mock_sim)
+    try:
+        page.goto(BASE + "live.html")
+        page.wait_for_function("window.Z && Z.Sim && Z.LiveBridge")
+        own_park = page.evaluate("() => { Z.Sim.newGame({seed: 17}); return JSON.parse(Z.Sim.save()); }")
+        snapshot_holder["snapshot"] = {
+            "worldId": world_id,
+            "name": "World",
+            "parkName": "My park",
+            "ticks": 0,
+            "members": ["My park"],
+            "ownPark": own_park,
+            "catalog": {},
+            "visitSettings": {"enabled": False, "gridN": 56, "restricted": []},
+        }
+
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_role("button", name="Open park").click()
+        page.locator("#park").wait_for()
+        assert page.evaluate("document.querySelector('#park')?.dataset.hqTab") == "world"
+
+        for tab_id in ("market", "logistics", "science", "finance", "covert", "world"):
+            _live_open_hq_tab(page, tab_id)
+            assert page.locator(f"#hq-pane-{tab_id}").is_visible()
+
+        _live_open_hq_tab(page, "market", "marketplace")
+        assert page.locator("#marketplace-panel").is_visible()
+
+        page.locator("#enter-park").click()
+        page.wait_for_function("document.body.classList.contains('in-park')")
+        page.locator("#live-game-root").wait_for()
+        page.locator("#world canvas").wait_for()
+        page.locator("#hud").wait_for()
+        page.locator("#live-hq-btn").wait_for()
+        assert page.locator("#live-hq-btn").is_visible()
+
+        page.locator("#live-hq-btn").click()
+        page.wait_for_function("!document.body.classList.contains('in-park')")
+        assert page.locator("#live-game-root").is_hidden()
+        assert page.locator("#park").is_visible()
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_covert_ops_tab(browser):
+    context = browser.new_context(viewport={"width": 1100, "height": 900})
+    page = context.new_page()
+    errors, espionage_actions = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    origin = BASE.rstrip("/")
+    world_id = "00000000-0000-0000-0000-000000000001"
+    snapshot = {
+        "worldId": world_id,
+        "name": "World",
+        "parkName": "My park",
+        "ticks": 0,
+        "members": ["My park", "Rival Dino Co"],
+        "ownPark": {"s": {"money": 5000, "staff": [], "animals": [], "open": True, "ticketPrice": 10, "research": {}}},
+        "catalog": {"animals": [{"id": "dryosaurus", "name": "Dryosaurus"}]},
+        "espionageSummary": {"unresolvedIncidents": 0, "unresolvedSabotage": 0, "unresolvedSpyCaught": 0, "securityLevel": 1, "opsLevel": 1, "sweepActive": False},
+    }
+    now_ms = int(time.time() * 1000)
+    espionage_state = {
+        "serverNowMs": now_ms,
+        "securityLevel": 1,
+        "opsLevel": 1,
+        "heat": 0,
+        "sweepActive": False,
+        "sweepUntilMs": 0,
+        "shieldUntilMs": 0,
+        "incidents": [],
+        "cooldowns": {},
+        "catalog": {
+            "upgrades": {"maxLevel": 5, "nextSecurityCost": 800, "nextOpsCost": 900, "sweepCost": 1200, "incidentRepairCost": 400}
+        },
+        "targets": [
+            {"memberId": "rival-1", "parkName": "Rival Dino Co", "region": "northwest", "open": True, "lastKnownIntel": None}
+        ],
+        "log": [],
+    }
+
+    def reply(route, data):
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        return route.fulfill(status=200, headers=headers, json=data)
+
+    def mock_auth(route):
+        if "/auth/v1/token" in route.request.url:
+            return reply(route, {"access_token": "test-token", "user": {"email": "player@example.com"}})
+        return reply(route, [{"id": world_id, "name": "World", "parkName": "My park", "maxPlayers": 8}])
+
+    def mock_sim(route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return reply(route, {})
+        path = req.url.split("?")[0]
+        if path.endswith("/park"):
+            return reply(route, snapshot)
+        if path.endswith("/espionage"):
+            if req.method == "GET":
+                return reply(route, espionage_state)
+            action = req.post_data_json
+            espionage_actions.append(action)
+            if action["type"] == "upgradeSecurity":
+                espionage_state["securityLevel"] = 2
+                espionage_state["catalog"]["upgrades"]["nextSecurityCost"] = 1600
+                snapshot["ownPark"]["s"]["money"] -= 800
+                return reply(route, {"espionage": espionage_state, "ownPark": snapshot["ownPark"], "result": {"ok": True, "securityLevel": 2}})
+            if action["type"] == "recon":
+                espionage_state["targets"][0]["lastKnownIntel"] = {
+                    "cash": 4200, "rating": 78, "dinoCount": 5, "securityLevel": 1,
+                    "topGenomes": [{"species": "dryosaurus", "progress": 80}],
+                    "activeJobs": [], "scannedAtMs": now_ms,
+                }
+                espionage_state["log"].insert(0, {
+                    "op": "recon", "outcome": "success", "targetName": "Rival Dino Co",
+                    "summary": "Dossier compiled for Rival Dino Co.", "atMs": now_ms,
+                })
+                snapshot["ownPark"]["s"]["money"] -= 250
+                return reply(route, {"espionage": espionage_state, "ownPark": snapshot["ownPark"], "result": {"ok": True}})
+        return reply(route, [])
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", mock_auth)
+    page.route("http://127.0.0.1:8787/**", mock_sim)
+    try:
+        page.goto(BASE + "live.html")
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_role("button", name="Open park").click()
+        page.locator("#park").wait_for()
+
+        _live_open_hq_tab(page, "covert")
+        panel = page.locator("#espionage-panel")
+        assert panel.is_visible()
+        panel.locator("#espionage-head-badge").get_by_text("Ops Desk Ready", exact=True).wait_for()
+        panel.get_by_text("Rival Dino Co", exact=True).wait_for()
+        panel.get_by_text("CLASSIFIED — Run Industrial Recon to uncover intel.", exact=True).wait_for()
+
+        panel.get_by_role("button", name="Upgrade Security (£800)").click()
+        panel.get_by_text("Lv 2/5", exact=True).wait_for()
+
+        panel.get_by_role("button", name="Industrial Recon").click()
+        panel.get_by_text("RECONNED DOSSIER", exact=True).wait_for()
+        panel.get_by_text("£4,200", exact=True).wait_for()
+        panel.get_by_text("1 Entries", exact=True).wait_for()
+
+        assert espionage_actions == [
+            {"type": "upgradeSecurity"},
+            {"type": "recon", "targetMemberId": "rival-1"},
+        ]
         assert not errors, errors
     finally:
         context.close()
@@ -1511,7 +1752,7 @@ def test_dino_live_visit_directory_and_owner_consent(browser):
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
         page.get_by_role("button", name="Open park").click()
-        page.locator("#visits-panel summary").click()
+        _live_open_hq_tab(page, "world")
         page.get_by_label("Allow world members to visit my park").check()
         page.get_by_text("Park updated and saved.", exact=True).wait_for()
         assert commands[0] == {"type": "setVisitAccess", "enabled": True}
@@ -1554,6 +1795,7 @@ def test_dino_live_research_panel(browser):
                     samples:[{id:7,site:'morrison',grade:1}],genomes:{dryosaurus:60},jobs:[],candidates:[]}}}
             });
         }""")
+        _live_open_hq_tab(page, "science", "research")
         panel = page.locator("#research-panel")
         assert "Lab online" in panel.locator("#research-summary").inner_text()
         panel.locator("#research-action").select_option("researchExtract")
@@ -1684,10 +1926,11 @@ def test_dino_live_specialist_market(browser, kind):
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
         page.get_by_role("button", name="Open park").click()
-        page.get_by_role("button", name=buy_label).wait_for()
-        page.locator("#geography-panel summary").click()
+        _live_open_hq_tab(page, "world")
         assert "Excavator — Fern Coast · 280 km" in page.locator("#world-locations").inner_text()
         assert page.locator("#world-map circle").count() == 2
+        _live_open_hq_tab(page, "market", "marketplace")
+        page.get_by_role("button", name=buy_label).wait_for()
         if fee:
             assert f"£{fee} freight" in page.locator("#market-list").inner_text()
             assert f"£{100 + fee} total" in page.locator("#market-list").inner_text()
@@ -1697,15 +1940,12 @@ def test_dino_live_specialist_market(browser, kind):
         page.get_by_role("button", name="List for sale").click()
         page.get_by_text("Asset listed for sale.", exact=True).wait_for()
         assert commands[0] == expected_listing
-        assert page.locator("#tile").input_value() == ""
+        assert page.evaluate("window.Z?.LiveBridge?.getSelectedTile?.() ?? null") is None
         expected_buy = {"type": "buy", "offerId": offer_id}
         if fee:
             expected_buy["freightFee"] = fee
         if kind == "egg":
-            page.evaluate("""() => window.dispatchEvent(new MessageEvent('message', {
-                origin: location.origin, source: document.getElementById('park-view').contentWindow,
-                data: {type:'viewer-tile', i:5, j:6}
-            }))""")
+            page.evaluate("() => window.Z?.LiveBridge?.setSelectedTile?.({i: 5, j: 6})")
             expected_buy.update({"i": 5, "j": 6})
         if kind == "stud":
             page.get_by_label("Your female").select_option("8")
@@ -1758,6 +1998,7 @@ def test_dino_live_research_contract_board(browser):
             panel.update({catalog:{animals:[{id:'dryosaurus',name:'Dryosaurus'}]}});
             await panel.refresh();
         }""")
+        _live_open_hq_tab(page, "science", "contracts")
         panel = page.locator("#contracts-panel")
         panel.get_by_role("button", name="Claim contract").click()
         panel.get_by_role("button", name="Deliver genome").wait_for()
@@ -1807,6 +2048,7 @@ def test_dino_live_contract_default_and_debt(browser):
             panel.update({commercial:{delivered:0,defaults:1,debt:15}});
             await panel.refresh();
         }""")
+        _live_open_hq_tab(page, "science", "contracts")
         panel = page.locator("#contracts-panel")
         assert "Compensation owed: £15" in panel.locator("#commercial-profile").inner_text()
         assert "Compensation £10 / £25" in panel.locator("#contract-list").inner_text()
@@ -1866,6 +2108,7 @@ def test_dino_live_consortium_board(browser):
             panel.update(snapshot);
             await panel.refresh();
         }""")
+        _live_open_hq_tab(page, "science", "consortium")
         panel = page.locator("#consortium-panel")
         assert "Treasury: £0" in panel.inner_text()
         contribution = panel.locator("form").filter(has=page.get_by_role("button", name="Contribute to treasury"))
@@ -1926,6 +2169,7 @@ def test_dino_live_patent_register(browser):
             document.querySelector('#park').hidden=false;
             panel.update(snapshot);await panel.refresh();
         }""")
+        _live_open_hq_tab(page, "science", "patents")
         panel = page.locator("#patents-panel")
         panel.get_by_label("Researched trait").select_option("0")
         panel.get_by_label("Licence price (£ game currency)").fill("300")
@@ -1971,6 +2215,7 @@ def test_dino_live_loan_board(browser):
             document.querySelector('#park').hidden=false;
             panel.update(snapshot);await panel.refresh();
         }""")
+        _live_open_hq_tab(page, "finance", "loans")
         panel = page.locator("#loans-panel")
         panel.get_by_label("Principal (£ game currency)").fill("200")
         panel.get_by_label("Fixed interest (%)").fill("5")
@@ -2034,6 +2279,7 @@ def test_dino_live_company_board(browser):
             document.querySelector('#park').hidden=false;
             await panel.refresh();
         }""")
+        _live_open_hq_tab(page, "finance", "companies")
         panel = page.locator("#companies-panel")
         assert panel.get_by_text("Last saved cash:", exact=False).count() == 0
         panel.get_by_role("button", name="Buy share issue").click()
@@ -2092,6 +2338,7 @@ def test_dino_live_joint_expedition_board(browser):
             });
             document.querySelector('#park').hidden=false;panel.update(snapshot);await panel.refresh();
         }""")
+        _live_open_hq_tab(page, "science", "consortium")
         panel = page.locator("#consortium-panel")
         panel.get_by_label("Joint dig site").select_option("morrison")
         panel.get_by_role("button", name="Propose expedition").click()
@@ -2151,7 +2398,7 @@ def test_dino_live_exchange_panel(browser):
                 getWorld: () => 'world',
                 applySnapshot: s => panel.update(s),
                 status: () => {},
-                openShipments: async () => { window.shipmentsOpened++; document.getElementById('shipments-panel').open = true; },
+                openShipments: async () => { window.shipmentsOpened++; },
                 refreshShipments: async () => {},
                 api: {
                     exchange: async () => structuredClone(state),
@@ -2187,11 +2434,11 @@ def test_dino_live_exchange_panel(browser):
                 }
             });
             document.querySelector('#park').hidden = false;
-            document.querySelector('#exchange-panel').open = true;
             panel.update(snapshot);
             await panel.refresh();
         }""")
 
+        _live_open_hq_tab(page, "market", "exchange")
         panel = page.locator("#exchange-panel")
         panel.get_by_text("No trades yet", exact=True).first.wait_for()
         panel.get_by_text("Stale", exact=True).wait_for()
@@ -2215,7 +2462,7 @@ def test_dino_live_exchange_panel(browser):
         bid_row.locator("input[type='checkbox'][value='101']").check()
         bid_row.get_by_label("Fill unit price (£)").fill("120")
         panel.locator("#refresh-exchange").click()
-        assert panel.evaluate("el => el.open")
+        assert panel.evaluate("el => el.classList.contains('is-sub-active')")
         assert bid_row.locator("input[type=checkbox][value='101']").is_checked()
         assert bid_row.get_by_label("Fill unit price (£)").input_value() == "120"
         bid_row.get_by_role("button", name="Fulfil").click()
@@ -2387,13 +2634,12 @@ def test_dino_live_commerce_and_economy_panels(browser):
             });
 
             document.querySelector('#park').hidden = false;
-            document.querySelector('#commerce-panel').open = true;
-            document.querySelector('#economy-panel').open = true;
             commerce.update(snapshot);
             await commerce.refresh();
             await economy.refresh();
         }""")
 
+        _live_open_hq_tab(page, "market", "commerce")
         commerce = page.locator("#commerce-panel")
         # 1. Create a direct proposal
         commerce.locator("#proposal-site").select_option("morrison")
@@ -2407,7 +2653,7 @@ def test_dino_live_commerce_and_economy_panels(browser):
         incoming = commerce.locator("#proposal-list li").filter(has_text="Fresh Morrison amber")
         incoming.get_by_label("Counter price (£)").fill("190")
         commerce.locator("#refresh-commerce").click()
-        assert commerce.evaluate("el => el.open")
+        assert commerce.evaluate("el => el.classList.contains('is-sub-active')")
         assert incoming.get_by_label("Counter price (£)").input_value() == "190"
         incoming.get_by_role("button", name="Counteroffer").click()
         page.wait_for_function("window.proposalActions.length === 2")
@@ -2433,6 +2679,7 @@ def test_dino_live_commerce_and_economy_panels(browser):
         page.wait_for_function("window.supplyActions.length === 3")
 
         # 4. Verify World Economic Report metrics, alerts, and activity links
+        _live_open_hq_tab(page, "finance", "economy")
         economy = page.locator("#economy-panel")
         economy.get_by_text("£1,250", exact=True).wait_for()
         economy.get_by_text("75% (3/4)", exact=True).wait_for()
@@ -2440,7 +2687,8 @@ def test_dino_live_commerce_and_economy_panels(browser):
         economy.get_by_text("0.52", exact=True).wait_for()
         economy.get_by_text("1 supply delivery obligation(s) awaiting funding", exact=True).wait_for()
         economy.get_by_role("button", name="Open exchange").click()
-        assert page.evaluate("document.getElementById('exchange-panel').open") is True
+        assert page.evaluate("document.querySelector('#park')?.dataset.hqTab") == "market"
+        assert page.locator("#exchange-panel").is_visible()
 
         seller_id = "30000000-0000-4000-8000-000000000001"
         assert page.evaluate("window.proposalActions") == [
@@ -2503,8 +2751,6 @@ def test_dino_live_industry_profile_and_shipment_origin(browser):
                 }
             });
             document.querySelector('#park').hidden = false;
-            document.querySelector('#industry-panel').open = true;
-            document.querySelector('#shipments-panel').open = true;
             industry.update(snapshot);
             industry.setDirectory([{
                 id: 'loc-1', memberId: partnerId, name: 'Amber Co', region: 'northwest',
@@ -2515,6 +2761,7 @@ def test_dino_live_industry_profile_and_shipment_origin(browser):
             await shipments.refresh();
         }""")
 
+        _live_open_hq_tab(page, "logistics", "premises")
         ind = page.locator("#industry-panel")
         ind.locator("#industry-buying-tags input[value='genomes']").check()
         ind.locator("#industry-selling-tags input[value='eggs']").check()
@@ -2533,9 +2780,11 @@ def test_dino_live_industry_profile_and_shipment_origin(browser):
         dir_el.get_by_text("Morrison specialist", exact=True).wait_for()
         dir_el.get_by_text("Supplier reliability: R 85% (n=5) · Buyer reliability: R 75% (n=2)", exact=True).wait_for()
         dir_el.get_by_role("button", name="Request Proposal").click()
-        assert page.evaluate("document.getElementById('commerce-panel').open") is True
+        assert page.evaluate("document.querySelector('#park')?.dataset.hqTab") == "market"
+        assert page.locator("#commerce-panel").is_visible()
         assert page.locator("#proposal-counterparty").input_value() == "40000000-0000-4000-8000-000000000001"
 
+        _live_open_hq_tab(page, "logistics", "shipments")
         ship = page.locator("#shipment-list")
         for label in ("Sale offer", "Purchase order", "Direct proposal", "Supply agreement"):
             ship.get_by_text(label, exact=True).wait_for()
@@ -2680,12 +2929,11 @@ def test_dino_live_warehouses_and_production_panels(browser):
             });
 
             document.querySelector('#park').hidden = false;
-            document.querySelector('#warehouses-panel').open = true;
-            document.querySelector('#production-panel').open = true;
             await warehouses.refresh('world-1');
             await production.refresh('world-1');
         }""")
 
+        _live_open_hq_tab(page, "logistics", "warehouses")
         wh = page.locator("#warehouses-panel")
         wh.get_by_text("World Exchange Vault", exact=True).wait_for()
         wh.get_by_text("Owner: Chemist Co", exact=True).wait_for()
@@ -2718,6 +2966,7 @@ def test_dino_live_warehouses_and_production_panels(browser):
         page.wait_for_function("window.warehouseActions.length === 5")
 
         # 3. Production: start batch on specialized cold store, then collect output
+        _live_open_hq_tab(page, "logistics", "production")
         prod = page.locator("#production-panel")
         prod.get_by_text("Collaboration preset: cooperative", exact=True).wait_for()
         prod.get_by_text("Lab reagents: 4", exact=True).wait_for()
@@ -2840,8 +3089,6 @@ def test_dino_live_freight_services_and_reagent_research(browser):
             });
 
             document.querySelector('#park').hidden = false;
-            document.querySelector('#freight-panel').open = true;
-            document.querySelector('#shipments-panel').open = true;
             await freight.refresh('world-1');
             await shipments.refresh();
 
@@ -2859,6 +3106,7 @@ def test_dino_live_freight_services_and_reagent_research(browser):
             });
         }""")
 
+        _live_open_hq_tab(page, "logistics", "freight")
         fr = page.locator("#freight-panel")
         fr.get_by_text("Freight reliability: R 88% (n=6)", exact=True).wait_for()
         fr.get_by_text("NPC Freight (Fallback)", exact=True).wait_for()
@@ -2881,6 +3129,7 @@ def test_dino_live_freight_services_and_reagent_research(browser):
         ]
 
         # 3. Verify research reagent display and useReagent checkbox
+        _live_open_hq_tab(page, "science", "research")
         res = page.locator("#research-panel")
         assert "Lab reagents: 3" in res.locator("#research-summary").inner_text()
         res.locator("#research-action").select_option("researchExtract")
@@ -2890,6 +3139,7 @@ def test_dino_live_freight_services_and_reagent_research(browser):
         assert page.evaluate("window.researchActions") == [{"type": "researchExtract", "sampleId": 7, "useReagent": True}]
 
         # 4. Verify shipment warehouse_withdrawal label and Express badge
+        _live_open_hq_tab(page, "logistics", "shipments")
         ship = page.locator("#shipment-list")
         ship.get_by_text("Warehouse withdrawal", exact=True).wait_for()
         ship.get_by_text("Express", exact=True).wait_for()

@@ -2321,6 +2321,15 @@ function drawMoney(c, text, good) {
   x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,0.65)'; x.lineJoin = 'round'; x.strokeText(text, c.width / 2, c.height / 2 + 2);
   x.fillStyle = good ? '#7dff8a' : '#ff7a6a'; x.fillText(text, c.width / 2, c.height / 2 + 2);
 }
+function drawText(c, text, color) {
+  var x = c.getContext('2d'); x.clearRect(0, 0, c.width, c.height);
+  x.textAlign = 'center'; x.textBaseline = 'middle';
+  x.font = 'bold 36px "Trebuchet MS", Arial, sans-serif';
+  x.lineWidth = 8; x.strokeStyle = 'rgba(0,0,0,0.72)'; x.lineJoin = 'round';
+  x.strokeText(text, c.width / 2, c.height / 2 + 2, c.width - 16);
+  x.fillStyle = color || '#ffd86b';
+  x.fillText(text, c.width / 2, c.height / 2 + 2, c.width - 16);
+}
 function buildOverlays() {
   Object.keys(EMOJI).forEach(function (k) { BUB[k] = mkSpriteMat(drawBubble(EMOJI[k], k === 'escaped' ? '#c33' : '#556')); });
   EMO.heart = mkSpriteMat(drawEmote('heart')); EMO.alert = mkSpriteMat(drawEmote('alert')); EMO.bite = mkSpriteMat(drawEmote('bite')); EMO.egg = mkSpriteMat(drawEmote('egg')); EMO.fight = mkSpriteMat(drawEmote('fight'));
@@ -2409,6 +2418,16 @@ function spawnEmote(kind, x, z, y) {
   for (k = 0; k < emotes.length; k++) if (emotes[k].life <= 0) { f = emotes[k]; break; }
   if (!f) f = emotes[0];
   f.sp.material = EMO[kind] || EMO.heart; f.life = f.max = 2.4; f.x = x; f.z = z; f.y = groundY(x, z) + (y || 2);
+  f.sp.visible = true;
+}
+function spawnText(text, x, z, color) {
+  if (!G.inited || !floaters.length || !text) return;
+  var px = isFin(x) ? x : W / 2, pz = isFin(z) ? z : W - 2;
+  var f = null, k;
+  for (k = 0; k < floaters.length; k++) if (floaters[k].life <= 0) { f = floaters[k]; break; }
+  if (!f) { f = floaters[0]; for (k = 1; k < floaters.length; k++) if (floaters[k].life < f.life) f = floaters[k]; }
+  drawText(f.canvas, String(text), color); f.tex.needsUpdate = true;
+  f.life = f.max = 2.2; f.x = px; f.z = pz; f.y = groundY(px, pz) + 2.6;
   f.sp.visible = true;
 }
 function updateFloaters(dt) {
@@ -3480,6 +3499,7 @@ function frame(dtReal) {
   if (Z.PowerWorld) Z.PowerWorld.frame(dtReal);
   if (Z.RealmsWorld) Z.RealmsWorld.preRender(dtReal, SV);   // realms package: dome crackle, virtual-zone beacons, underwater tint in tunnels
   if (Z.CoasterWorld && Z.CoasterWorld.frame) Z.CoasterWorld.frame(dtReal, dtGame);
+  if (Z.LiveFX && Z.LiveFX.frame) Z.LiveFX.frame(dtReal);
   updatePreview();
   renderer.render(scene, camera);
 }
@@ -3542,6 +3562,9 @@ World.setQuality = function (pr, budget, opts) {
 World.scene = function () { return scene; };
 World.root = function () { return root; };
 World.camera = function () { return camera; };
+World.spawnMoney = spawnMoney;
+World.spawnEmote = spawnEmote;
+World.spawnText = spawnText;
 })();
 
 

@@ -16,7 +16,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     { id: 'g_staff', name: 'Staff', icon: 'person', cats: ['staff'] },
     { id: 'g_bull', name: 'Bulldoze', icon: 'trash', cats: ['bull'] }
   ];
-  function css(t) { var st = document.createElement('style'); st.setAttribute('data-groups', '1'); st.textContent = t; document.head.appendChild(st); }
+  function css(t) { if (Z.LIVE_MODE) return; var st = document.createElement('style'); st.setAttribute('data-groups', '1'); st.textContent = t; document.head.appendChild(st); }
   var last = {}, minStar = {}, lastUS = -1, grpEl, subEl;
   UI.GROUPS = GROUPS;
   UI.groupOf = function (cat) { for (var i = 0; i < GROUPS.length; i++) if (GROUPS[i].cats.indexOf(cat) >= 0) return GROUPS[i]; return null; };

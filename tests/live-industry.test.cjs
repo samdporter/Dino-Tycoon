@@ -3,6 +3,7 @@ const assert=require('node:assert/strict');
 const {createPark}=require('../server/live/park.cjs');
 const {view,command,carriageTerms,requireCarriage,directory,businessDirectory,TAG_LIST}=require('../server/live/industry.cjs');
 const {worldMap}=require('../server/live/geography.cjs');
+const {LIVE_PACING}=require('../server/live/pacing.cjs');
 function fixture(){
   const objects=['live_freight_depot','live_cold_store','live_livestock_terminal','live_trade_office','research_lab','hatchery'].map((type,i)=>({id:i+1,type,i,j:0}));
   const disconnected=new Set(),unpowered=new Set();
@@ -76,7 +77,9 @@ test('Directory is opt-in and exposes service categories rather than private cap
 test('Regional expedition quotes are deterministic, preserve region on reload and match the world map',()=>{
   const local=createPark({seed:17,region:'northwest'}),remote=createPark({seed:17,region:'northeast'});
   const quote=(park,site)=>park.research().sites.find(s=>s.id===site).expedition;
-  assert.equal(quote(local,'morrison').cost,Math.round(quote(remote,'morrison').cost*.8/10)*10);
+  const baseCost=Math.round(quote(remote,'morrison').cost/LIVE_PACING.distantExpeditionCostMult/10)*10;
+  assert.equal(quote(local,'morrison').cost,Math.round(baseCost*.8/10)*10);
+  assert.equal(quote(remote,'morrison').cost,Math.round(baseCost*LIVE_PACING.distantExpeditionCostMult/10)*10);
   assert.equal(quote(local,'morrison').local,true);
   assert.equal(quote(remote,'morrison').local,false);
   assert.equal(quote(createPark({save:local.checkpoint()}),'morrison').cost,quote(local,'morrison').cost);

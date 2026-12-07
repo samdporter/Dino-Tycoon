@@ -1,3 +1,5 @@
+import { focusPanel } from './hq-tabs.mjs';
+
 export const DEFAULT_DIG_SITES = [
   { id: 'morrison', name: 'Morrison Formation' },
   { id: 'european', name: 'Solnhofen and Weald Clay' },
@@ -114,9 +116,5 @@ export function captureDraftControls(root) {
 }
 
 export function jumpToPanel(panelId) {
-  const panel = document.getElementById(panelId);
-  if (!panel) return null;
-  if ('open' in panel) panel.open = true;
-  panel.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
-  return panel;
+  return focusPanel(panelId);
 }

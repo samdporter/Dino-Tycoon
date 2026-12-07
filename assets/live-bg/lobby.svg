@@ -1,0 +1,129 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <title>Amber Acres Expedition Sunset</title>
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#19161b"/>
+      <stop offset="22%" stop-color="#3c2322"/>
+      <stop offset="46%" stop-color="#8b4225"/>
+      <stop offset="68%" stop-color="#cf7b34"/>
+      <stop offset="86%" stop-color="#f0b65b"/>
+      <stop offset="100%" stop-color="#fae09e"/>
+    </linearGradient>
+    <radialGradient id="sunHalo" cx="48%" cy="49%" r="44%">
+      <stop offset="0%" stop-color="#fff4cc" stop-opacity=".95"/>
+      <stop offset="18%" stop-color="#ffd578" stop-opacity=".75"/>
+      <stop offset="45%" stop-color="#e88934" stop-opacity=".3"/>
+      <stop offset="100%" stop-color="#8b4225" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="sunCore" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#fffbe6"/>
+      <stop offset="72%" stop-color="#ffe08a"/>
+      <stop offset="100%" stop-color="#f5a945"/>
+    </radialGradient>
+    <linearGradient id="rayGrad" x1="0" y1="1" x2="0" y2="0">
+      <stop offset="0%" stop-color="#ffe7a6" stop-opacity=".22"/>
+      <stop offset="70%" stop-color="#ffbe63" stop-opacity=".07"/>
+      <stop offset="100%" stop-color="#ffbe63" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="mistBand" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f3b667" stop-opacity="0"/>
+      <stop offset="55%" stop-color="#f3b667" stop-opacity=".2"/>
+      <stop offset="100%" stop-color="#3a2c24" stop-opacity=".45"/>
+    </linearGradient>
+    <linearGradient id="ridgeFar" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#6b3b2d"/>
+      <stop offset="100%" stop-color="#44251f"/>
+    </linearGradient>
+    <linearGradient id="ridgeMid" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#3f2d24"/>
+      <stop offset="100%" stop-color="#22231c"/>
+    </linearGradient>
+    <linearGradient id="canopyNear" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#19281e"/>
+      <stop offset="100%" stop-color="#0b140f"/>
+    </linearGradient>
+    <linearGradient id="smokeGrad" x1="0" y1="1" x2="0.4" y2="0">
+      <stop offset="0%" stop-color="#b5653d" stop-opacity=".42"/>
+      <stop offset="60%" stop-color="#7c4639" stop-opacity=".18"/>
+      <stop offset="100%" stop-color="#3c2322" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Sunset sky & solar glow -->
+  <rect width="1600" height="900" fill="url(#sky)"/>
+  <rect width="1600" height="900" fill="url(#sunHalo)"/>
+
+  <!-- Warm diagonal sunrays fanning from horizon sun -->
+  <g fill="url(#rayGrad)">
+    <polygon points="760,440 180,0 410,0"/>
+    <polygon points="760,440 530,0 710,0"/>
+    <polygon points="760,440 840,0 1030,0"/>
+    <polygon points="760,440 1160,0 1420,0"/>
+    <polygon points="760,440 0,210 0,60"/>
+    <polygon points="760,440 1600,110 1600,260"/>
+  </g>
+
+  <!-- Setting prehistoric sun -->
+  <circle cx="760" cy="445" r="142" fill="url(#sunCore)" opacity=".92"/>
+  <circle cx="760" cy="445" r="174" fill="none" stroke="#ffe5a3" stroke-width="2" opacity=".28"/>
+
+  <!-- High clouds & gliding pterosaurs -->
+  <g fill="#5c2d27" opacity=".32">
+    <path d="M110 148q90-26 190-8 70-18 145 6-125 14-335 2Z"/>
+    <path d="M1040 132q110-32 225-6 80-16 165 8-145 12-390-2Z"/>
+  </g>
+  <g fill="#2d1b1a" opacity=".72">
+    <path d="M980 185q20-16 44-4-18 4-25 13 18 2 29 10-20-2-33 2-8 6-17 11 4-10 1-16-19-4-34-12 20 0 35-4Z"/>
+    <path d="M1065 224q13-11 29-3-12 3-16 9 12 1 19 6-13-1-22 1-5 4-11 7 2-6 1-10-13-3-23-8 14 0 23-2Z"/>
+  </g>
+
+  <!-- Distant volcanic plume & far volcanic mountain range -->
+  <path d="M1412 315c-18-55-55-96-38-152 16-48-26-84-78-118 45 10 92 38 112 84 22 46 62 72 48 186Z" fill="url(#smokeGrad)"/>
+  <path d="M0 540 L120 455 L210 488 L355 395 L480 468 L615 435 L760 478 L920 442 L1065 485 L1220 412 L1340 442 L1405 312 L1448 312 L1525 432 L1600 405 L1600 900 L0 900 Z" fill="url(#ridgeFar)" opacity=".88"/>
+  <!-- Glowing crater rim accent -->
+  <path d="M1407 314 Q1426 322 1446 314" fill="none" stroke="#ff9f4a" stroke-width="3" opacity=".6"/>
+
+  <!-- Warm atmospheric valley mist -->
+  <rect x="0" y="385" width="1600" height="220" fill="url(#mistBand)"/>
+
+  <!-- Mid-ground ridges & prehistoric silhouettes -->
+  <path d="M0 595 Q180 545 360 578 T760 572 T1160 564 T1600 590 L1600 900 L0 900 Z" fill="url(#ridgeMid)"/>
+
+  <!-- Brachiosaurus silhouette on left ridge -->
+  <g fill="#261e1a">
+    <path d="M126 575 L154 574 Q174 565 186 544 L192 534 Q202 522 216 520 L246 436 Q254 414 261 402 Q266 394 277 394 Q289 394 292 403 Q294 409 286 413 L273 416 Q266 428 261 448 L244 522 Q249 535 245 554 L245 596 L232 596 L230 562 L219 561 L217 595 L205 595 L204 558 Q192 558 182 562 L180 594 L169 594 L168 567 L157 578 L155 594 L145 594 L147 579 Q124 582 96 575 Q112 576 126 575 Z"/>
+    <!-- Distant palm & cycad crowns beside Brachiosaurus -->
+    <path d="M88 586 Q86 545 91 516 Q66 520 50 534 Q68 509 92 508 Q74 492 56 492 Q80 484 97 501 Q102 478 118 468 Q112 490 105 503 Q125 496 142 506 Q119 508 103 513 Q123 526 132 544 Q112 528 97 521 L95 586 Z"/>
+  </g>
+
+  <!-- T-Rex silhouette on right ridge -->
+  <g fill="#241c19">
+    <path d="M1444 578 Q1398 584 1356 572 L1344 596 L1330 596 L1336 565 L1317 564 L1313 595 L1300 595 L1304 559 Q1286 552 1278 534 L1264 538 L1261 531 L1275 524 Q1270 506 1277 492 Q1258 492 1244 489 L1246 481 L1264 482 Q1254 472 1240 468 Q1250 455 1272 456 Q1288 457 1296 468 L1312 494 Q1336 516 1372 536 Q1416 560 1468 567 Q1458 575 1444 578 Z"/>
+  </g>
+
+  <!-- Soft golden horizon haze -->
+  <ellipse cx="780" cy="630" rx="740" ry="90" fill="#efb25b" opacity=".12"/>
+
+  <!-- Foreground layered jungle canopy -->
+  <path d="M0 680 Q95 628 190 658 Q285 612 395 654 Q525 636 645 668 Q790 655 925 674 Q1075 638 1210 662 Q1340 618 1455 648 Q1535 630 1600 656 L1600 900 L0 900 Z" fill="#1e2d21" opacity=".9"/>
+  <path d="M0 735 Q130 685 260 725 Q420 715 570 755 Q780 742 990 760 Q1185 715 1350 735 Q1480 695 1600 722 L1600 900 L0 900 Z" fill="url(#canopyNear)"/>
+
+  <!-- Prehistoric fern & palm silhouettes framing bottom-left corner -->
+  <g fill="#0c1710">
+    <path d="M-10 900 Q35 760 140 675 Q85 745 55 900 Z"/>
+    <path d="M35 835 Q-5 795 -12 758 Q22 785 45 815 Q14 762 12 720 Q42 758 62 794 Q42 732 48 692 Q70 734 80 772 Q75 710 92 676 Q102 722 98 756 Q106 704 134 678 Q122 726 110 756 Q142 722 174 714 Q138 746 114 770 Q156 755 190 762 Q144 778 110 790 Q152 794 182 812 Q136 812 102 816 Q138 836 160 864 Q118 844 84 842 Z"/>
+    <path d="M135 900 Q175 815 268 770 Q218 825 195 900 Z"/>
+    <path d="M172 864 Q152 820 158 784 Q176 818 190 842 Q186 792 204 762 Q208 804 212 828 Q222 780 250 760 Q236 802 226 826 Q256 795 288 794 Q254 818 232 840 Q272 830 298 845 Q256 854 224 866 Z"/>
+  </g>
+
+  <!-- Prehistoric fern silhouettes framing bottom-right corner -->
+  <g fill="#0b150e">
+    <path d="M1610 900 Q1560 755 1448 668 Q1512 745 1545 900 Z"/>
+    <path d="M1562 835 Q1602 792 1612 752 Q1576 782 1552 814 Q1584 758 1584 714 Q1554 754 1534 792 Q1554 726 1546 686 Q1524 730 1514 770 Q1520 705 1500 672 Q1490 718 1495 754 Q1484 700 1456 674 Q1470 722 1482 754 Q1448 718 1416 710 Q1454 744 1478 768 Q1434 754 1400 762 Q1448 778 1482 790 Q1438 796 1408 814 Q1456 814 1490 818 Q1452 838 1430 868 Q1474 846 1510 844 Z"/>
+    <path d="M1455 900 Q1415 820 1320 778 Q1372 830 1396 900 Z"/>
+    <path d="M1416 868 Q1436 824 1428 788 Q1410 822 1396 846 Q1398 796 1380 768 Q1376 810 1372 832 Q1362 786 1332 768 Q1348 808 1358 832 Q1326 802 1294 802 Q1330 824 1352 846 Q1312 838 1286 854 Q1330 860 1362 872 Z"/>
+  </g>
+
+  <!-- Subtle warm rim vignette keeping center luminous and readable -->
+  <rect width="1600" height="900" fill="none" stroke="#0d130e" stroke-width="48" opacity=".32"/>
+</svg>

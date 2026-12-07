@@ -75,7 +75,9 @@ function createServer({ lobby, runtime, allowedOrigin }) {
     const freightRequest = runtime && freightRoute && ['GET','POST'].includes(method);
     const productionRoute = /^\/worlds\/([0-9a-f-]{36})\/production$/i.exec(route);
     const productionRequest = runtime && productionRoute && ['GET','POST'].includes(method);
-    if (!warehouseRequest && !freightRequest && !productionRequest && !exchangeRequest && !proposalRequest && !supplyRequest && !economyRequest && !visitRequest && !shipmentRequest && !companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
+    const espionageRoute = /^\/worlds\/([0-9a-f-]{36})\/espionage$/i.exec(route);
+    const espionageRequest = runtime && espionageRoute && ['GET','POST'].includes(method);
+    if (!warehouseRequest && !freightRequest && !productionRequest && !espionageRequest && !exchangeRequest && !proposalRequest && !supplyRequest && !economyRequest && !visitRequest && !shipmentRequest && !companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
           (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
       return send(404, { error: 'Not found' });
     }
@@ -93,6 +95,10 @@ function createServer({ lobby, runtime, allowedOrigin }) {
       if (productionRequest) {
         if (method === 'GET') return send(200, await runtime.production(token, productionRoute[1]));
         return send(200, await runtime.productionCommand(token, productionRoute[1], await readBody(req)));
+      }
+      if (espionageRequest) {
+        if (method === 'GET') return send(200, await runtime.espionage(token, espionageRoute[1]));
+        return send(200, await runtime.espionageAction(token, espionageRoute[1], await readBody(req)));
       }
       if (exchangeRequest) {
         if (method === 'GET') return send(200, await runtime.exchange(token, exchangeRoute[1]));

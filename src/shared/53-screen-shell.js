@@ -45,6 +45,6 @@ window.Z = window.Z || {}; var Z = window.Z;
       tick++; if (tick % 4 !== 0 || pressing) return;
       var sc = el.mbody.scrollTop; tabUpdate(); el.mbody.scrollTop = sc;
     }
-    return { init: init, modalOpen: modalOpen, openModal: openModal, closeModal: closeModal, open: open, update: update };
+    return { init: init, modalOpen: modalOpen, openModal: openModal, closeModal: closeModal, open: open, update: update, curTab: function () { return curTab; } };
   };
 })();

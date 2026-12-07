@@ -120,7 +120,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
   function earn(amount, cat, x, z) {
     if (!amount) return;
-    if (cat === 'tickets' || cat === 'food' || cat === 'shops' || cat === 'donations') { if (DIFF.income !== 1) amount = Math.round(amount * DIFF.income * 100) / 100; }   // difficulty: guest income
+    if (cat === 'tickets' || cat === 'food' || cat === 'shops' || cat === 'donations') {
+      if (DIFF.income !== 1) amount = Math.round(amount * DIFF.income * 100) / 100;   // difficulty: guest income
+      if (S && S.livePacing && typeof S.livePacing.parkRevenueMult === 'number' && S.livePacing.parkRevenueMult !== 1) {
+        amount = Math.round(amount * S.livePacing.parkRevenueMult * 100) / 100;
+      }
+    }
     if (cat === 'shops' && Z.News) amount = Math.round(amount * Z.News.merchMul() * 100) / 100;   // news package: merchandise spikes after a scare
     S.money += amount; S.finance.today[cat] = (S.finance.today[cat] || 0) + amount;
     bus.emit('money', x !== undefined ? { delta: amount, x: x, z: z } : { delta: amount });
@@ -1882,6 +1887,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     return out;
   }
   var MAX_LOAN = 100000;
+  function effectiveMaxLoan() {
+    if (S && S.livePacing && typeof S.livePacing.soloBankLoanCap === 'number' && isFinite(S.livePacing.soloBankLoanCap)) {
+      return Math.max(0, Math.min(MAX_LOAN, S.livePacing.soloBankLoanCap));
+    }
+    return MAX_LOAN;
+  }
   function ensureLoans() {
     if (!Array.isArray(S.loans)) {
       S.loans = S.loan > 0 ? [{ id: 1, principal: Math.round(S.loan), rate: DIFF.interest || 0.01, takenDay: S.day || 1 }] : [];
@@ -1894,9 +1905,15 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function loanQuote(n) {
     ensureLoans();
     n = Math.round(+n);
-    var maxBorrow = Math.max(0, MAX_LOAN - S.loan);
+    var maxLoan = effectiveMaxLoan();
+    var maxBorrow = Math.max(0, maxLoan - S.loan);
     if (!(n > 0)) return { ok: false, msg: 'Invalid amount', amount: 0, rate: 0, dailyInterest: 0, maxBorrow: maxBorrow, factors: [] };
-    if (S.loan + n > MAX_LOAN) return { ok: false, msg: 'The bank will not lend that much (limit ' + fmt(MAX_LOAN) + ')', amount: n, rate: 0, dailyInterest: 0, maxBorrow: maxBorrow, factors: [] };
+    if (S.loan + n > maxLoan) {
+      var capMsg = (S && S.livePacing && typeof S.livePacing.soloBankLoanCap === 'number')
+        ? 'Solo bank loans are capped at ' + fmt(maxLoan) + ' in Live mode. Use Commercial Lending or Company Equity for larger financing.'
+        : 'The bank will not lend that much (limit ' + fmt(maxLoan) + ')';
+      return { ok: false, msg: capMsg, amount: n, rate: 0, dailyInterest: 0, maxBorrow: maxBorrow, factors: [] };
+    }
     var ddef = difficultyDef(S.difficulty) || { name: 'Standard', interest: 0.01 };
     var base = DIFF.interest || ddef.interest || 0.01;
     var rate = base, factors = [{ label: ddef.name + ' base rate', delta: base }];
@@ -1930,7 +1947,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       daily += intr;
       out.push({ id: ln.id, principal: ln.principal, rate: ln.rate, dailyInterest: intr, takenDay: ln.takenDay || 1 });
     }
-    return { total: S.loan, max: MAX_LOAN, dailyInterest: daily, avgRate: S.loan > 0 ? daily / S.loan : 0, loans: out };
+    return { total: S.loan, max: effectiveMaxLoan(), dailyInterest: daily, avgRate: S.loan > 0 ? daily / S.loan : 0, loans: out };
   }
   function takeLoan(n, opts) {
     var q = loanQuote(n);
@@ -1982,6 +1999,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     name = String(name || '').trim().slice(0, 28); if (!name) return fail('Needs a name');
     if (dryOf(arguments)) return okr(0);
     e.name = name; e.auto = false; return okr(0);
+  }
+  function renameAnimal(id, name, opts) {
+    var a = RT.aById.get(id); if (!a) return fail('No such animal');
+    name = String(name || '').trim().slice(0, 20); if (!name) return fail('Needs a name');
+    if (dryOf(arguments)) return okr(0);
+    a.name = name; return okr(0);
   }
   function setSpeed(n) {
     n = +n; if (n !== 0 && n !== 1 && n !== 2 && n !== 4) n = n <= 0 ? 0 : n < 1.5 ? 1 : n < 3 ? 2 : 4;
@@ -5167,6 +5190,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     else if (S.money < cashCost) why = 'Not enough money for reagents (' + fmt(cost) + ')';
     else if (Z.DNA && Z.DNA.queueFull()) why = 'The sequencing backlog is full (' + Z.DNA.queueCap() + ' batches). Let the team catch up first.';
     var hours = jobHours(RC.hours[g - 1], sci);
+    if (S.livePacing) {
+      var extSpeed = useLiveReagent
+        ? (S.livePacing.reagentExtractionSpeedMult || 1.4)
+        : (S.livePacing.soloExtractionSpeedMult || 0.45);
+      if (extSpeed > 0) hours = Math.max(0.5, Math.round((hours / extSpeed) * 10) / 10);
+    }
     return { success: round3(ok), contaminated: round3(cont), critical: round3(crit), salvage: round3(salv), fail: round3(1 - ok - cont - crit - salv), hours: hours, cost: cost, fundingUsed: fundingUsed, cashCost: cashCost,
       canStart: !why, why: why || '', breakdown: bd, criticalBreakdown: cbd, workChance: round3(pS), gainTypical: RC.gain[g - 1], pity: round3(pity), site: smp.site, grade: g,
       scientist: sci ? { id: sci.id, name: sci.name, skill: sci.skill } : null, pool: siteOdds(smp.site, g), guaranteed: first,
@@ -5326,15 +5355,27 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var R = S.research, site = SITE[siteId], base = { cost: 0, days: 0, canStart: false, why: '', samples: RC.expSamples.slice() };
     if (!site) { base.why = 'Unknown dig site'; return base; }
     var lvl = site.star, days = Math.round((RC.expDays[0] + RC.expDays[1]) / 2) + (lvl >= 2 ? 1 : 0), cost = Math.round(site.basePrice * RC.expCost * (R.priceIdx[siteId] || 1) / 10) * 10;
-    var regional = !shared && Z.LiveIndustry && S.liveRegion && Z.LiveIndustry.regionalSites[siteId] === S.liveRegion;
+    var minDays = RC.expDays[0] + (lvl >= 2 ? 1 : 0), maxDays = RC.expDays[1] + (lvl >= 2 ? 1 : 0);
+    var siteRegion = Z.LiveIndustry && Z.LiveIndustry.regionalSites ? Z.LiveIndustry.regionalSites[siteId] : null;
+    var regional = !shared && Z.LiveIndustry && S.liveRegion && siteRegion === S.liveRegion;
+    var distant = !shared && S.livePacing && Z.LiveIndustry && S.liveRegion && siteRegion && siteRegion !== S.liveRegion;
     if (regional) cost = Math.round(cost * Z.LiveIndustry.expeditionMultiplier / 10) * 10;
+    if (distant) {
+      var costMult = S.livePacing.distantExpeditionCostMult || 1.6;
+      var durMult = S.livePacing.distantExpeditionDurationMult || 2.5;
+      cost = Math.round(cost * costMult / 10) * 10;
+      days = Math.round(days * durMult);
+      minDays = Math.round(minDays * durMult);
+      maxDays = Math.round(maxDays * durMult);
+    }
     if (Z.LiveIndustry && S.liveRegion) {
-      base.region = Z.LiveIndustry.regionalSites[siteId];
+      base.region = siteRegion;
       base.local = !!regional;
+      base.distant = !!distant;
       base.discount = regional ? 1 - Z.LiveIndustry.expeditionMultiplier : 0;
     }
     var active = R.jobs.filter(function (j) { return j.kind === 'expedition'; });
-    base.cost = cost; base.days = days; base.minDays = RC.expDays[0] + (lvl >= 2 ? 1 : 0); base.maxDays = RC.expDays[1] + (lvl >= 2 ? 1 : 0);
+    base.cost = cost; base.days = days; base.minDays = minDays; base.maxDays = maxDays;
     base.site = siteId; base.fundingUsed = Math.min(R.funding, cost); base.cashCost = cost - base.fundingUsed;
     if (site.star > S.unlocked.star) base.why = 'Needs a ' + site.star + '-star park';
     else if (active.some(function (j) { return j.site === siteId; })) base.why = 'A team is already digging there';
@@ -6727,7 +6768,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     undo: undo, canUndo: canUndo, beginStroke: beginStroke, endStroke: endStroke, research: researchAPI,
     addAnimal: addAnimal, sellAnimal: sellAnimal, moveAnimal: moveAnimal, hireStaff: hireStaff, fireStaff: fireStaff, rangerCoverage: rangerCoverage,
     callFenceCrew: callFenceCrew, breachEnclosure: breachEnclosure, callLabDecon: callLabDecon, FENCE_CREW_FEE: FENCE_CREW_FEE, LAB_DECON_FEE: LAB_DECON_FEE,
-    setTicketPrice: setTicketPrice, setPrice: setPrice, attractionDemand: attractionDemand, takeLoan: takeLoan, repayLoan: repayLoan, loanQuote: loanQuote, loanSummary: loanSummary, startMarketing: startMarketing, renameEnclosure: renameEnclosure, setSpeed: setSpeed,
+    setTicketPrice: setTicketPrice, setPrice: setPrice, attractionDemand: attractionDemand, takeLoan: takeLoan, repayLoan: repayLoan, loanQuote: loanQuote, loanSummary: loanSummary, startMarketing: startMarketing, renameEnclosure: renameEnclosure, renameAnimal: renameAnimal, setSpeed: setSpeed,
     enclosureAt: enclosureAt, enclosureReport: enclosureReport, animalReport: animalReport, ratingBreakdown: ratingBreakdown, isUnlocked: isUnlocked, walkable: walkable,
     animalSpaceRequirement: animalSpaceRequirement,
     // extras

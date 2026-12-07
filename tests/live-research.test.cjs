@@ -23,10 +23,11 @@ test('research routes only validated arguments to existing engine', () => {
     [{type:'researchCancel',jobId:5},['cancelJob',5]],
     [{type:'researchFocus',species:null},['setFocus',null]],
     [{type:'researchFocus',species:'dryo'},['setFocus','dryo']],
-    [{type:'researchSplice',species:'dryo',trait:'docile',staffId:3},['startSplice','dryo','docile',3]]
+    [{type:'researchSplice',species:'dryo',trait:'docile',staffId:3},['startSplice','dryo','docile',3]],
+    [{type:'researchSplice',species:'dryo',trait:'docile',staffId:3,guide:0.75},['startSplice','dryo','docile',3,{guide:0.75}]]
   ];
   for (const [action,expected] of cases) {
-    assert.deepEqual(researchCommand(z,{...action,dry:true,guide:1,opts:{dry:true}}),{ok:true});
+    assert.deepEqual(researchCommand(z,{...action,dry:true,extra:1,opts:{dry:true}}),{ok:true});
     assert.deepEqual(calls.pop(),expected);
   }
 });
@@ -38,6 +39,8 @@ test('invalid IDs, prototype names, modern animals and debug calls are rejected 
     {type:'researchEquipment',equipment:'__proto__'}, {type:'researchExpedition',site:'constructor'},
     {type:'researchHire',candidateId:1.5}, {type:'researchCancel',jobId:NaN},
     {type:'researchFocus',species:'deer'}, {type:'researchSplice',species:'dryo',trait:'constructor'},
+    {type:'researchSplice',species:'dryo',trait:'docile',guide:2},
+    {type:'researchSplice',species:'dryo',trait:'docile',guide:-0.1},
     {type:'forceNext'}, {type:'researchSummary'}
   ]) assert.throws(()=>researchCommand(z,action),/Invalid|Unsupported/);
   assert.deepEqual(calls,[]);

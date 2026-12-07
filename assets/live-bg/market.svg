@@ -1,0 +1,193 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <title>Amber Trading Floor</title>
+  <defs>
+    <radialGradient id="hallBg" cx="50%" cy="38%" r="72%">
+      <stop offset="0%" stop-color="#224e39"/>
+      <stop offset="52%" stop-color="#153527"/>
+      <stop offset="100%" stop-color="#091811"/>
+    </radialGradient>
+    <linearGradient id="brassPillar" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#5c4018"/>
+      <stop offset="35%" stop-color="#d7a44a"/>
+      <stop offset="65%" stop-color="#f6d88c"/>
+      <stop offset="100%" stop-color="#6e4d1e"/>
+    </linearGradient>
+    <linearGradient id="stoneCol" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0%" stop-color="#0d2319"/>
+      <stop offset="50%" stop-color="#1b3f2e"/>
+      <stop offset="100%" stop-color="#0b1d15"/>
+    </linearGradient>
+    <linearGradient id="sunShaft" x1="0" y1="0" x2="0.3" y2="1">
+      <stop offset="0%" stop-color="#ffe599" stop-opacity=".2"/>
+      <stop offset="65%" stop-color="#e7ba6b" stop-opacity=".06"/>
+      <stop offset="100%" stop-color="#e7ba6b" stop-opacity="0"/>
+    </linearGradient>
+    <radialGradient id="amberGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#ffd578" stop-opacity=".55"/>
+      <stop offset="55%" stop-color="#e09430" stop-opacity=".18"/>
+      <stop offset="100%" stop-color="#e09430" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="amberFacetA" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#ffe49e" stop-opacity=".72"/>
+      <stop offset="100%" stop-color="#c9721e" stop-opacity=".48"/>
+    </linearGradient>
+    <linearGradient id="amberFacetB" x1="1" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#f5b94c" stop-opacity=".62"/>
+      <stop offset="100%" stop-color="#8a4412" stop-opacity=".42"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Rich emerald trading hall backdrop -->
+  <rect width="1600" height="900" fill="url(#hallBg)"/>
+
+  <!-- Warm sunlit dust-mote shafts from clerestory arches -->
+  <g fill="url(#sunShaft)">
+    <polygon points="330,0 530,0 740,900 410,900"/>
+    <polygon points="1070,0 1270,0 1190,900 860,900"/>
+    <polygon points="710,0 890,0 990,900 610,900" opacity=".6"/>
+  </g>
+
+  <!-- Art-deco concentric trading hall arches -->
+  <g fill="none">
+    <path d="M160 880 V390 A640 340 0 0 1 1440 390 V880" stroke="url(#brassPillar)" stroke-width="5" opacity=".48"/>
+    <path d="M195 880 V405 A605 312 0 0 1 1405 405 V880" stroke="#e7ba6b" stroke-width="2" opacity=".35"/>
+    <path d="M235 880 V420 A565 282 0 0 1 1365 420 V880" stroke="#e7ba6b" stroke-width="1.2" stroke-dasharray="10 8" opacity=".28"/>
+    <!-- Left & right side gallery arches -->
+    <path d="M20 880 V340 A195 195 0 0 1 410 340 V880" stroke="#d9a64c" stroke-width="2" opacity=".24"/>
+    <path d="M1190 880 V340 A195 195 0 0 1 1580 340 V880" stroke="#d9a64c" stroke-width="2" opacity=".24"/>
+  </g>
+
+  <!-- Art-deco sunburst keystone motif at top center -->
+  <g transform="translate(800 58)" stroke="#f0c76e" opacity=".26">
+    <line x1="0" y1="0" x2="-180" y2="-58" stroke-width="1.5"/>
+    <line x1="0" y1="0" x2="-110" y2="-58" stroke-width="1.5"/>
+    <line x1="0" y1="0" x2="-45" y2="-58" stroke-width="1.5"/>
+    <line x1="0" y1="0" x2="45" y2="-58" stroke-width="1.5"/>
+    <line x1="0" y1="0" x2="110" y2="-58" stroke-width="1.5"/>
+    <line x1="0" y1="0" x2="180" y2="-58" stroke-width="1.5"/>
+    <polygon points="0,-24 14,0 0,24 -14,0" fill="#e7ba6b" fill-opacity=".35"/>
+  </g>
+
+  <!-- Stylized fluted auction-house columns on left & right -->
+  <g>
+    <!-- Left outer column -->
+    <rect x="44" y="90" width="96" height="760" fill="url(#stoneCol)" stroke="#9e7430" stroke-width="1.5" opacity=".9"/>
+    <g stroke="#295941" stroke-width="3" opacity=".7">
+      <line x1="66" y1="125" x2="66" y2="815"/>
+      <line x1="84" y1="125" x2="84" y2="815"/>
+      <line x1="100" y1="125" x2="100" y2="815"/>
+      <line x1="118" y1="125" x2="118" y2="815"/>
+    </g>
+    <!-- Stepped art-deco capital & plinth -->
+    <rect x="30" y="76" width="124" height="22" fill="url(#brassPillar)" opacity=".85"/>
+    <rect x="40" y="98" width="104" height="14" fill="#d4a047" opacity=".7"/>
+    <rect x="30" y="832" width="124" height="24" fill="url(#brassPillar)" opacity=".8"/>
+
+    <!-- Left inner column (recessed depth) -->
+    <rect x="172" y="160" width="64" height="690" fill="url(#stoneCol)" stroke="#8c672b" stroke-width="1.2" opacity=".72"/>
+    <rect x="164" y="148" width="80" height="16" fill="url(#brassPillar)" opacity=".65"/>
+
+    <!-- Right outer column -->
+    <rect x="1460" y="90" width="96" height="760" fill="url(#stoneCol)" stroke="#9e7430" stroke-width="1.5" opacity=".9"/>
+    <g stroke="#295941" stroke-width="3" opacity=".7">
+      <line x1="1482" y1="125" x2="1482" y2="815"/>
+      <line x1="1500" y1="125" x2="1500" y2="815"/>
+      <line x1="1516" y1="125" x2="1516" y2="815"/>
+      <line x1="1534" y1="125" x2="1534" y2="815"/>
+    </g>
+    <rect x="1446" y="76" width="124" height="22" fill="url(#brassPillar)" opacity=".85"/>
+    <rect x="1456" y="98" width="104" height="14" fill="#d4a047" opacity=".7"/>
+    <rect x="1446" y="832" width="124" height="24" fill="url(#brassPillar)" opacity=".8"/>
+
+    <!-- Right inner column (recessed depth) -->
+    <rect x="1364" y="160" width="64" height="690" fill="url(#stoneCol)" stroke="#8c672b" stroke-width="1.2" opacity=".72"/>
+    <rect x="1356" y="148" width="80" height="16" fill="url(#brassPillar)" opacity=".65"/>
+  </g>
+
+  <!-- Golden ticker bands (upper frieze & lower gallery rail) -->
+  <g opacity=".55">
+    <rect x="155" y="114" width="1290" height="24" fill="#0c2017" stroke="#e7ba6b" stroke-width="1.5"/>
+    <g fill="#f0c76e">
+      <rect x="200" y="122" width="38" height="7" rx="2"/>
+      <polygon points="256,129 262,120 268,129" fill="#82db9a"/>
+      <rect x="286" y="122" width="54" height="7" rx="2"/>
+      <rect x="358" y="122" width="28" height="7" rx="2"/>
+      <polygon points="402,120 408,129 414,120" fill="#e68a6e"/>
+      <rect x="434" y="122" width="48" height="7" rx="2"/>
+      <rect x="1110" y="122" width="46" height="7" rx="2"/>
+      <polygon points="1172,129 1178,120 1184,129" fill="#82db9a"/>
+      <rect x="1202" y="122" width="60" height="7" rx="2"/>
+      <rect x="1280" y="122" width="36" height="7" rx="2"/>
+      <polygon points="1332,129 1338,120 1344,129" fill="#82db9a"/>
+      <rect x="1360" y="122" width="44" height="7" rx="2"/>
+    </g>
+
+    <rect x="155" y="814" width="1290" height="20" fill="#0c2017" stroke="#d4a047" stroke-width="1.3"/>
+    <g fill="#d9a64c" opacity=".75">
+      <rect x="190" y="821" width="44" height="5" rx="2"/>
+      <rect x="252" y="821" width="24" height="5" rx="2"/>
+      <rect x="294" y="821" width="58" height="5" rx="2"/>
+      <rect x="1240" y="821" width="52" height="5" rx="2"/>
+      <rect x="1310" y="821" width="30" height="5" rx="2"/>
+      <rect x="1358" y="821" width="48" height="5" rx="2"/>
+    </g>
+  </g>
+
+  <!-- Glowing hexagonal amber facets floating softly along the aisles -->
+  <!-- Left upper facet -->
+  <g transform="translate(305 265) rotate(-8)">
+    <circle r="86" fill="url(#amberGlow)"/>
+    <polygon points="0,-52 45,-26 45,26 0,52 -45,26 -45,-26" fill="url(#amberFacetA)" stroke="#ffe5a3" stroke-width="1.5"/>
+    <polygon points="0,-52 45,-26 0,0" fill="#fff0be" opacity=".32"/>
+    <polygon points="0,0 45,26 0,52" fill="#8a4412" opacity=".32"/>
+    <polygon points="0,-52 -45,-26 0,0" fill="#f5b94c" opacity=".24"/>
+    <polygon points="0,-24 21,-12 21,12 0,24 -21,12 -21,-12" fill="none" stroke="#fff3cf" stroke-width="1" opacity=".5"/>
+  </g>
+
+  <!-- Left lower facet -->
+  <g transform="translate(270 595) rotate(12) scale(0.76)">
+    <circle r="84" fill="url(#amberGlow)"/>
+    <polygon points="0,-52 45,-26 45,26 0,52 -45,26 -45,-26" fill="url(#amberFacetB)" stroke="#ffd98a" stroke-width="1.5"/>
+    <polygon points="0,-52 45,-26 0,0" fill="#ffe9ad" opacity=".35"/>
+    <polygon points="0,0 -45,26 0,52" fill="#70340c" opacity=".35"/>
+    <polygon points="0,-22 19,-11 19,11 0,22 -19,11 -19,-11" fill="none" stroke="#fff0be" stroke-width="1" opacity=".45"/>
+  </g>
+
+  <!-- Right upper facet -->
+  <g transform="translate(1290 285) rotate(14) scale(0.9)">
+    <circle r="86" fill="url(#amberGlow)"/>
+    <polygon points="0,-52 45,-26 45,26 0,52 -45,26 -45,-26" fill="url(#amberFacetA)" stroke="#ffe5a3" stroke-width="1.5"/>
+    <polygon points="0,-52 45,-26 0,0" fill="#fff0be" opacity=".34"/>
+    <polygon points="0,0 45,26 0,52" fill="#8a4412" opacity=".34"/>
+    <polygon points="0,-24 21,-12 21,12 0,24 -21,12 -21,-12" fill="none" stroke="#fff3cf" stroke-width="1" opacity=".5"/>
+  </g>
+
+  <!-- Right lower facet -->
+  <g transform="translate(1325 630) rotate(-15) scale(1.08)">
+    <circle r="88" fill="url(#amberGlow)"/>
+    <polygon points="0,-52 45,-26 45,26 0,52 -45,26 -45,-26" fill="url(#amberFacetB)" stroke="#ffe5a3" stroke-width="1.5"/>
+    <polygon points="0,-52 -45,-26 0,0" fill="#fff0be" opacity=".28"/>
+    <polygon points="0,0 45,26 0,52" fill="#70340c" opacity=".36"/>
+    <polygon points="0,-24 21,-12 21,12 0,24 -21,12 -21,-12" fill="none" stroke="#fff3cf" stroke-width="1" opacity=".5"/>
+  </g>
+
+  <!-- Subtle distant smaller amber hexagons -->
+  <g fill="#f3be5a" stroke="#ffe7a6" stroke-width="1" opacity=".24">
+    <polygon points="415,175 432,185 432,205 415,215 398,205 398,185"/>
+    <polygon points="1180,192 1196,201 1196,219 1180,228 1164,219 1164,201"/>
+    <polygon points="365,710 380,719 380,736 365,745 350,736 350,719"/>
+    <polygon points="1220,730 1234,738 1234,754 1220,762 1206,754 1206,738"/>
+  </g>
+
+  <!-- Floating golden dust motes -->
+  <g fill="#ffe8a8">
+    <circle cx="460" cy="240" r="2.2" opacity=".5"/>
+    <circle cx="515" cy="390" r="1.6" opacity=".4"/>
+    <circle cx="490" cy="540" r="2.5" opacity=".35"/>
+    <circle cx="620" cy="180" r="1.8" opacity=".45"/>
+    <circle cx="975" cy="210" r="2" opacity=".42"/>
+    <circle cx="1095" cy="360" r="2.4" opacity=".48"/>
+    <circle cx="1140" cy="515" r="1.8" opacity=".38"/>
+    <circle cx="1040" cy="680" r="2.1" opacity=".32"/>
+  </g>
+</svg>

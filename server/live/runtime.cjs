@@ -53,6 +53,12 @@ const {
   productionView
 } = require('./production.cjs');
 const { summarizeEconomy } = require('./economy-ledger.cjs');
+const { describeLivePacing } = require('./pacing.cjs');
+const {
+  espionageSummary,
+  espionageView,
+  executeEspionageAction
+} = require('./espionage.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const buildParksMap = (w, overrides = new Map()) => Object.fromEntries(
@@ -139,7 +145,7 @@ function availableAmberSamples(w, actor, sellOffers = [], proposals = []) {
 // A single active runtime per deployment is recommended. Database revision checks
 // prevent stale writers from overwriting a committed world.
 function createRuntime({ store, makePark = createPark, now = () => performance.now(),
-  idleMs = 60000, saveMs = 10000, maxWorlds = 4 } = {}) {
+  rng = Math.random, idleMs = 60000, saveMs = 10000, maxWorlds = 4 } = {}) {
   const worlds = new Map(), queues = new Map();
   let timer, pulsing = false;
   function serial(id, fn) {
@@ -250,6 +256,8 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
   function view(w, actor) {
     const p = w.parks.get(actor);
     const industryById=new Map([...w.parks].map(([id,park])=>[id,park.engine.industry?.()]));
+    const ownPark = JSON.parse(p.engine.checkpoint());
+    const region = ownPark?.s?.liveRegion || location(w.id, actor).region;
     return { industry:industryById.get(actor),industryDirectory:industry.directory(w,actor,industryById),worldId: w.id, name: w.name, parkName: p.name, ticks: w.ticks,
       members: [...w.parks.values()].map(p => p.name),
       geography: worldMap(w.id,w.parks,actor),
@@ -257,7 +265,9 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       catalog: p.engine.catalog?.(),
       research: p.engine.research?.(),
       commercial: w.commercial?.[actor],
-      ownPark: JSON.parse(p.engine.checkpoint()) };
+      pacing: describeLivePacing(region),
+      espionageSummary: espionageSummary(ownPark, w.economicNow || Date.now()),
+      ownPark };
   }
   async function pulse() {
     if (pulsing) return;
@@ -1844,6 +1854,46 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           worlds.delete(id);
           return { jobId: rawJob.id, newStock: staged.newStock, ...view(await open(id, actor), actor) };
         } catch (error) { worlds.delete(id); throw error; }
+      });
+    },
+    async espionage(token, id) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        const nowMs = w.economicNow || Date.now();
+        const ownPark = JSON.parse(w.parks.get(actor).engine.checkpoint());
+        return {
+          espionage: espionageView(w, actor, nowMs),
+          ownPark
+        };
+      });
+    },
+    async espionageAction(token, id, action, opts = {}) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        const nowMs = w.economicNow || Date.now();
+        const effectiveRng = typeof opts?.rng === 'function' ? opts.rng : rng;
+        const outcome = executeEspionageAction({
+          world: w,
+          actorId: actor,
+          action,
+          nowMs,
+          rng: effectiveRng,
+          makePark
+        });
+        for (const [memberId, stagedEngine] of outcome.updatedParks) {
+          const entry = w.parks.get(memberId);
+          if (entry) entry.engine = stagedEngine;
+        }
+        w.dirty = true;
+        await save(w);
+        const ownPark = JSON.parse(w.parks.get(actor).engine.checkpoint());
+        return {
+          result: outcome.result,
+          espionage: espionageView(w, actor, nowMs),
+          ownPark
+        };
       });
     },
     pulse,

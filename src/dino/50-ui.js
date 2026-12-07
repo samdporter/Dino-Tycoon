@@ -111,7 +111,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     el.guestsN = $('span', el.guests);
     el.stars = h('button#stars.pill.hud-cell', { 'aria-label': 'Park rating', on: { click: function () { UI.openModal('ov'); UI.snd('click'); } } });
     el.starEls = []; for (var i = 0; i < 5; i++) { var s = h('span.star', { text: '★' }); el.starEls.push(s); el.stars.appendChild(s); }
-    el.menu = h('button#menuBtn.pill.hud-cell', { html: ic('menu') + '<i id="menudot" style="display:none;position:absolute;width:10px;height:10px;border-radius:50%;background:#c4553a;margin:-26px -26px 0 0;"></i>', 'aria-label': 'Menu', on: { click: function () { UI.openModal('ov'); UI.snd('click'); } } });
+    el.menu = h('button#menuBtn.pill.hud-cell', { html: ic('menu') + '<i id="menudot"></i>', 'aria-label': 'Menu', on: { click: function () { UI.openModal('ov'); UI.snd('click'); } } });
     el.menuDot = $('#menudot', el.menu);
     el.clock = h('div#clock.pill.hud-cell', { html: '<span class="sunmoon">' + ic('sun') + '</span><span>Day <b class="num">1</b></span><b class="num tm">08:00</b><span class="open">Open</span>' });
     el.sunmoon = $('.sunmoon', el.clock); el.dayN = $('b', el.clock); el.tm = $('.tm', el.clock); el.open = $('.open', el.clock);
@@ -761,7 +761,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     }
   };
   UI.init = function () {
-    if (typeof document !== 'undefined' && document.head && !document.querySelector('style[data-resort]')) {
+    if (!Z.LIVE_MODE && typeof document !== 'undefined' && document.head && !document.querySelector('style[data-resort]')) {
       var rst = document.createElement('style'); rst.setAttribute('data-resort', '1');
       rst.textContent = '.tp-fbar{flex:0 0 auto;display:flex;flex-direction:row;flex-wrap:wrap;gap:5px;align-items:center;margin:0;padding:2px 0 3px}' +
         '.tp-chip{flex:0 0 auto;padding:5px 10px;border-radius:999px;border:1.5px solid rgba(255,255,255,.28);background:rgba(255,255,255,.14);color:#eef6e8;font:700 11.5px/1.2 var(--sans);white-space:nowrap}' +

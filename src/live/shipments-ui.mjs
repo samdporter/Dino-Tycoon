@@ -66,6 +66,15 @@ export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot
           });
           applySnapshot(result);
           status(type === 'collect' ? 'Cargo collected.' : type === 'carry' ? 'Carriage accepted.' : 'Carriage payment received.');
+          const fxKind = type === 'collect'
+            ? (row.kind === 'dinosaur' || row.kind === 'egg' ? 'dinoTransport' : 'freightArrive')
+            : type === 'carry' ? 'freightDepart' : 'celebration';
+          window.Z?.LiveBridge?.triggerFx?.(fxKind, {
+            silent: true,
+            ...(type === 'collect' && tile ? { i: tile.i, j: tile.j } : {}),
+            ...(fxKind === 'dinoTransport' ? { direction: 'arrive', label: row.kind === 'egg' ? 'EGG DELIVERY!' : 'DINO ARRIVED!' } : {}),
+            ...(fxKind === 'celebration' ? { text: '+£' + row.reward + ' FREIGHT!' } : {})
+          });
           await refresh();
         }));
         li.append(button);

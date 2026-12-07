@@ -1,0 +1,174 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice">
+  <title>Cartographer's Expedition Table</title>
+  <defs>
+    <radialGradient id="parchmentEmerald" cx="50%" cy="48%" r="68%">
+      <stop offset="0%" stop-color="#3a4533"/>
+      <stop offset="48%" stop-color="#2a3a2c"/>
+      <stop offset="82%" stop-color="#1c2d23"/>
+      <stop offset="100%" stop-color="#111d17"/>
+    </radialGradient>
+    <radialGradient id="warmWash" cx="42%" cy="45%" r="55%">
+      <stop offset="0%" stop-color="#c9a86a" stop-opacity=".17"/>
+      <stop offset="55%" stop-color="#8b7a4a" stop-opacity=".08"/>
+      <stop offset="100%" stop-color="#1b2c22" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="brassLight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#f7da92"/>
+      <stop offset="50%" stop-color="#d4a047"/>
+      <stop offset="100%" stop-color="#8a6022"/>
+    </linearGradient>
+    <linearGradient id="brassDark" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0%" stop-color="#614217"/>
+      <stop offset="100%" stop-color="#a87932"/>
+    </linearGradient>
+    <linearGradient id="islandLand" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#5d5b3e" stop-opacity=".55"/>
+      <stop offset="100%" stop-color="#354630" stop-opacity=".65"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Aged parchment & jungle-emerald map backdrop -->
+  <rect width="1600" height="900" fill="url(#parchmentEmerald)"/>
+  <rect width="1600" height="900" fill="url(#warmWash)"/>
+
+  <!-- Faint latitude / longitude graticule lines -->
+  <g stroke="#d8c394" stroke-width="1" opacity=".11">
+    <line x1="200" y1="36" x2="200" y2="864"/>
+    <line x1="400" y1="36" x2="400" y2="864"/>
+    <line x1="600" y1="36" x2="600" y2="864"/>
+    <line x1="800" y1="36" x2="800" y2="864"/>
+    <line x1="1000" y1="36" x2="1000" y2="864"/>
+    <line x1="1200" y1="36" x2="1200" y2="864"/>
+    <line x1="1400" y1="36" x2="1400" y2="864"/>
+    <line x1="36" y1="150" x2="1564" y2="150"/>
+    <line x1="36" y1="300" x2="1564" y2="300"/>
+    <line x1="36" y1="450" x2="1564" y2="450"/>
+    <line x1="36" y1="600" x2="1564" y2="600"/>
+    <line x1="36" y1="750" x2="1564" y2="750"/>
+  </g>
+  <!-- Subtle rhumb lines radiating softly from corners -->
+  <g stroke="#e2c98d" stroke-width="0.9" opacity=".07">
+    <line x1="1370" y1="695" x2="180" y2="0"/>
+    <line x1="1370" y1="695" x2="0" y2="310"/>
+    <line x1="1370" y1="695" x2="0" y2="695"/>
+    <line x1="1370" y1="695" x2="820" y2="0"/>
+    <line x1="1370" y1="695" x2="1600" y2="120"/>
+  </g>
+
+  <!-- Top-left volcanic island coastline & topographic elevation contour rings -->
+  <g>
+    <!-- Coastal water ripple rings -->
+    <path d="M22 252 Q95 278 158 242 T275 215 Q345 190 362 128 Q376 72 325 28 L22 28 Z" fill="none" stroke="#9ec4b0" stroke-width="1.5" stroke-dasharray="6 6" opacity=".18"/>
+    <path d="M28 232 Q94 256 150 225 T258 198 Q322 178 336 120 Q348 74 304 34 L28 34 Z" fill="url(#islandLand)" stroke="#d9be83" stroke-width="2" opacity=".78"/>
+    <!-- Elevation contours -->
+    <path d="M55 196 Q105 212 146 188 T238 168 Q286 152 294 110 Q298 76 262 54 Q188 48 118 66 Q66 86 52 140 Z" fill="none" stroke="#e4cb90" stroke-width="1.3" opacity=".32"/>
+    <path d="M88 172 Q126 184 156 164 T222 146 Q256 132 258 104 Q256 80 225 72 Q168 68 122 86 Q90 104 88 172 Z" fill="none" stroke="#e4cb90" stroke-width="1.2" opacity=".38"/>
+    <path d="M128 148 Q158 155 182 140 T224 122 Q232 98 202 92 Q158 88 134 108 Z" fill="none" stroke="#f0d79b" stroke-width="1.2" opacity=".44"/>
+    <circle cx="178" cy="118" r="14" fill="none" stroke="#f2cf7e" stroke-width="1.4" opacity=".52"/>
+    <polygon points="178,111 184,123 172,123" fill="#e7ba6b" opacity=".65"/>
+  </g>
+
+  <!-- Bottom-left crescent atoll & contour rings -->
+  <g>
+    <path d="M32 605 Q115 588 176 626 Q238 666 226 734 Q212 798 288 812 Q334 822 336 868 L32 868 Z" fill="none" stroke="#9ec4b0" stroke-width="1.5" stroke-dasharray="5 7" opacity=".16"/>
+    <path d="M36 626 Q108 610 162 644 Q214 676 204 736 Q192 792 260 806 Q304 816 308 864 L36 864 Z" fill="url(#islandLand)" stroke="#d9be83" stroke-width="2" opacity=".76"/>
+    <path d="M54 654 Q108 644 146 672 Q182 700 174 746 Q168 796 226 820 Q256 832 258 854 L54 854 Z" fill="none" stroke="#e4cb90" stroke-width="1.2" opacity=".34"/>
+    <path d="M74 686 Q114 680 138 706 Q158 730 150 762 Q144 794 188 824 L74 824 Z" fill="none" stroke="#f0d79b" stroke-width="1.2" opacity=".4"/>
+    <ellipse cx="114" cy="744" rx="22" ry="30" fill="none" stroke="#f2cf7e" stroke-width="1.2" opacity=".46"/>
+  </g>
+
+  <!-- Right-side continental peninsula & nested topographic ridges -->
+  <g>
+    <path d="M1568 72 Q1465 96 1408 156 Q1352 214 1378 278 Q1402 332 1326 376 Q1254 416 1286 480 Q1318 544 1428 538 Q1508 534 1568 564 Z" fill="none" stroke="#9ec4b0" stroke-width="1.5" stroke-dasharray="6 6" opacity=".18"/>
+    <path d="M1566 94 Q1476 114 1426 168 Q1378 220 1400 278 Q1422 328 1352 368 Q1286 404 1314 464 Q1344 522 1442 518 Q1512 514 1566 540 Z" fill="url(#islandLand)" stroke="#d9be83" stroke-width="2" opacity=".78"/>
+    <path d="M1556 126 Q1488 144 1450 192 Q1416 234 1432 282 Q1446 322 1386 358 Q1332 390 1354 440 Q1378 486 1460 484 Q1516 482 1556 502 Z" fill="none" stroke="#e4cb90" stroke-width="1.2" opacity=".34"/>
+    <path d="M1548 166 Q1498 182 1474 218 Q1454 252 1464 288 Q1470 320 1420 352 Q1378 380 1396 420 Q1414 454 1482 452 Q1522 450 1548 464 Z" fill="none" stroke="#f0d79b" stroke-width="1.2" opacity=".4"/>
+    <path d="M1486 244 Q1518 222 1542 252 Q1550 302 1510 318 Q1472 318 1486 244 Z" fill="none" stroke="#f2cf7e" stroke-width="1.3" opacity=".46"/>
+    <path d="M1432 384 Q1470 364 1506 392 Q1514 426 1462 430 Q1420 426 1432 384 Z" fill="none" stroke="#f2cf7e" stroke-width="1.3" opacity=".46"/>
+  </g>
+
+  <!-- Subtle central-archipelago contour islets (very low opacity so center stays readable) -->
+  <g fill="none" stroke="#e4cb90" stroke-width="1.1" opacity=".16">
+    <path d="M690 218 Q745 198 790 226 Q812 260 760 278 Q696 276 690 218 Z"/>
+    <path d="M712 228 Q746 216 772 232 Q782 252 752 262 Q716 260 712 228 Z"/>
+    <path d="M980 658 Q1035 638 1072 672 Q1074 712 1020 718 Q968 704 980 658 Z"/>
+  </g>
+
+  <!-- Dotted expedition air & sea routes -->
+  <g fill="none" stroke-linecap="round">
+    <path d="M254 176 Q490 92 738 232 T1386 238" stroke="#f0c874" stroke-width="2.4" stroke-dasharray="4 11" opacity=".45"/>
+    <path d="M214 704 Q520 778 820 676 T1348 456" stroke="#8ad4b8" stroke-width="2.2" stroke-dasharray="10 10" opacity=".36"/>
+    <path d="M262 204 Q410 430 206 672" stroke="#f0c874" stroke-width="1.8" stroke-dasharray="3 9" opacity=".3"/>
+  </g>
+  <!-- Expedition waypoint pins -->
+  <g>
+    <circle cx="254" cy="176" r="7" fill="#e7ba6b" opacity=".82"/>
+    <circle cx="254" cy="176" r="14" fill="none" stroke="#e7ba6b" stroke-width="1.5" opacity=".45"/>
+    <circle cx="1386" cy="238" r="7" fill="#e7ba6b" opacity=".82"/>
+    <circle cx="1386" cy="238" r="14" fill="none" stroke="#e7ba6b" stroke-width="1.5" opacity=".45"/>
+    <circle cx="214" cy="704" r="6" fill="#8ad4b8" opacity=".78"/>
+    <circle cx="1348" cy="456" r="6" fill="#8ad4b8" opacity=".78"/>
+    <!-- Tiny expedition seaplane silhouette along upper route -->
+    <g transform="translate(510 144) rotate(10)" fill="#f4d58d" opacity=".68">
+      <path d="M-16 0 L14 0 L18 -3 L14 -3 L6 -14 L2 -14 L6 -3 L-8 -3 L-13 -9 L-16 -9 L-13 0 L-16 9 L-13 9 L-8 3 L6 3 L2 14 L6 14 L14 3 L18 3 Z"/>
+    </g>
+  </g>
+
+  <!-- Ornate Brass Compass Rose in bottom-right corner -->
+  <g transform="translate(1375 695)" opacity=".88">
+    <circle r="126" fill="#13211a" fill-opacity=".45" stroke="url(#brassLight)" stroke-width="2.5"/>
+    <circle r="114" fill="none" stroke="#d8b56a" stroke-width="1" stroke-dasharray="2 5.45" opacity=".8"/>
+    <circle r="96" fill="none" stroke="url(#brassLight)" stroke-width="1.6" opacity=".72"/>
+    <circle r="44" fill="none" stroke="#e6c478" stroke-width="1.2" opacity=".65"/>
+
+    <!-- Minor 45-degree points -->
+    <g transform="rotate(45)">
+      <polygon points="0,-82 10,-16 0,0" fill="url(#brassLight)" opacity=".75"/>
+      <polygon points="0,-82 -10,-16 0,0" fill="url(#brassDark)" opacity=".75"/>
+      <polygon points="82,0 16,10 0,0" fill="url(#brassLight)" opacity=".75"/>
+      <polygon points="82,0 16,-10 0,0" fill="url(#brassDark)" opacity=".75"/>
+      <polygon points="0,82 -10,16 0,0" fill="url(#brassLight)" opacity=".75"/>
+      <polygon points="0,82 10,16 0,0" fill="url(#brassDark)" opacity=".75"/>
+      <polygon points="-82,0 -16,-10 0,0" fill="url(#brassLight)" opacity=".75"/>
+      <polygon points="-82,0 -16,10 0,0" fill="url(#brassDark)" opacity=".75"/>
+    </g>
+
+    <!-- Major cardinal points -->
+    <polygon points="0,-108 15,-18 0,0" fill="url(#brassLight)"/>
+    <polygon points="0,-108 -15,-18 0,0" fill="url(#brassDark)"/>
+    <polygon points="108,0 18,15 0,0" fill="url(#brassLight)"/>
+    <polygon points="108,0 18,-15 0,0" fill="url(#brassDark)"/>
+    <polygon points="0,108 -15,18 0,0" fill="url(#brassLight)"/>
+    <polygon points="0,108 15,18 0,0" fill="url(#brassDark)"/>
+    <polygon points="-108,0 -18,-15 0,0" fill="url(#brassLight)"/>
+    <polygon points="-108,0 -18,15 0,0" fill="url(#brassDark)"/>
+
+    <!-- Center brass hub -->
+    <circle r="13" fill="url(#brassLight)" stroke="#231c10" stroke-width="2"/>
+    <circle r="5" fill="#fff0be"/>
+
+    <!-- Cardinal labels -->
+    <g fill="#f5d588" font-family="Georgia, serif" font-weight="700" font-size="18" text-anchor="middle">
+      <text x="0" y="-134">N</text>
+      <text x="142" y="6">E</text>
+      <text x="0" y="148">S</text>
+      <text x="-142" y="6">W</text>
+    </g>
+  </g>
+
+  <!-- Cartographic map scale bar in bottom-left -->
+  <g transform="translate(68 830)" opacity=".75">
+    <rect x="0" y="0" width="180" height="8" fill="#17241d" stroke="#d8b56a" stroke-width="1.2"/>
+    <rect x="0" y="0" width="45" height="8" fill="#e7ba6b"/>
+    <rect x="90" y="0" width="45" height="8" fill="#e7ba6b"/>
+    <g fill="#e8d29c" font-family="Georgia, serif" font-size="11">
+      <text x="0" y="-6">0</text>
+      <text x="84" y="-6">50</text>
+      <text x="166" y="-6">100 KM</text>
+    </g>
+  </g>
+
+  <!-- Ornate double cartographic border frame -->
+  <rect x="24" y="24" width="1552" height="852" fill="none" stroke="#d8b56a" stroke-width="2" opacity=".48"/>
+  <rect x="34" y="34" width="1532" height="832" fill="none" stroke="#d8b56a" stroke-width="1" stroke-dasharray="18 6" opacity=".32"/>
+</svg>

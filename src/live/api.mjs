@@ -78,6 +78,10 @@ export function createApi(config, fetchImpl = fetch, onMutation = () => {}) {
     freightServices: id => simulation(id, '/freight'),
     freightCommand: (id, body) => simulation(id, '/freight', { method: 'POST', body }),
     production: id => simulation(id, '/production'),
-    productionCommand: (id, body) => simulation(id, '/production', { method: 'POST', body })
+    productionCommand: (id, body) => simulation(id, '/production', { method: 'POST', body }),
+    espionage: (idOrToken, maybeId) => simulation(maybeId || idOrToken, '/espionage'),
+    espionageAction: (idOrToken, actionOrId, maybeAction) => maybeAction !== undefined
+      ? simulation(actionOrId, '/espionage', { method: 'POST', body: maybeAction })
+      : simulation(idOrToken, '/espionage', { method: 'POST', body: actionOrId })
   };
 }

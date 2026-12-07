@@ -15,10 +15,9 @@ window.Z = window.Z || {}; var Z = window.Z;
   function pct(x) { return Math.round(x * 100) + '%'; }
   function dots(n, max) { var s = ''; for (var i = 0; i < (max || 5); i++) s += '<i class="rd' + (i < n ? ' on' : '') + '"></i>'; return '<span class="rds">' + s + '</span>'; }
   function pips(skill) { var s = ''; for (var k = 1; k <= 5; k++) s += '<i class="pip' + (skill >= k ? ' on' : skill >= k - 0.5 ? ' half' : '') + '"></i>'; return '<span class="pips">' + s + '</span>'; }
-  var GEM = ['#e8b84a', '#f2a81d', '#d96a0c'];
   function gem(grade, size) {
-    var c = GEM[grade - 1] || GEM[0], n = grade || 1;
-    return '<span class="gem g' + n + '" title="' + (D.grades[n - 1] || {}).name + ' amber" style="--gc:' + c + '">' + ic('gem') + '</span>';
+    var n = grade || 1;
+    return '<span class="gem g' + n + '" title="' + (D.grades[n - 1] || {}).name + ' amber">' + ic('gem') + '</span>';
   }
   function thumb(id, size, plain) {
     var d = h('div.rth'); UI.lazyThumb(d, 'animal', id, '', size || 96); if (!plain && RS().genomeInfo(id).genome <= 0) d.classList.add('sil'); return d;
@@ -92,13 +91,22 @@ window.Z = window.Z || {}; var Z = window.Z;
   function extractFlow() {
     var st = S(), smp = st.research.samples.filter(function (x) { return x.id === flow.sample; })[0];
     if (!smp) { flow = null; return labTab(RS().summary()); }
-    var o = RS().extractionOdds(smp.id, flow.staff || undefined), c = h('div.rflow');
+    var canReagent = !!(st.liveIdentity && st.liveCommodities && (st.liveCommodities.lab_reagents || 0) >= 1);
+    if (!canReagent) flow.useReagent = false;
+    var extOpts = flow.useReagent ? { useReagent: true } : undefined;
+    var o = RS().extractionOdds(smp.id, flow.staff || undefined, extOpts), c = h('div.rflow');
     c.appendChild(h('div.rrow', h('b.serif', { style: 'font-size:18px', text: 'Run extraction' }), h('button.x', { html: ic('close'), 'aria-label': 'Close', on: { click: function () { flow = null; render(); } } })));
     c.appendChild(h('div.rcard', h('div.rrow', h('span', { html: gem(smp.grade) + ' <b>' + (D.grades[smp.grade - 1] || {}).name + '</b> ' + (site(smp.site) || {}).name })), h('div.rpool', { html: pool(o.pool || RS().siteOdds(smp.site, smp.grade)) })));
     var free = st.staff.filter(function (x) { return x.type === 'scientist' && !st.research.jobs.some(function (j) { return j.staffId === x.id; }); });
     var sg = h('div.seg.wrap'); sg.appendChild(h('button' + (!flow.staff ? '.on' : ''), { text: 'Auto', on: { click: function () { flow.staff = null; render(); } } }));
     free.forEach(function (s) { sg.appendChild(h('button' + (flow.staff === s.id ? '.on' : ''), { html: s.name.replace(/^Dr /, '') + ' ' + pips(s.skill), on: { click: function () { flow.staff = s.id; render(); } } })); });
     c.appendChild(h('div.rsub', { text: 'Scientist' })); c.appendChild(sg);
+    if (canReagent) {
+      var cb = h('input', { type: 'checkbox', on: { change: function () { flow.useReagent = !!cb.checked; render(); } } });
+      cb.checked = !!flow.useReagent;
+      c.appendChild(h('label', { style: 'display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;font-weight:600;cursor:pointer' },
+        cb, h('span', { text: 'Use 1 Lab Reagent (1.4× speed vs 0.45× solo pace · -50% cost · have ' + st.liveCommodities.lab_reagents + ')' })));
+    }
     c.appendChild(h('div.oddscard', oddsBar(o),
       h('div.orow', h('span.l.succ', { text: 'Success ' + pct(o.success) }), h('span.l.fail', { text: 'Fail ' + pct(o.fail + (o.salvage || 0) + (o.contaminated || 0)) }), h('span.l.crit', { text: 'Critical ' + pct(o.critical) })),
       breakdown(o.breakdown || []),
@@ -110,7 +118,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       h('div.rsub', { text: 'A critical failure seals the lab for 24 h and costs a clean-up bill.' })));
     if (!o.canStart) c.appendChild(whyRow(o.why, labFix(RS().summary())));
     c.appendChild(h('div.btnrow', h('button.btn.gold' + (o.canStart ? '' : '.dis'), { html: ic('flask') + 'Start', on: { click: function () {
-      var r = RS().startExtraction(smp.id, flow.staff || undefined);
+      var r = RS().startExtraction(smp.id, flow.staff || undefined, flow.useReagent ? { useReagent: true } : undefined);
       if (r.ok) { UI.snd('cash'); UI.toast('Extraction started (' + Math.round(r.hours) + ' h).', 'good'); flow = null; if (UI.Tutorial && UI.Tutorial.onExtract) UI.Tutorial.onExtract(); render(); } else { UI.snd('bad'); UI.toast(r.msg || 'Cannot start', 'bad'); }
     } } }), h('button.btn.alt', { text: 'Cancel', on: { click: function () { flow = null; render(); } } })));
     return c;
@@ -237,7 +245,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   function stateKey() {
     var sm = RS().summary(), r = S().research;
     var sq = RS().sequencing(), dk = Res.ext.key ? Res.ext.key() : '';
-    return JSON.stringify([sub, dk, visibleSubs().length, sq.hint, sq.batches.map(function (b) { return b.id + ':' + Math.floor(b.pct * 40) + ':' + b.workers.length + ':' + b.boosts + ':' + b.position; }), sq.attemptsLeft, r.donorStock.length, !!flow, flow && flow.staff, !!spliceFlow, sm.labOnline, Math.round(sm.labOfflineHours), sm.samples, sm.freeScientists, sm.scientists, sm.funding, r.jobs.map(function (j) { return j.id + ':' + Math.ceil(j.t); }), r.market.length, r.market.map(function (m) { return m.id; }), r.candidates.map(function (m) { return m.id; }), Math.floor(S().money / 250), sm.focus, S().day, sm.eggs]);
+    return JSON.stringify([sub, dk, visibleSubs().length, sq.hint, sq.batches.map(function (b) { return b.id + ':' + Math.floor(b.pct * 40) + ':' + b.workers.length + ':' + b.boosts + ':' + b.position; }), sq.attemptsLeft, r.donorStock.length, !!flow, flow && flow.staff, flow && !!flow.useReagent, (S().liveCommodities && S().liveCommodities.lab_reagents) || 0, !!spliceFlow, sm.labOnline, Math.round(sm.labOfflineHours), sm.samples, sm.freeScientists, sm.scientists, sm.funding, r.jobs.map(function (j) { return j.id + ':' + Math.ceil(j.t); }), r.market.length, r.market.map(function (m) { return m.id; }), r.candidates.map(function (m) { return m.id; }), Math.floor(S().money / 250), sm.focus, S().day, sm.eggs]);
   }
   function render() {
     if (!body || !body.isConnected) return;

@@ -44,6 +44,7 @@ svg.ic.fill{fill:currentColor;stroke:none}
 .star{display:inline-block;font:900 21px/1 var(--sans);background:linear-gradient(90deg,#f0a410 var(--f,0%),#cdbf9d var(--f,0%));-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent;text-shadow:none;filter:drop-shadow(0 1px 0 rgba(58,42,26,.35))}
 #menuBtn{width:44px;justify-content:center;padding:0;color:var(--moss)}
 #menuBtn svg{width:24px;height:24px}
+#menudot{display:none;position:absolute;width:10px;height:10px;border-radius:50%;background:#c4553a;margin:-26px -26px 0 0}
 #clock{font:600 13px var(--sans);gap:5px;height:36px;padding:0 9px}
 #clock b{font-family:var(--serif);font-size:14px}
 #clock .sunmoon{color:#e09a10}
@@ -221,7 +222,8 @@ input.txt{width:100%;min-height:42px;border-radius:10px;border:2px solid rgba(58
 .tbl td{padding:7px 5px;border-top:1px solid rgba(58,42,26,.14);white-space:nowrap}
 .tbl tr.tap{cursor:pointer}.tbl tr.tap:active{background:rgba(240,179,50,.25)}
 .tbl td.r,.tbl th.r{text-align:right}
-.pos{color:var(--good)}.neg{color:var(--bad)}
+.pos{color:var(--good)}.neg,.kv b.bad{color:var(--bad)}
+.gem.g1{--gc:#e8b84a}.gem.g2{--gc:#f2a81d}.gem.g3{--gc:#d96a0c}
 canvas.chart{width:100%;height:170px;display:block;background:#fffdf3;border-radius:10px;border:1px solid rgba(58,42,26,.2)}
 .goal{display:flex;flex-direction:column;gap:5px;padding:9px 11px;border-radius:12px;background:var(--paper);border:2px solid rgba(58,42,26,.2)}
 .goal.done{background:#e1f0d4;border-color:rgba(47,154,79,.5)}

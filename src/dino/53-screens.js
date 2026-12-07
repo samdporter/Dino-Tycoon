@@ -19,6 +19,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   UI.closeModal = shell.closeModal;
   Screens.open = shell.open;
   Screens.update = shell.update;
+  Screens.currentTab = shell.curTab;
   function bar(frac, label) { var f = UI.clamp(frac, 0, 1); return h('div.bar' + (f > 0.6 ? '' : f > 0.35 ? '.mid' : '.low'), h('i', { style: 'width:' + Math.round(f * 100) + '%' })); }
   function box(title) { var b = h('div.box'); if (title) b.appendChild(h('h4', { text: title })); for (var i = 1; i < arguments.length; i++) if (arguments[i]) b.appendChild(arguments[i]); return b; }
   function starRow(r, size) {
@@ -207,12 +208,18 @@ window.Z = window.Z || {}; var Z = window.Z;
       table.appendChild(h('tr', h('td', h('b', { text: 'Net' })), h('td.r.num', h('b' + (tot >= 0 ? '.pos' : '.neg'), { text: (tot >= 0 ? '+' : '-') + fmt(Math.abs(tot)).replace('-', '') }))));
       drawChart(chart, hist);
 
+      var maxLoan = (ls && typeof ls.max === 'number') ? ls.max : 100000;
+      var loanPresets = maxLoan < 25000
+        ? [5000, 10000, maxLoan].filter(function (v, idx, arr) { return v > 0 && v <= maxLoan && arr.indexOf(v) === idx; })
+        : [5000, 10000, 25000];
+      if (!loanPresets.length) loanPresets = [Math.max(1000, maxLoan)];
+      if (loanPresets.indexOf(borrowAmt) < 0 && borrowAmt > maxLoan) borrowAmt = loanPresets[loanPresets.length - 1];
       var q = Z.Sim.loanQuote ? Z.Sim.loanQuote(borrowAmt) : { ok: true, amount: borrowAmt, rate: 0.01, dailyInterest: Math.round(borrowAmt * 0.01), factors: [] };
-      var lkey = JSON.stringify([borrowAmt, S2.loan, Math.floor(S2.money / 100), ls.loans, q.rate, q.ok, hist.length]);
+      var lkey = JSON.stringify([borrowAmt, maxLoan, S2.loan, Math.floor(S2.money / 100), ls.loans, q.rate, q.ok, hist.length]);
       if (lkey !== loanSig) {
         loanSig = lkey;
         loanBox.innerHTML = ''; loanBox.appendChild(h('h4', { text: 'Bank loans' }));
-        loanBox.appendChild(h('div.kv', h('span', { text: 'Total owed (interest paid daily)' }), h('b.num' + (S2.loan ? '.neg' : ''), { text: fmt(S2.loan) })));
+        loanBox.appendChild(h('div.kv', h('span', { text: 'Total owed (interest paid daily)' }), h('b.num' + (S2.loan ? '.neg' : ''), { text: fmt(S2.loan) + (maxLoan < 100000 ? ' / ' + fmt(maxLoan) + ' cap' : '') })));
         if (S2.loan > 0) loanBox.appendChild(h('div.kv', h('span', { text: 'Interest due each day' }), h('b.neg', { text: fmt(ls.dailyInterest) + ' / day (' + pctStr(ls.avgRate) + ')' })));
         if (ls.loans.length) {
           ls.loans.forEach(function (ln) {
@@ -227,7 +234,7 @@ window.Z = window.Z || {}; var Z = window.Z;
         }
         var quoteBox = h('div', { style: 'margin-top:8px;padding-top:8px;border-top:1px dashed rgba(58,42,26,.22)' });
         var seg = h('div.seg', { style: 'margin-bottom:6px' });
-        [5000, 10000, 25000].forEach(function (amt) {
+        loanPresets.forEach(function (amt) {
           seg.appendChild(h('button' + (borrowAmt === amt ? '.on' : ''), { text: fmt(amt), on: { click: function () { borrowAmt = amt; loanSig = ''; UI.snd('click'); upd(); } } }));
         });
         quoteBox.appendChild(seg);
@@ -385,19 +392,24 @@ window.Z = window.Z || {}; var Z = window.Z;
     updateGfxStatus();
     b.appendChild(snd);
     b.appendChild(gfx);
-    var game = box('Game');
-    game.appendChild(h('div.btnrow', h('button.btn.sm', { html: ic('save') + 'Save now', on: { click: function () { Z.Main.save().then(function (ok) { UI.toast(ok ? 'Game saved on this device' : 'Could not save. Export a backup.', ok ? 'good' : 'bad'); }); } } }),
-      h('button.btn.sm.alt', { html: ic('flag') + 'Replay tutorial', on: { click: function () { UI.closeModal(); UI.Tutorial.restart(); } } }),
-      h('button.btn.sm.alt', { html: ic('home') + 'Title screen', on: { click: function () { Z.Main.toTitle(); } } })));
-    var nb = h('button.btn.sm.warn', { html: ic('trash') + 'New game' }), armed = false;
-    nb.addEventListener('click', function () {
-      if (!armed) { armed = true; nb.innerHTML = 'Really start over? Tap again'; setTimeout(function () { armed = false; nb.innerHTML = ic('trash') + 'New game'; }, 3500); }
-      else { UI.closeModal(); Z.Main.openSetup(); }
-    });
-    game.appendChild(nb);
-    game.appendChild(h('div.btnrow', h('button.btn.sm.alt', { text: 'Export save', on: { click: Z.Main.exportSave } }), h('button.btn.sm.alt', { text: 'Import save', on: { click: Z.Main.chooseImport } })));
-    var status = h('p', { text: Z.Storage.status(), role: 'status' }); game.appendChild(status);
-    game.appendChild(h('p', { text: 'Saves belong to this browser and web address. Export backups before changing devices or addresses.' }));
+    var game = box('Game'), status = null;
+    if (Z.LIVE_MODE) {
+      game.appendChild(h('p', { text: 'Live parks save automatically to the world server after every action.' }));
+      game.appendChild(h('div.btnrow', h('button.btn.sm', { html: ic('home') + 'Return to Company HQ', on: { click: function () { UI.closeModal(); if (Z.Main && Z.Main.toTitle) Z.Main.toTitle(); } } })));
+    } else {
+      game.appendChild(h('div.btnrow', h('button.btn.sm', { html: ic('save') + 'Save now', on: { click: function () { Z.Main.save().then(function (ok) { UI.toast(ok ? 'Game saved on this device' : 'Could not save. Export a backup.', ok ? 'good' : 'bad'); }); } } }),
+        h('button.btn.sm.alt', { html: ic('flag') + 'Replay tutorial', on: { click: function () { UI.closeModal(); UI.Tutorial.restart(); } } }),
+        h('button.btn.sm.alt', { html: ic('home') + 'Title screen', on: { click: function () { Z.Main.toTitle(); } } })));
+      var nb = h('button.btn.sm.warn', { html: ic('trash') + 'New game' }), armed = false;
+      nb.addEventListener('click', function () {
+        if (!armed) { armed = true; nb.innerHTML = 'Really start over? Tap again'; setTimeout(function () { armed = false; nb.innerHTML = ic('trash') + 'New game'; }, 3500); }
+        else { UI.closeModal(); Z.Main.openSetup(); }
+      });
+      game.appendChild(nb);
+      game.appendChild(h('div.btnrow', h('button.btn.sm.alt', { text: 'Export save', on: { click: Z.Main.exportSave } }), h('button.btn.sm.alt', { text: 'Import save', on: { click: Z.Main.chooseImport } })));
+      status = h('p', { text: Z.Storage.status(), role: 'status' }); game.appendChild(status);
+      game.appendChild(h('p', { text: 'Saves belong to this browser and web address. Export backups before changing devices or addresses.' }));
+    }
     b.appendChild(game);
     var how = box('How to play'); how.classList.add('help');
     how.appendChild(h('div', { html:
@@ -406,7 +418,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       '<p><b>Mouse:</b> left click uses the tool or pans; right-drag rotates; wheel zooms. <b>Keys:</b> WASD or arrows pan, Q/E rotate, +/- zoom, R rotates the item, Z (or Ctrl+Z) undoes, B bulldoze, Space pause, 1-2-3 speed, H hides the interface, Esc cancels.</p>' +
       '<p><b>Tip:</b> ' + (D.tips[(Math.random() * D.tips.length) | 0]) + '</p>' }));
     b.appendChild(how);
-    return function () { status.textContent = Z.Storage.status(); updateGfxStatus(); };
+    return function () { if (status) status.textContent = Z.Storage.status(); updateGfxStatus(); };
   }
 })();
 

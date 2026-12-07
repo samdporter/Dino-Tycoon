@@ -6,21 +6,35 @@
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self' https://ewpczljprkpgflasqlff.supabase.co http://127.0.0.1:8787 http://localhost:8787; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Dino Live – Amber Acres</title>
+  <link rel="stylesheet" href="styles/tycoon.css">
+  <link rel="stylesheet" href="styles/game.css">
+  <link rel="stylesheet" href="styles/live-game.css">
   <link rel="stylesheet" href="styles/live.css">
-  <script type="module" src="src/live/lobby-ui.mjs"></script>
 </head>
 <body>
+  <div id="live-shell">
   <main>
-    <nav><a href="index.html">← Single-player</a><a href="zoo.html">Zoo Tycoon</a></nav>
-    <header><p class="eyebrow">AMBER ACRES</p><h1>Dino Live</h1><p>A shared prehistoric world.</p></header>
-    <p class="notice">Development preview: Create and join worlds. Basic 3D park controls are available when a development simulation server is connected.</p>
+    <div class="hq-lobby-chrome">
+      <nav class="live-topbar"><a href="index.html">← Single-player</a><a href="zoo.html">Zoo Tycoon</a></nav>
+      <header class="live-hero">
+        <div class="hero-crest" aria-hidden="true">
+          <svg class="hq-ic" viewBox="0 0 64 64"><circle cx="32" cy="32" r="29" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M20 44c2-11 8-19 19-23-2 7-1 13 3 18-6 1-11 3-14 7-3-2-5-2-8-2z" fill="currentColor" opacity=".88"/><circle cx="40" cy="24" r="3" fill="#f8f0da"/></svg>
+        </div>
+        <p class="eyebrow">AMBER ACRES EXPEDITION HQ</p>
+        <h1>Dino Live</h1>
+        <p class="hero-tagline">Command your prehistoric park across a shared, living world.</p>
+      </header>
+      <p class="notice live-preview-notice">Development preview: Create and join shared worlds, trade genomes and freight, and enter your 3D park whenever you are ready.</p>
+    </div>
     <p id="status" role="status" aria-live="polite"></p>
     <dialog id="action-confirmation" aria-labelledby="confirmation-message">
       <p id="confirmation-message"></p>
       <div class="actions"><button type="button" class="secondary" id="confirmation-cancel">Cancel</button><button type="button" id="confirmation-accept">Confirm</button></div>
     </dialog>
-    <section id="account">
-      <h2>Your account</h2>
+    <section id="account" class="expedition-card">
+      <div class="card-stamp">PERSONNEL CLEARANCE</div>
+      <h2>Sign in to Expedition HQ</h2>
+      <p class="notice">Access your worlds, amber reserves, and park operations.</p>
       <form id="auth-form">
         <label>Email <input name="email" type="email" autocomplete="email" maxlength="254" required></label>
         <label>Password <input name="password" type="password" autocomplete="current-password" minlength="8" maxlength="128" required></label>
@@ -28,293 +42,578 @@
       </form>
     </section>
     <div id="lobby" hidden>
-      <section>
-        <div class="heading"><h2>Your worlds</h2><button class="secondary" id="sign-out">Sign out</button></div>
+      <section class="expedition-card lobby-roster-card">
+        <div class="heading">
+          <div>
+            <span class="card-stamp">ACTIVE CAMPAIGNS</span>
+            <h2>Your worlds</h2>
+          </div>
+          <button class="secondary" id="sign-out">Sign out</button>
+        </div>
         <p id="user"></p>
         <ul id="world-list"></ul>
         <button class="secondary" id="refresh">Refresh worlds</button>
       </section>
-      <section>
-        <h2>Create a world</h2>
-        <form id="create-form">
-          <label>World name <input name="name" maxlength="60" required></label>
-          <label>Your park name <input name="parkName" maxlength="60" required></label>
-          <label>Player limit <input name="maxPlayers" type="number" min="2" max="20" value="8" required></label>
-          <button>Create world</button>
-        </form>
-        <div id="invitation" hidden>
-          <p>Save this invitation and share it only with the players you want to invite. It is shown only once.</p>
-          <label>Invitation code <input id="invite-code" readonly></label>
-          <button class="secondary" id="copy-invite">Copy invitation</button>
-        </div>
-      </section>
-      <section>
-        <h2>Join a world</h2>
-        <form id="join-form">
-          <label>Invitation code <input name="invite" autocomplete="off" spellcheck="false" maxlength="43" required></label>
-          <label>Your park name <input name="parkName" maxlength="60" required></label>
-          <button>Join world</button>
-        </form>
-      </section>
+      <div class="lobby-actions-col">
+        <section class="expedition-card">
+          <span class="card-stamp">NEW EXPEDITION</span>
+          <h2>Create a world</h2>
+          <form id="create-form">
+            <label>World name <input name="name" maxlength="60" required></label>
+            <label>Your park name <input name="parkName" maxlength="60" required></label>
+            <label>Player limit <input name="maxPlayers" type="number" min="2" max="20" value="8" required></label>
+            <button>Create world</button>
+          </form>
+          <div id="invitation" hidden>
+            <p>Save this invitation and share it only with the players you want to invite. It is shown only once.</p>
+            <label>Invitation code <input id="invite-code" readonly></label>
+            <button class="secondary" id="copy-invite">Copy invitation</button>
+          </div>
+        </section>
+        <section class="expedition-card">
+          <span class="card-stamp">EXPEDITION INVITE</span>
+          <h2>Join a world</h2>
+          <form id="join-form">
+            <label>Invitation code <input name="invite" autocomplete="off" spellcheck="false" maxlength="43" required></label>
+            <label>Your park name <input name="parkName" maxlength="60" required></label>
+            <button>Join world</button>
+          </form>
+        </section>
+      </div>
     </div>
-    <section id="park" hidden>
-      <div class="heading"><h2 id="park-title">Your park</h2><button class="secondary" id="leave-park">Back to worlds</button></div>
-      <p id="park-stats"></p>
-      <p id="park-members"></p>
-      <details id="geography-panel" class="market-section">
-        <summary>World map &amp; transport</summary>
-        <p class="notice">Distances affect the cost and delivery time of dinosaurs, eggs and amber.</p>
-        <svg id="world-map" viewBox="0 0 1000 1000" role="img" aria-label="World map with regional hubs and player parks"></svg>
-        <ul id="world-locations"></ul>
-        <h4>Regional excavation sites</h4><p>Local solo expeditions receive a 20% cost discount before rounding.</p><ul id="world-dig-sites"></ul>
-      </details>
-      <details id="visits-panel" class="market-section">
-        <summary>Visit other parks</summary>
-        <div id="visit-settings" hidden>
-          <label class="visit-toggle"><input type="checkbox" id="visit-access"> Allow world members to visit my park</label>
-          <p>Visitors see the visible layout, not your private accounts or research. Mark selected tiles as restricted to stop public path access.</p>
-          <p id="visit-restriction-count"></p>
-          <div class="actions"><button type="button" id="restrict-visit-tile" class="secondary">Restrict selected tile</button><button type="button" id="allow-visit-tile" class="secondary">Allow selected tile</button></div>
+    <section id="park" data-hq-tab="world" hidden>
+      <header class="hq-cmd-bar">
+        <div class="hq-cmd-left">
+          <div class="hq-crest" aria-hidden="true">
+            <svg class="hq-ic" viewBox="0 0 48 48"><circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="2.5"/><path d="M14 33c2-9 7-15 16-18-1.5 5.5-.5 10.5 2.5 14-4.5.8-8.5 2.4-11 5.5-2.5-1.5-4.5-1.5-7.5-1.5z" fill="currentColor"/></svg>
+          </div>
+          <div class="hq-identity">
+            <h2 id="park-title">Your park</h2>
+            <p id="park-members"></p>
+          </div>
         </div>
-        <button type="button" id="refresh-visits" class="secondary">Refresh park directory</button>
-        <ul id="visit-list"></ul>
-      </details>
-      <iframe id="park-view" title="3D park view"></iframe>
-      <p>Drag to move the camera; scroll to zoom. Select a tile or fence edge to build.</p>
-      <form id="path-form">
-        <label>Tile <input id="tile" readonly placeholder="Select a tile in the park" required></label>
-        <label>Action <select id="build-action">
-          <option value="placePath">Build path</option>
-          <option value="placeFence">Build fence</option>
-          <option value="removeFence">Remove fence</option>
-          <option value="placeObject">Place building or scenery</option>
-          <option value="paintTerrain">Paint terrain</option>
-          <option value="bulldoze">Bulldoze tile</option>
-          <option value="addAnimal">Incubate dinosaur egg</option>
-          <option value="moveAnimal">Move dinosaur</option>
-        </select></label>
-        <label id="build-item-label">Item <select id="build-item"></select></label>
-        <label id="rotation-label" hidden>Rotation <select id="rotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
-        <label id="radius-label" hidden>Brush radius <select id="radius"><option value="0">Single tile</option><option value="1">1 tile</option><option value="2">2 tiles</option><option value="3">3 tiles</option></select></label>
-        <p id="build-preview" class="notice" aria-live="polite"></p>
-        <button id="build-path" disabled>Apply action</button>
-      </form>
-      <form id="staff-form">
-        <label>Staff <select name="staff"><option value="keeper">Keeper</option><option value="cleaner">Cleaner</option><option value="guide">Guide</option></select></label>
-        <button>Hire staff</button>
-      </form>
-      <form id="management-form">
-        <label>Ticket price <input name="price" type="number" min="0" max="100" step="1" required></label>
-        <button>Set ticket price</button>
-      </form>
-      <button id="toggle-open" class="secondary">Open / close park</button>
-      <button id="refresh-park" class="secondary">Refresh park</button>
-      <details id="industry-panel" class="market-section" hidden>
-        <summary>Industrial premises &amp; businesses</summary>
-        <p>Build a freight depot, cold-chain warehouse, livestock terminal or trade office using Place building or scenery. Connect their entrances to your paths; cold stores also require power.</p>
-        <p id="industry-summary"></p>
-        <button type="button" id="buy-freight-vehicle">Buy freight vehicle</button>
-        <h4>Premises</h4><p>Powered labs and hatcheries can be expanded to increase scientist and incubation capacity.</p><ul id="industry-facilities"></ul>
-        <h4>Operational services</h4><p id="industry-services"></p>
-        <label class="visit-toggle"><input type="checkbox" id="advertise-industry"> Advertise my services to world members</label>
-        <p id="industry-advert-status"></p>
-        <h4>Trade profile</h4>
-        <div id="industry-trade-profile">
-          <p class="notice">Set what your business buys and sells. Drafts save even before your trade office is built.</p>
-          <fieldset class="tag-fieldset"><legend>Buying tags</legend><div id="industry-buying-tags" class="tag-grid"></div></fieldset>
-          <fieldset class="tag-fieldset"><legend>Selling tags</legend><div id="industry-selling-tags" class="tag-grid"></div></fieldset>
-          <label>Business profile <input id="industry-profile-text" maxlength="120" placeholder="e.g. Grade 2+ Morrison amber supplier"></label>
-          <button type="button" id="save-trade-profile" class="secondary">Save profile</button>
-        </div>
-        <h4>World business directory</h4><ul id="industry-directory"></ul>
-      </details>
-      <details id="exchange-panel" class="market-section">
-        <summary>World Exchange (Amber Order Book)</summary>
-        <p class="notice">Place escrowed purchase orders or fulfil open buyer bids with matching amber samples. 2% brokerage fee applies to filled trades.</p>
-        <div class="actions">
-          <label>Summary site <select id="exchange-site-view"><option value="overall">All dig sites</option></select></label>
-          <button type="button" id="refresh-exchange" class="secondary">Refresh exchange</button>
-        </div>
-        <div id="exchange-summary"></div>
-        <h4>Create purchase order</h4>
-        <form id="exchange-po-form">
-          <label>Dig site <select id="exchange-po-site" name="site"><option value="">Any dig site</option></select></label>
-          <label>Minimum grade <select id="exchange-po-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
-          <label class="visit-toggle"><input type="checkbox" id="exchange-po-degraded" name="allowDegraded"> Allow degraded samples</label>
-          <label>Quantity <input id="exchange-po-qty" name="quantity" type="number" min="1" max="20" step="1" value="1" required></label>
-          <label>Max unit price (£) <input id="exchange-po-price" name="maxUnitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
-          <label>Max freight per unit (£) <input id="exchange-po-freight" name="maxFreightPerUnit" type="number" min="1" max="100000" step="1" value="50" required></label>
-          <label>Expiry (hours) <input id="exchange-po-expiry" name="expiresHours" type="number" min="1" max="168" step="1" value="48" required></label>
-          <div id="exchange-po-preview" class="notice"></div>
-          <button type="submit">Place purchase order</button>
-        </form>
-        <h4>Open purchase orders (Bids)</h4>
-        <ul id="exchange-bids"></ul>
-        <h4>Open amber offers (Asks)</h4>
-        <ul id="exchange-asks"></ul>
-        <h4>Recent fills &amp; receipts</h4>
-        <ul id="exchange-fills"></ul>
-      </details>
-      <details id="commerce-panel" class="market-section">
-        <summary>Direct Proposals &amp; Supply Agreements</summary>
-        <p class="notice">Negotiate private bilateral trades or recurring scheduled supply contracts (0.5% commercial fee).</p>
-        <button type="button" id="refresh-commerce" class="secondary">Refresh commerce</button>
-        <section class="commerce-subsection" id="proposals-subsection">
-          <h4>Direct Proposals (0.5% fee)</h4>
-          <form id="proposal-form">
-            <label>Counterparty <select id="proposal-counterparty" name="counterpartyId" required></select></label>
-            <label>Direction <select id="proposal-direction" name="direction"><option value="buy">Buy amber</option><option value="sell">Sell amber</option></select></label>
-            <label>Dig site <select id="proposal-site" name="site"><option value="">Any dig site</option></select></label>
-            <label>Minimum grade <select id="proposal-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
-            <label class="visit-toggle"><input type="checkbox" id="proposal-degraded" name="allowDegraded"> Allow degraded samples</label>
-            <label>Quantity <input id="proposal-qty" name="quantity" type="number" min="1" max="20" step="1" value="1" required></label>
-            <label>Unit price (£) <input id="proposal-price" name="unitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
-            <div id="proposal-samples-wrap" hidden>
-              <p>Select samples to offer (must match quantity):</p>
-              <div id="proposal-samples" class="tag-grid"></div>
+        <div class="hq-cmd-center">
+          <p id="park-stats" class="hq-stats-pill"></p>
+          <div class="hq-pacing-wrap" id="pacing-wrap">
+            <button type="button" id="pacing-pill" class="hq-pacing-pill" aria-expanded="false" aria-controls="pacing-popover">
+              <span class="hq-pacing-dot" aria-hidden="true"></span>
+              <span id="pacing-pill-label">Live World Pace</span>
+            </button>
+            <div id="pacing-popover" class="hq-pacing-popover" role="region" aria-label="Live World Pace details">
+              <h4>Live World Pace</h4>
+              <p id="pacing-region" class="hq-pacing-region"></p>
+              <ul id="pacing-tips"></ul>
             </div>
-            <label>Note <input id="proposal-note" name="note" maxlength="160" placeholder="Optional terms or delivery note"></label>
-            <div id="proposal-preview" class="notice"></div>
-            <button type="submit">Send proposal</button>
-          </form>
-          <h5>Active &amp; historical proposals</h5>
-          <ul id="proposal-list"></ul>
-        </section>
-        <section class="commerce-subsection" id="supply-subsection">
-          <h4>Recurring Supply Agreements (0.5% fee)</h4>
-          <form id="supply-form">
-            <label>Agreement counterparty <select id="supply-counterparty" name="counterpartyId" required></select></label>
-            <label>Agreement direction <select id="supply-direction" name="direction"><option value="buy">Buy amber</option><option value="sell">Sell amber</option></select></label>
-            <label>Agreement dig site <select id="supply-site" name="site"><option value="">Any dig site</option></select></label>
-            <label>Agreement minimum grade <select id="supply-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
-            <label class="visit-toggle"><input type="checkbox" id="supply-degraded" name="allowDegraded"> Allow degraded samples in deliveries</label>
-            <label>Quantity per delivery <input id="supply-qty" name="quantityPerDelivery" type="number" min="1" max="10" step="1" value="2" required></label>
-            <label>Agreed unit price (£) <input id="supply-price" name="unitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
-            <label>Interval (hours) <input id="supply-interval" name="intervalHours" type="number" min="1" max="168" step="1" value="48" required></label>
-            <label>Grace period (hours) <input id="supply-grace" name="graceHours" type="number" min="1" max="48" step="1" value="6" required></label>
-            <label>Total deliveries <input id="supply-total" name="totalDeliveries" type="number" min="2" max="24" step="1" value="4" required></label>
-            <label class="visit-toggle"><input type="checkbox" id="supply-partial" name="allowPartial"> Allow partial deliveries</label>
-            <button type="submit">Propose agreement</button>
-          </form>
-          <h5>Agreements &amp; obligations</h5>
-          <div id="supply-reputation"></div>
-          <ul id="supply-list"></ul>
-        </section>
-      </details>
-      <details id="economy-panel" class="market-section">
-        <summary>Commercial Activity &amp; World Economy</summary>
-        <p class="notice">Live world economic telemetry, pending action alerts, and recent commercial ledger activity.</p>
-        <button type="button" id="refresh-economy" class="secondary">Refresh world economy</button>
-        <h4>Action alerts</h4>
-        <ul id="economy-alerts"></ul>
-        <h4>World Economic Report</h4>
-        <div id="economy-metrics" class="economy-grid"></div>
-        <h4>Recent commercial activity</h4>
-        <ul id="economy-activity"></ul>
-      </details>
-      <details id="shipments-panel" class="market-section">
-        <summary>Freight &amp; carriage jobs</summary>
-        <p>Purchased cargo travels in real time. Select a suitable enclosure tile before collecting eggs or dinosaurs. Accept carriage jobs using your freight fleet. Specialist cargo needs additional premises; operating costs are deducted on assignment.</p>
-        <button id="refresh-shipments" class="secondary">Refresh freight board</button>
-        <ul id="shipment-list"></ul>
-      </details>
-      <details id="warehouses-panel" class="market-section">
-        <summary>Warehouses &amp; custody</summary>
-      </details>
-      <details id="freight-panel" class="market-section">
-        <summary>Carrier tariffs &amp; competitive freight</summary>
-      </details>
-      <details id="production-panel" class="market-section">
-        <summary>Production &amp; laboratory reagents</summary>
-      </details>
-      <section class="market-section" id="research-panel">
-        <h3>Research laboratory</h3>
-        <p id="research-summary"></p>
-        <form id="research-form">
-          <label>Action <select id="research-action">
-            <option value="researchBuyLot">Buy amber</option>
-            <option value="researchExtract">Extract DNA</option>
-            <option value="researchExpedition">Send expedition</option>
-            <option value="researchEquipment">Upgrade equipment</option>
-            <option value="researchHire">Hire scientist</option>
-            <option value="researchCancel">Cancel experiment</option>
-            <option value="researchFocus">Set research focus</option>
-            <option value="researchSplice">Splice genetic trait</option>
-          </select></label>
-          <label>Item <select id="research-item" required></select></label>
-          <label id="research-trait-label" hidden>Trait <select id="research-trait"></select></label>
-          <label id="research-reagent-label" class="visit-toggle" hidden><input type="checkbox" id="research-use-reagent"> Use 1 player lab reagent (-50% cash, +5% efficiency)</label>
-          <button>Run research action</button>
-        </form>
-        <details><summary>Genome progress</summary><ul id="research-genomes"></ul></details>
-        <details><summary>Active research and expeditions</summary><ul id="research-jobs"></ul></details>
-      </section>
-      <section class="market-section" id="companies-panel">
-        <h3>Companies and investment</h3>
-        <p>Register your business, raise capital by issuing shares, trade existing shares and vote on dividends. Shares do not grant access to another player's private park.</p>
-        <button id="refresh-companies" class="secondary">Refresh companies</button>
-        <div id="company-list"><p>Refresh to view companies and investment offers.</p></div>
-      </section>
-      <section class="market-section" id="loans-panel">
-        <h3>Commercial lending</h3>
-        <p>Offer funded loans or borrow from other parks. Fixed interest is charged once; deadlines continue while offline. Unpaid balances at maturity become debt.</p>
-        <p id="credit-profile" hidden></p>
-        <form id="loan-form">
-          <label>Principal (£ game currency) <input name="principal" type="number" min="1" max="1000000" step="1" required></label>
-          <label>Fixed interest (%) <input name="rate" type="number" min="0" max="50" step="1" value="10" required></label>
-          <label>Term (real-world minutes) <input name="minutes" type="number" min="15" max="43200" step="1" value="1440" required></label>
-          <button>Fund loan offer</button>
-        </form>
-        <button id="refresh-loans" class="secondary">Refresh loans</button>
-        <div id="loan-list"><p>Refresh to see loan offers and obligations.</p></div>
-      </section>
-      <section class="market-section" id="patents-panel">
-        <h3>Genetic patents</h3>
-        <p>Register completed trait research or buy a permanent licence. Exclusive licences permit one third-party buyer. Royalties are charged per paid incubation. Licensed traits pass to future hatchlings. Other parks need a licence for new research on patented traits.</p>
-        <button id="refresh-patents" class="secondary">Refresh patent register</button>
-        <div id="patent-content"><p>Refresh to view registered patents.</p></div>
-      </section>
-      <section class="market-section" id="consortium-panel">
-        <h3>Research consortium</h3>
-        <p>Join an organisation to pool funds and share selected research. Contributions are non-refundable; multi-member grants and leadership changes require majority approval.</p>
-        <button id="refresh-consortium" class="secondary">Refresh consortium</button>
-        <div id="consortium-content"><p>Refresh to view your organisation and invitations.</p></div>
-      </section>
-      <section class="market-section" id="contracts-panel">
-        <h3>Research contracts</h3>
-        <p>Commission a genome from another laboratory. Deadlines run in real time, even offline. A claimed contract that defaults incurs 10% compensation (rounded up), with unpaid compensation becoming debt.</p>
-        <p id="commercial-profile" hidden></p>
-        <form id="contract-form">
-          <label>Species <select id="contract-species" required></select></label>
-          <label>Genome target (%) <input name="target" type="number" min="50" max="100" step="1" value="85" required></label>
-          <label>Reward (£ game currency) <input name="reward" type="number" min="1" max="1000000" step="1" required></label>
-          <label>Deadline (real-world minutes) <input name="minutes" type="number" min="15" max="10080" step="1" value="1440" required></label>
-          <button>Fund research contract</button>
-        </form>
-        <button id="refresh-contracts" class="secondary">Refresh contracts</button>
-        <ul id="contract-list"></ul>
-      </section>
-      <section class="market-section">
-        <h3>Marketplace</h3>
-        <p>Trade dinosaurs, amber, genome licences, incubating eggs and breeding services. Dinosaur and egg purchases require a selected enclosure tile. Genome licences copy the advertised genome progress, not genetic traits or exclusive rights.</p>
-        <form id="sale-form">
-          <label>Asset type <select id="sale-kind"><option value="dinosaur">Dinosaur</option><option value="amber">Amber sample</option><option value="genome">Genome licence</option><option value="egg">Incubating egg</option><option value="stud">Breeding service</option></select></label>
-          <label>Asset <select id="sale-animal" required></select></label>
-          <label>Asking price <input name="price" type="number" min="1" max="1000000" step="1" required></label>
-          <button>List for sale</button>
-        </form>
-        <p>Egg purchases require a connected hatchery with a free slot and a suitable selected enclosure. Their genetics and remaining incubation travel with them. Breeding services initiate a pregnancy in your selected female; the sire remains with its owner.</p>
-        <details><summary>My animal pedigrees</summary><ul id="pedigree-list"></ul></details>
-        <button id="refresh-market" class="secondary">Refresh marketplace</button>
-        <ul id="market-list"></ul>
-        <details><summary>Your recent sales and purchases</summary><ul id="receipt-list"></ul></details>
-      </section>
+          </div>
+        </div>
+        <div class="hq-cmd-actions">
+          <button type="button" id="toggle-open" class="secondary hq-cmd-btn">Open / close park</button>
+          <button type="button" id="refresh-park" class="secondary hq-cmd-btn">Refresh</button>
+          <button type="button" id="leave-park" class="secondary hq-cmd-btn">Worlds</button>
+          <button type="button" id="enter-park" class="enter-park-btn">ENTER MY PARK →</button>
+        </div>
+      </header>
+
+      <nav id="hq-tabs" class="hq-tabs" role="tablist" aria-label="Company HQ rooms">
+        <button type="button" class="hq-tab is-active" role="tab" aria-selected="true" aria-controls="hq-pane-world" data-hq-tab="world">
+          <svg class="hq-ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M3.6 9h16.8M3.6 15h16.8M12 3a13.5 13.5 0 0 1 0 18M12 3a13.5 13.5 0 0 0 0 18" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
+          <span class="hq-tab-label">World &amp; Visits</span>
+          <span class="hq-tab-badge" hidden></span>
+        </button>
+        <button type="button" class="hq-tab" role="tab" aria-selected="false" aria-controls="hq-pane-market" data-hq-tab="market">
+          <svg class="hq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M5 8h14M6 8l-2 6h4l-2-6zm12 0l-2 6h4l-2-6zM8 21h8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="hq-tab-label">Market &amp; Exchange</span>
+          <span class="hq-tab-badge" hidden></span>
+        </button>
+        <button type="button" class="hq-tab" role="tab" aria-selected="false" aria-controls="hq-pane-logistics" data-hq-tab="logistics">
+          <svg class="hq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><circle cx="7.5" cy="17.5" r="2" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="17.5" cy="17.5" r="2" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="hq-tab-label">Logistics &amp; Industry</span>
+          <span class="hq-tab-badge" hidden></span>
+        </button>
+        <button type="button" class="hq-tab" role="tab" aria-selected="false" aria-controls="hq-pane-science" data-hq-tab="science">
+          <svg class="hq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 3h6M10 3v5l-5 9a2 2 0 0 0 1.7 3h10.6a2 2 0 0 0 1.7-3l-5-9V3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M7.5 14h9" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="hq-tab-label">Science &amp; Patents</span>
+          <span class="hq-tab-badge" hidden></span>
+        </button>
+        <button type="button" class="hq-tab" role="tab" aria-selected="false" aria-controls="hq-pane-finance" data-hq-tab="finance">
+          <svg class="hq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 19h18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span class="hq-tab-label">Finance &amp; Boardroom</span>
+          <span class="hq-tab-badge" hidden></span>
+        </button>
+        <button type="button" class="hq-tab" role="tab" aria-selected="false" aria-controls="hq-pane-covert" data-hq-tab="covert">
+          <svg class="hq-ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.8-6 10-6 10 6 10 6-3.8 6-10 6-10-6-10-6z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+          <span class="hq-tab-label">Covert Ops</span>
+          <span class="hq-tab-badge" hidden></span>
+        </button>
+      </nav>
+
+      <div class="hq-stage">
+        <div id="hq-pane-world" class="hq-pane is-active" role="tabpanel" data-hq-pane="world">
+          <div class="hq-world-grid">
+            <section id="geography-panel" class="hq-card market-section">
+              <div class="hq-card-head">
+                <div>
+                  <span class="hq-room-tag">SURVEY DESK</span>
+                  <h3>World map &amp; transport</h3>
+                </div>
+              </div>
+              <p class="notice">Distances affect the cost and delivery time of dinosaurs, eggs and amber.</p>
+              <svg id="world-map" viewBox="0 0 1000 1000" role="img" aria-label="World map with regional hubs and player parks"></svg>
+              <ul id="world-locations"></ul>
+              <h4>Regional excavation sites</h4>
+              <p>Local solo expeditions receive a 20% cost discount before rounding.</p>
+              <ul id="world-dig-sites"></ul>
+            </section>
+
+            <section id="visits-panel" class="hq-card market-section">
+              <div class="hq-card-head">
+                <div>
+                  <span class="hq-room-tag">PARK DIRECTORY</span>
+                  <h3>Visit other parks</h3>
+                </div>
+                <button type="button" id="refresh-visits" class="secondary">Refresh park directory</button>
+              </div>
+              <div id="visit-settings" hidden>
+                <label class="visit-toggle"><input type="checkbox" id="visit-access"> Allow world members to visit my park</label>
+                <p>Visitors see the visible layout, not your private accounts or research. Mark selected tiles as restricted to stop public path access.</p>
+                <p id="visit-restriction-count"></p>
+                <div class="actions"><button type="button" id="restrict-visit-tile" class="secondary">Restrict selected tile</button><button type="button" id="allow-visit-tile" class="secondary">Allow selected tile</button></div>
+              </div>
+              <ul id="visit-list"></ul>
+            </section>
+          </div>
+        </div>
+
+        <div id="hq-pane-market" class="hq-pane" role="tabpanel" data-hq-pane="market" hidden>
+          <div class="hq-subtabs" role="tablist" aria-label="Market &amp; Exchange views">
+            <button type="button" class="hq-subtab is-active" role="tab" aria-selected="true" data-hq-subtab="exchange">Exchange</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="marketplace">Marketplace</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="commerce">Proposals &amp; Supply</button>
+          </div>
+
+          <section id="exchange-panel" class="hq-card market-section is-sub-active" data-hq-subpane="exchange">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">AMBER ORDER BOOK</span>
+                <h3>World Exchange</h3>
+              </div>
+              <button type="button" id="refresh-exchange" class="secondary">Refresh exchange</button>
+            </div>
+            <p class="notice">Place escrowed purchase orders or fulfil open buyer bids with matching amber samples. 2% brokerage fee applies to filled trades.</p>
+            <div class="actions">
+              <label>Summary site <select id="exchange-site-view"><option value="overall">All dig sites</option></select></label>
+            </div>
+            <div id="exchange-summary"></div>
+            <h4>Create purchase order</h4>
+            <form id="exchange-po-form">
+              <label>Dig site <select id="exchange-po-site" name="site"><option value="">Any dig site</option></select></label>
+              <label>Minimum grade <select id="exchange-po-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
+              <label class="visit-toggle"><input type="checkbox" id="exchange-po-degraded" name="allowDegraded"> Allow degraded samples</label>
+              <label>Quantity <input id="exchange-po-qty" name="quantity" type="number" min="1" max="20" step="1" value="1" required></label>
+              <label>Max unit price (£) <input id="exchange-po-price" name="maxUnitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
+              <label>Max freight per unit (£) <input id="exchange-po-freight" name="maxFreightPerUnit" type="number" min="1" max="100000" step="1" value="50" required></label>
+              <label>Expiry (hours) <input id="exchange-po-expiry" name="expiresHours" type="number" min="1" max="168" step="1" value="48" required></label>
+              <div id="exchange-po-preview" class="notice"></div>
+              <button type="submit">Place purchase order</button>
+            </form>
+            <h4>Open purchase orders (Bids)</h4>
+            <ul id="exchange-bids"></ul>
+            <h4>Open amber offers (Asks)</h4>
+            <ul id="exchange-asks"></ul>
+            <h4>Recent fills &amp; receipts</h4>
+            <ul id="exchange-fills"></ul>
+          </section>
+
+          <section id="marketplace-panel" class="hq-card market-section" data-hq-subpane="marketplace">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">DIRECT TRADE FLOOR</span>
+                <h3>Marketplace</h3>
+              </div>
+              <button id="refresh-market" class="secondary">Refresh marketplace</button>
+            </div>
+            <p>Trade dinosaurs, amber, genome licences, incubating eggs and breeding services. Dinosaur and egg purchases require a selected enclosure tile. Genome licences copy the advertised genome progress, not genetic traits or exclusive rights.</p>
+            <form id="sale-form">
+              <label>Asset type <select id="sale-kind"><option value="dinosaur">Dinosaur</option><option value="amber">Amber sample</option><option value="genome">Genome licence</option><option value="egg">Incubating egg</option><option value="stud">Breeding service</option></select></label>
+              <label>Asset <select id="sale-animal" required></select></label>
+              <label>Asking price <input name="price" type="number" min="1" max="1000000" step="1" required></label>
+              <button>List for sale</button>
+            </form>
+            <p>Egg purchases require a connected hatchery with a free slot and a suitable selected enclosure. Their genetics and remaining incubation travel with them. Breeding services initiate a pregnancy in your selected female; the sire remains with its owner.</p>
+            <details class="hq-subaccordion"><summary>My animal pedigrees</summary><ul id="pedigree-list"></ul></details>
+            <ul id="market-list"></ul>
+            <details class="hq-subaccordion"><summary>Your recent sales and purchases</summary><ul id="receipt-list"></ul></details>
+          </section>
+
+          <section id="commerce-panel" class="hq-card market-section" data-hq-subpane="commerce">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">BILATERAL DESK</span>
+                <h3>Direct Proposals &amp; Supply Agreements</h3>
+              </div>
+              <button type="button" id="refresh-commerce" class="secondary">Refresh commerce</button>
+            </div>
+            <p class="notice">Negotiate private bilateral trades or recurring scheduled supply contracts (0.5% commercial fee).</p>
+            <section class="commerce-subsection" id="proposals-subsection">
+              <h4>Direct Proposals (0.5% fee)</h4>
+              <form id="proposal-form">
+                <label>Counterparty <select id="proposal-counterparty" name="counterpartyId" required></select></label>
+                <label>Direction <select id="proposal-direction" name="direction"><option value="buy">Buy amber</option><option value="sell">Sell amber</option></select></label>
+                <label>Dig site <select id="proposal-site" name="site"><option value="">Any dig site</option></select></label>
+                <label>Minimum grade <select id="proposal-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
+                <label class="visit-toggle"><input type="checkbox" id="proposal-degraded" name="allowDegraded"> Allow degraded samples</label>
+                <label>Quantity <input id="proposal-qty" name="quantity" type="number" min="1" max="20" step="1" value="1" required></label>
+                <label>Unit price (£) <input id="proposal-price" name="unitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
+                <div id="proposal-samples-wrap" hidden>
+                  <p>Select samples to offer (must match quantity):</p>
+                  <div id="proposal-samples" class="tag-grid"></div>
+                </div>
+                <label>Note <input id="proposal-note" name="note" maxlength="160" placeholder="Optional terms or delivery note"></label>
+                <div id="proposal-preview" class="notice"></div>
+                <button type="submit">Send proposal</button>
+              </form>
+              <h5>Active &amp; historical proposals</h5>
+              <ul id="proposal-list"></ul>
+            </section>
+            <section class="commerce-subsection" id="supply-subsection">
+              <h4>Recurring Supply Agreements (0.5% fee)</h4>
+              <form id="supply-form">
+                <label>Agreement counterparty <select id="supply-counterparty" name="counterpartyId" required></select></label>
+                <label>Agreement direction <select id="supply-direction" name="direction"><option value="buy">Buy amber</option><option value="sell">Sell amber</option></select></label>
+                <label>Agreement dig site <select id="supply-site" name="site"><option value="">Any dig site</option></select></label>
+                <label>Agreement minimum grade <select id="supply-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
+                <label class="visit-toggle"><input type="checkbox" id="supply-degraded" name="allowDegraded"> Allow degraded samples in deliveries</label>
+                <label>Quantity per delivery <input id="supply-qty" name="quantityPerDelivery" type="number" min="1" max="10" step="1" value="2" required></label>
+                <label>Agreed unit price (£) <input id="supply-price" name="unitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
+                <label>Interval (hours) <input id="supply-interval" name="intervalHours" type="number" min="1" max="168" step="1" value="48" required></label>
+                <label>Grace period (hours) <input id="supply-grace" name="graceHours" type="number" min="1" max="48" step="1" value="6" required></label>
+                <label>Total deliveries <input id="supply-total" name="totalDeliveries" type="number" min="2" max="24" step="1" value="4" required></label>
+                <label class="visit-toggle"><input type="checkbox" id="supply-partial" name="allowPartial"> Allow partial deliveries</label>
+                <button type="submit">Propose agreement</button>
+              </form>
+              <h5>Agreements &amp; obligations</h5>
+              <div id="supply-reputation"></div>
+              <ul id="supply-list"></ul>
+            </section>
+          </section>
+        </div>
+
+        <div id="hq-pane-logistics" class="hq-pane" role="tabpanel" data-hq-pane="logistics" hidden>
+          <div class="hq-subtabs" role="tablist" aria-label="Logistics &amp; Industry views">
+            <button type="button" class="hq-subtab is-active" role="tab" aria-selected="true" data-hq-subtab="premises">Premises &amp; Fleet</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="shipments">Shipments</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="warehouses">Warehouses</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="freight">Carriers</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="production">Reagents</button>
+          </div>
+
+          <section id="industry-panel" class="hq-card market-section is-sub-active" data-hq-subpane="premises">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">BLUEPRINT &amp; FLEET BAY</span>
+                <h3>Industrial premises &amp; businesses</h3>
+              </div>
+              <button type="button" id="buy-freight-vehicle">Buy freight vehicle</button>
+            </div>
+            <p>Build a freight depot, cold-chain warehouse, livestock terminal or trade office inside your 3D park. Connect their entrances to your paths; cold stores also require power.</p>
+            <p id="industry-summary"></p>
+            <h4>Premises</h4>
+            <p>Powered labs and hatcheries can be expanded to increase scientist and incubation capacity.</p>
+            <ul id="industry-facilities"></ul>
+            <h4>Operational services</h4>
+            <p id="industry-services"></p>
+            <label class="visit-toggle"><input type="checkbox" id="advertise-industry"> Advertise my services to world members</label>
+            <p id="industry-advert-status"></p>
+            <h4>Trade profile</h4>
+            <div id="industry-trade-profile">
+              <p class="notice">Set what your business buys and sells. Drafts save even before your trade office is built.</p>
+              <fieldset class="tag-fieldset"><legend>Buying tags</legend><div id="industry-buying-tags" class="tag-grid"></div></fieldset>
+              <fieldset class="tag-fieldset"><legend>Selling tags</legend><div id="industry-selling-tags" class="tag-grid"></div></fieldset>
+              <label>Business profile <input id="industry-profile-text" maxlength="120" placeholder="e.g. Grade 2+ Morrison amber supplier"></label>
+              <button type="button" id="save-trade-profile" class="secondary">Save profile</button>
+            </div>
+            <h4>World business directory</h4>
+            <ul id="industry-directory"></ul>
+          </section>
+
+          <section id="shipments-panel" class="hq-card market-section" data-hq-subpane="shipments">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">DISPATCH MANIFEST</span>
+                <h3>Freight &amp; carriage jobs</h3>
+              </div>
+              <button id="refresh-shipments" class="secondary">Refresh freight board</button>
+            </div>
+            <p>Purchased cargo travels in real time. Select a suitable enclosure tile before collecting eggs or dinosaurs. Accept carriage jobs using your freight fleet. Specialist cargo needs additional premises; operating costs are deducted on assignment.</p>
+            <ul id="shipment-list"></ul>
+          </section>
+
+          <section id="warehouses-panel" class="hq-card market-section" data-hq-subpane="warehouses">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">COLD-CHAIN CUSTODY</span>
+                <h3>Warehouses &amp; custody</h3>
+              </div>
+            </div>
+          </section>
+
+          <section id="freight-panel" class="hq-card market-section" data-hq-subpane="freight">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">TARIFF BOARD</span>
+                <h3>Carrier tariffs &amp; competitive freight</h3>
+              </div>
+            </div>
+          </section>
+
+          <section id="production-panel" class="hq-card market-section" data-hq-subpane="production">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">SYNTHESIS BAY</span>
+                <h3>Production &amp; laboratory reagents</h3>
+              </div>
+            </div>
+          </section>
+        </div>
+
+        <div id="hq-pane-science" class="hq-pane" role="tabpanel" data-hq-pane="science" hidden>
+          <div class="hq-subtabs" role="tablist" aria-label="Science &amp; Patents views">
+            <button type="button" class="hq-subtab is-active" role="tab" aria-selected="true" data-hq-subtab="research">Lab &amp; Jobs</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="consortium">Consortium</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="patents">Patents</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="contracts">Contracts</button>
+          </div>
+
+          <section class="hq-card market-section is-sub-active" id="research-panel" data-hq-subpane="research">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">GENETICS SUITE</span>
+                <h3>Research laboratory</h3>
+              </div>
+            </div>
+            <p id="research-summary"></p>
+            <form id="research-form">
+              <label>Action <select id="research-action">
+                <option value="researchBuyLot">Buy amber</option>
+                <option value="researchExtract">Extract DNA</option>
+                <option value="researchExpedition">Send expedition</option>
+                <option value="researchEquipment">Upgrade equipment</option>
+                <option value="researchHire">Hire scientist</option>
+                <option value="researchCancel">Cancel experiment</option>
+                <option value="researchFocus">Set research focus</option>
+                <option value="researchSplice">Splice genetic trait</option>
+              </select></label>
+              <label>Item <select id="research-item" required></select></label>
+              <label id="research-trait-label" hidden>Trait <select id="research-trait"></select></label>
+              <label id="research-reagent-label" class="visit-toggle" hidden><input type="checkbox" id="research-use-reagent"> Use 1 player lab reagent (-50% cash, +5% efficiency)</label>
+              <button>Run research action</button>
+            </form>
+            <details class="hq-subaccordion" open><summary>Genome progress</summary><ul id="research-genomes"></ul></details>
+            <details class="hq-subaccordion" open><summary>Active research and expeditions</summary><ul id="research-jobs"></ul></details>
+          </section>
+
+          <section class="hq-card market-section" id="consortium-panel" data-hq-subpane="consortium">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">ALLIANCE LAB</span>
+                <h3>Research consortium</h3>
+              </div>
+              <button id="refresh-consortium" class="secondary">Refresh consortium</button>
+            </div>
+            <p>Join an organisation to pool funds and share selected research. Contributions are non-refundable; multi-member grants and leadership changes require majority approval.</p>
+            <div id="consortium-content"><p>Refresh to view your organisation and invitations.</p></div>
+          </section>
+
+          <section class="hq-card market-section" id="patents-panel" data-hq-subpane="patents">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">INTELLECTUAL PROPERTY</span>
+                <h3>Genetic patents</h3>
+              </div>
+              <button id="refresh-patents" class="secondary">Refresh patent register</button>
+            </div>
+            <p>Register completed trait research or buy a permanent licence. Exclusive licences permit one third-party buyer. Royalties are charged per paid incubation. Licensed traits pass to future hatchlings. Other parks need a licence for new research on patented traits.</p>
+            <div id="patent-content"><p>Refresh to view registered patents.</p></div>
+          </section>
+
+          <section class="hq-card market-section" id="contracts-panel" data-hq-subpane="contracts">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">COMMISSIONED GENOMES</span>
+                <h3>Research contracts</h3>
+              </div>
+              <button id="refresh-contracts" class="secondary">Refresh contracts</button>
+            </div>
+            <p>Commission a genome from another laboratory. Deadlines run in real time, even offline. A claimed contract that defaults incurs 10% compensation (rounded up), with unpaid compensation becoming debt.</p>
+            <p id="commercial-profile" hidden></p>
+            <form id="contract-form">
+              <label>Species <select id="contract-species" required></select></label>
+              <label>Genome target (%) <input name="target" type="number" min="50" max="100" step="1" value="85" required></label>
+              <label>Reward (£ game currency) <input name="reward" type="number" min="1" max="1000000" step="1" required></label>
+              <label>Deadline (real-world minutes) <input name="minutes" type="number" min="15" max="10080" step="1" value="1440" required></label>
+              <button>Fund research contract</button>
+            </form>
+            <ul id="contract-list"></ul>
+          </section>
+        </div>
+
+        <div id="hq-pane-finance" class="hq-pane" role="tabpanel" data-hq-pane="finance" hidden>
+          <div class="hq-subtabs" role="tablist" aria-label="Finance &amp; Boardroom views">
+            <button type="button" class="hq-subtab is-active" role="tab" aria-selected="true" data-hq-subtab="economy">World Economy</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="companies">Companies</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="loans">Lending</button>
+          </div>
+
+          <section id="economy-panel" class="hq-card market-section is-sub-active" data-hq-subpane="economy">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">MACRO LEDGER</span>
+                <h3>Commercial Activity &amp; World Economy</h3>
+              </div>
+              <button type="button" id="refresh-economy" class="secondary">Refresh world economy</button>
+            </div>
+            <p class="notice">Live world economic telemetry, pending action alerts, and recent commercial ledger activity.</p>
+            <h4>Action alerts</h4>
+            <ul id="economy-alerts"></ul>
+            <h4>World Economic Report</h4>
+            <div id="economy-metrics" class="economy-grid"></div>
+            <h4>Recent commercial activity</h4>
+            <ul id="economy-activity"></ul>
+          </section>
+
+          <section class="hq-card market-section" id="companies-panel" data-hq-subpane="companies">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">EQUITY BOARDROOM</span>
+                <h3>Companies and investment</h3>
+              </div>
+              <button id="refresh-companies" class="secondary">Refresh companies</button>
+            </div>
+            <p>Register your business, raise capital by issuing shares, trade existing shares and vote on dividends. Shares do not grant access to another player's private park.</p>
+            <div id="company-list"><p>Refresh to view companies and investment offers.</p></div>
+          </section>
+
+          <section class="hq-card market-section" id="loans-panel" data-hq-subpane="loans">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">COMMERCIAL CREDIT</span>
+                <h3>Commercial lending</h3>
+              </div>
+              <button id="refresh-loans" class="secondary">Refresh loans</button>
+            </div>
+            <p>Offer funded loans or borrow from other parks. Fixed interest is charged once; deadlines continue while offline. Unpaid balances at maturity become debt.</p>
+            <p id="credit-profile" hidden></p>
+            <form id="loan-form">
+              <label>Principal (£ game currency) <input name="principal" type="number" min="1" max="1000000" step="1" required></label>
+              <label>Fixed interest (%) <input name="rate" type="number" min="0" max="50" step="1" value="10" required></label>
+              <label>Term (real-world minutes) <input name="minutes" type="number" min="15" max="43200" step="1" value="1440" required></label>
+              <button>Fund loan offer</button>
+            </form>
+            <div id="loan-list"><p>Refresh to see loan offers and obligations.</p></div>
+          </section>
+        </div>
+
+        <div id="hq-pane-covert" class="hq-pane" role="tabpanel" data-hq-pane="covert" hidden>
+          <section id="espionage-panel" class="hq-card market-section hq-covert-desk">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">BLACK OPS WAR ROOM</span>
+                <h3>Covert Operations &amp; Counter-Intelligence</h3>
+              </div>
+              <span id="espionage-head-badge" class="badge badge-warning">Ops Desk Standby</span>
+            </div>
+          </section>
+        </div>
+      </div>
     </section>
-  <section id="visit-screen" hidden>
+  <section id="visit-screen" class="expedition-card visit-stage" hidden>
       <div class="heading"><h2 id="visit-title">Visiting park</h2><button type="button" id="leave-visit" class="secondary">Return to my park</button></div>
       <p>Read-only visit. Drag to look around, use WASD or the walking buttons to follow public paths. Restricted areas cannot be entered.</p>
       <iframe id="visit-view" title="Visitor first-person park view"></iframe>
     </section>
   </main>
+  </div>
+  <div id="live-game-root" hidden><div id="world"></div><div id="ui"></div></div>
+  <script defer src="vendor/three.r128.min.js"></script>
+  <script defer src="src/dino/00-data.js"></script>
+  <script defer src="src/live/industry-data.js"></script>
+  <script defer src="src/dino/dino-config.js"></script>
+  <script defer src="src/shared/10-core.js"></script>
+  <script defer src="src/shared/15-storage.js"></script>
+  <script defer src="src/shared/19-sim-common.js"></script>
+  <script defer src="src/dino/20-sim.js"></script>
+  <script defer src="src/shared/21-sim-coaster.js"></script>
+  <script defer src="src/shared/22-sim-resort.js"></script>
+  <script defer src="src/dino/22-sim-dna.js"></script>
+  <script defer src="src/dino/23-sim-moats.js"></script>
+  <script defer src="src/dino/24-sim-monorail.js"></script>
+  <script defer src="src/dino/25-sim-power.js"></script>
+  <script defer src="src/dino/26-sim-realms.js"></script>
+  <script defer src="src/dino/27-sim-news.js"></script>
+  <script defer src="src/dino/28-sim-director.js"></script>
+  <script defer src="src/dino/29-sim-safari.js"></script>
+  <script defer src="src/dino/29b-sim-boats.js"></script>
+  <script defer src="src/shared/30-models-toilets.js"></script>
+  <script defer src="src/shared/30-models-common.js"></script>
+  <script defer src="src/dino/30-models.js"></script>
+  <script defer src="src/dino/31-models-extra.js"></script>
+  <script defer src="src/dino/32-models-mods.js"></script>
+  <script defer src="src/dino/33-models-moats.js"></script>
+  <script defer src="src/dino/34-models-power.js"></script>
+  <script defer src="src/dino/34-models-realms.js"></script>
+  <script defer src="src/dino/35-models-safari.js"></script>
+  <script defer src="src/dino/36-models-boats.js"></script>
+  <script defer src="src/shared/31-models-resort.js"></script>
+  <script defer src="src/live/industry-models.js"></script>
+  <script defer src="src/shared/world-renderer.js"></script>
+  <script defer src="src/dino/40-world.js"></script>
+  <script defer src="src/dino/42-world-moats.js"></script>
+  <script defer src="src/dino/43-world-monorail.js"></script>
+  <script defer src="src/dino/44-world-realms.js"></script>
+  <script defer src="src/dino/45-world-power.js"></script>
+  <script defer src="src/dino/46-world-safari.js"></script>
+  <script defer src="src/dino/47-world-patterns.js"></script>
+  <script defer src="src/shared/48-world-coaster.js"></script>
+  <script defer src="src/dino/49-world-boats.js"></script>
+  <script defer src="src/shared/50-ui-dom.js"></script>
+  <script defer src="src/dino/50-ui.js"></script>
+  <script defer src="src/shared/51-input.js"></script>
+  <script defer src="src/dino/51-tools.js"></script>
+  <script defer src="src/dino/52-panels.js"></script>
+  <script defer src="src/shared/53-screen-shell.js"></script>
+  <script defer src="src/shared/53-standard-tabs.js"></script>
+  <script defer src="src/dino/53-screens.js"></script>
+  <script defer src="src/shared/54-audio-effects.js"></script>
+  <script defer src="src/dino/54-audio.js"></script>
+  <script defer src="src/dino/55-tutorial.js"></script>
+  <script defer src="src/dino/56-research.js"></script>
+  <script defer src="src/dino/57-guide.js"></script>
+  <script defer src="src/shared/58-streetview.js"></script>
+  <script defer src="src/shared/59-weather-hud.js"></script>
+  <script defer src="src/dino/61-minigames.js"></script>
+  <script defer src="src/dino/62-research-dna.js"></script>
+  <script defer src="src/dino/64-portrait.js"></script>
+  <script defer src="src/dino/65-ui-moats.js"></script>
+  <script defer src="src/dino/66-ui-monorail.js"></script>
+  <script defer src="src/shared/66b-ui-coaster.js"></script>
+  <script defer src="src/shared/68-ui-resort.js"></script>
+  <script defer src="src/dino/67-ui-realms.js"></script>
+  <script defer src="src/dino/68-ui-power.js"></script>
+  <script defer src="src/dino/69-ui-news.js"></script>
+  <script defer src="src/dino/70-examples.js"></script>
+  <script defer src="src/dino/71-examples-keeper.js"></script>
+  <script defer src="src/dino/72-examples-advanced.js"></script>
+  <script defer src="src/dino/72-examples-safari.js"></script>
+  <script defer src="src/dino/73-examples-ui.js"></script>
+  <script defer src="src/dino/74-ui-safari.js"></script>
+  <script defer src="src/dino/75-ui-groups.js"></script>
+  <script defer src="src/dino/76-ui-mobile.js"></script>
+  <script defer src="src/dino/77-ui-hints.js"></script>
+  <script defer src="src/dino/78-ui-legend.js"></script>
+  <script defer src="src/dino/79-ui-boats.js"></script>
+  <script defer src="src/shared/main-lifecycle.js"></script>
+  <script defer src="src/live/live-fx.js"></script>
+  <script defer src="src/live/live-bridge.js"></script>
+  <script type="module" src="src/live/lobby-ui.mjs"></script>
 </body>
 </html>

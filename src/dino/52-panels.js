@@ -104,7 +104,17 @@ window.Z = window.Z || {}; var Z = window.Z;
     var dn = h('div.dinfo'); b.appendChild(dn);
     b.appendChild(h('div.fact', { text: sp.fact }));
     var rn = h('div.btnrow', { style: 'display:none' }), inp = h('input.txt', { type: 'text', maxlength: '20', value: a.name, 'aria-label': 'Name' });
-    rn.appendChild(inp); rn.appendChild(h('button.btn.sm', { html: ic('check') + 'Save', on: { click: function () { var v = inp.value.trim().slice(0, 20); if (v) { a.name = v; f.title.textContent = v; UI.toast('Renamed to ' + v, 'good'); } rn.style.display = 'none'; UI.snd('click'); } } }));
+    rn.appendChild(inp); rn.appendChild(h('button.btn.sm', { html: ic('check') + 'Save', on: { click: function () {
+      if (Z.Sim.renameAnimal) {
+        var r = Z.Sim.renameAnimal(id, inp.value);
+        if (r.ok) { var nm = inp.value.trim().slice(0, 20); f.title.textContent = nm; UI.toast('Renamed to ' + nm, 'good'); }
+        else UI.toast(r.msg || 'Needs a name', 'bad');
+      } else {
+        var v = inp.value.trim().slice(0, 20);
+        if (v) { a.name = v; f.title.textContent = v; UI.toast('Renamed to ' + v, 'good'); }
+      }
+      rn.style.display = 'none'; UI.snd('click');
+    } } }));
     var sellBtn = confirmBtn(ic('sell') + 'Sell', function () { var r = Z.Sim.sellAnimal(a.id, { dry: true }); return 'Sell for ' + fmt(-r.cost) + '?'; }, function () { var r = Z.Sim.sellAnimal(a.id); UI.toast(a.name + ' has gone to a new home (' + fmt(-r.cost) + ').', 'money'); Panel.hide(); }, 'alt');
     var row = h('div.btnrow.tight',
       h('button.btn.sm', { html: ic('eye') + 'Follow', on: { click: function () { UI.startFollow('animal', a.id); } } }),
@@ -169,7 +179,7 @@ window.Z = window.Z || {}; var Z = window.Z;
         env.set('clean', 1 - UI.clamp(en.poop / (en.area / 3 + 3), 0, 1)); env.set('food', en.foodLevel); env.set('water', en.waterLevel);
         var fn = D.fences.filter(function (x) { return x.strength === en.minFence; })[0];
         var worst = 0; en.species.forEach(function (s) { worst = Math.max(worst, UI.sp(s).minFence); });
-        if (en.kind) fenceTxt.style.display = 'none'; else fenceTxt.innerHTML = '<span>Weakest fence strength</span><b style="color:' + (en.minFence < worst ? 'var(--bad)' : 'inherit') + '">' + en.minFence + (worst ? ' / needs ' + worst : '') + '</b>';
+        if (en.kind) fenceTxt.style.display = 'none'; else fenceTxt.innerHTML = '<span>Weakest fence strength</span><b' + (en.minFence < worst ? ' class="bad"' : '') + '>' + en.minFence + (worst ? ' / needs ' + worst : '') + '</b>';
         var rangerCount = (Z.state.staff || []).filter(function (s) { return s.type === 'keeper'; }).length;
         var bKey = [r.breach ? 1 : 0, r.breachCrew ? 1 : 0, r.breachCrew ? Math.max(1, Math.ceil(r.breachFix || 0)) : 0, r.breachEdge ? r.breachEdge.axis + ':' + r.breachEdge.i + ':' + r.breachEdge.j : '', rangerCount === 0 ? 1 : 0].join('|');
         if (bKey !== breachKey) {

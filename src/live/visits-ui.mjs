@@ -1,3 +1,5 @@
+import { focusPanel } from './hq-tabs.mjs';
+
 export function createVisitPanel({run,getWorld,getTile,api,sendCommand,status}) {
   const $=id=>document.getElementById(id);
   const frame=$('visit-view'),section=$('visit-screen'),owner=$('park');
@@ -24,6 +26,8 @@ export function createVisitPanel({run,getWorld,getTile,api,sendCommand,status}) 
       const li=document.createElement('li'),name=document.createElement('span');
       name.textContent=row.name+' · '+(row.enabled?'Accepting visitors':'Private');
       li.append(name);
+      const actions=document.createElement('div');
+      actions.className='actions';
       if(row.enabled){
         const button=document.createElement('button');button.type='button';button.textContent='Visit '+row.name;
         button.addEventListener('click',()=>run(async()=>{
@@ -33,8 +37,17 @@ export function createVisitPanel({run,getWorld,getTile,api,sendCommand,status}) 
           owner.hidden=true;section.hidden=false;frame.src='live-park.html?visit=1';
           status('Visiting '+next.parkName+'.');
         }));
-        li.append(button);
+        actions.append(button);
       }
+      const covertBtn=document.createElement('button');
+      covertBtn.type='button';
+      covertBtn.className='secondary covert-shortcut-btn';
+      covertBtn.textContent='Covert Ops';
+      covertBtn.addEventListener('click',()=>{
+        focusPanel('espionage-panel');
+      });
+      actions.append(covertBtn);
+      li.append(actions);
       list.append(li);
     }
     if(!rows.length){const li=document.createElement('li');li.textContent='No other parks in this world.';list.append(li);}
@@ -63,5 +76,5 @@ export function createVisitPanel({run,getWorld,getTile,api,sendCommand,status}) 
       await sendCommand({type:'setVisitRestriction',i:tile.i,j:tile.j,restricted});
     }));
   }
-  return {update,refreshVisit,isVisiting:()=>!!target,clear:()=>{close();update(null);$('visit-list').replaceChildren();}};
+  return {update,refreshDirectory,refreshVisit,isVisiting:()=>!!target,clear:()=>{close();update(null);$('visit-list').replaceChildren();}};
 }
