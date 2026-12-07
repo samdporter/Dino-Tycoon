@@ -1322,3 +1322,1577 @@ def test_dino_tycoon_has_no_play_timer(browser):
         assert_no_browser_errors(problems)
     finally:
         context.close()
+
+
+def test_dino_live_lobby(browser):
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    worlds = []
+    calls = []
+    origin = BASE.rstrip("/")
+    def mock_backend(route):
+        req = route.request
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if req.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        calls.append(req.url)
+        path = req.url.split("?")[0]
+        if path.endswith("/auth/v1/signup"):
+            data = {"id": "test"}
+        elif path.endswith("/auth/v1/token"):
+            data = {"access_token": "test-token", "user": {"email": "player@example.com"}}
+        elif path.endswith("/auth/v1/logout"):
+            data = {}
+        else:
+            assert req.headers.get("authorization") == "Bearer test-token"
+            if path.endswith("/worlds/join"):
+                worlds.append({"id": "2", "name": "Friend world", "parkName": "Second park", "maxPlayers": 8, "isHost": False})
+                data = {"id": "2"}
+            elif path.endswith("/worlds") and req.method == "POST":
+                body = req.post_data_json
+                worlds.append({"id": "1", "name": body["name"], "parkName": body["parkName"], "maxPlayers": body["maxPlayers"], "isHost": True})
+                data = {"id": "1", "invite": "a" * 43}
+            else:
+                data = worlds
+        route.fulfill(status=200, headers=headers, json=data)
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", mock_backend)
+    try:
+        page.goto(BASE + "live.html")
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Create account").click()
+        page.get_by_role("status").get_by_text("Check your email", exact=False).wait_for()
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_text("No worlds yet", exact=False).wait_for()
+        create = page.locator("#create-form")
+        create.get_by_label("World name").fill("Test world")
+        create.get_by_label("Your park name").fill("First park")
+        create.get_by_role("button", name="Create world").click()
+        page.get_by_text("First park", exact=False).wait_for()
+        assert page.locator("#invite-code").input_value() == "a" * 43
+        join = page.locator("#join-form")
+        join.get_by_label("Invitation code").fill("b" * 43)
+        join.get_by_label("Your park name").fill("Second park")
+        join.get_by_role("button", name="Join world").click()
+        page.get_by_text("Second park", exact=False).wait_for()
+        page.get_by_role("button", name="Sign out").click()
+        page.get_by_role("button", name="Sign in", exact=True).wait_for()
+        assert page.locator("#lobby").is_hidden()
+        assert page.get_by_role("link", name="Single-player", exact=False).get_attribute("href") == "index.html"
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_renderer_is_read_only(browser):
+    context = browser.new_context(viewport={"width": 900, "height": 650})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live-park.html")
+        page.wait_for_function("window.Z && Z.Sim && Z.World")
+        page.evaluate("""() => {
+            Z.Sim.newGame({seed: 17});
+            const checkpoint = JSON.parse(Z.Sim.save());
+            window.postMessage({type:'park-snapshot', checkpoint}, location.origin);
+        }""")
+        page.locator("#world canvas").wait_for()
+        page.wait_for_function("document.querySelector('#viewer-status').textContent === ''")
+        before = page.evaluate("Z.state.time")
+        page.wait_for_timeout(400)
+        assert page.evaluate("Z.state.time") == before
+        assert page.evaluate("!Z.Storage && !Z.Main")
+        assert page.evaluate("localStorage.getItem('amberacres.save.v2')") is None
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+
+def test_dino_live_visitor_walks_public_paths_only(browser):
+    context = browser.new_context(viewport={"width": 900, "height": 650})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live-park.html?visit=1")
+        page.wait_for_function("window.Z && Z.Sim && Z.World")
+        page.evaluate("""() => {
+            Z.Sim.newGame({seed:17});
+            const s=Z.state,n=Z.N,entry=Math.floor(n/2)-1+(n-1)*n;
+            const layers={};
+            for(const key of ['terrain','path','fenceX','fenceZ','elev','ditch','rail','coasterRail','coasterElev','coasterSpec','tileObj'])
+                layers[key]=Z.packArray(s[key]);
+            window.testScene={version:1,gridN:n,map:s.map,layers,objects:s.objects.map(o=>({id:o.id,kind:o.kind,type:o.type,i:o.i,j:o.j,rot:o.rot})),animals:[],
+                graph:{entry,edges:[[entry,1],[entry-n,4]]}};
+            window.postMessage({type:'visitor-scene',scene:window.testScene},location.origin);
+        }""")
+        page.locator("#world canvas").wait_for()
+        page.wait_for_function("Z.World.isStreetView() && document.querySelector('#viewer-status').textContent === ''")
+        before = page.evaluate("Z.World.svInfo().z")
+        page.get_by_role("button", name="Walk forward").click()
+        assert page.evaluate("Z.World.svInfo().z") == before - 2
+        page.get_by_role("button", name="Walk forward").click()
+        assert page.evaluate("Z.World.svInfo().z") == before - 2
+        assert "Public path ends" in page.locator("#viewer-status").inner_text()
+        page.evaluate("""() => {
+            const s=window.testScene;
+            s.graph.edges=[[s.graph.entry,0]];
+            window.postMessage({type:'visitor-scene',scene:s},location.origin);
+        }""")
+        page.wait_for_function(f"Z.World.svInfo().z === {before}")
+        assert page.evaluate("!Z.Storage && !Z.Main")
+        assert page.evaluate("Z.state.research.samples.length") == 0
+        assert page.evaluate("Z.state.staff.length") == 0
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_visit_directory_and_owner_consent(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors, commands = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    origin = BASE.rstrip("/")
+    world_id = "00000000-0000-0000-0000-000000000001"
+    target = "a" * 32
+    snapshot = {"worldId": world_id, "name": "World", "parkName": "My park",
+                "ticks": 0, "members": ["My park", "Host", "Private park"],
+                "ownPark": {"s": {"money": 500, "staff": [], "animals": [], "open": False,
+                                   "ticketPrice": 10, "research": {}}}, "catalog": {},
+                "visitSettings": {"enabled": False, "gridN": 56, "restricted": []}}
+
+    def reply(route, data):
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        return route.fulfill(status=200, headers=headers, json=data)
+
+    def auth(route):
+        if "/auth/v1/token" in route.request.url:
+            return reply(route, {"access_token": "test-token", "user": {"email": "player@example.com"}})
+        return reply(route, [{"id": world_id, "name": "World", "parkName": "My park", "maxPlayers": 8}])
+
+    def simulation(route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return reply(route, {})
+        if req.url.endswith("/park"):
+            return reply(route, snapshot)
+        if req.url.endswith("/park/command"):
+            action = req.post_data_json
+            commands.append(action)
+            snapshot["visitSettings"]["enabled"] = action["enabled"]
+            return reply(route, {**snapshot, "result": {"ok": True}})
+        if req.url.endswith("/visits"):
+            if req.method == "GET":
+                return reply(route, [{"id": target, "name": "Host", "enabled": True},
+                                     {"id": "b" * 32, "name": "Private park", "enabled": False}])
+            commands.append(req.post_data_json)
+            return reply(route, {"parkId": target, "parkName": "Host", "scene": {}})
+        return reply(route, [])
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", auth)
+    page.route("http://127.0.0.1:8787/**", simulation)
+    page.route("**/live-park.html*", lambda r: r.fulfill(status=200, content_type="text/html", body="<html></html>"))
+    try:
+        page.goto(BASE + "live.html")
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_role("button", name="Open park").click()
+        page.locator("#visits-panel summary").click()
+        page.get_by_label("Allow world members to visit my park").check()
+        page.get_by_text("Park updated and saved.", exact=True).wait_for()
+        assert commands[0] == {"type": "setVisitAccess", "enabled": True}
+        page.get_by_role("button", name="Refresh park directory").click()
+        page.get_by_role("button", name="Visit Host").wait_for()
+        assert page.get_by_role("button", name="Visit Private park").count() == 0
+        page.get_by_role("button", name="Visit Host").click()
+        page.locator("#visit-screen").wait_for()
+        assert page.locator("#park").is_hidden()
+        assert commands[1] == {"parkId": target}
+        page.get_by_role("button", name="Return to my park").click()
+        page.locator("#park").wait_for()
+        assert page.locator("#visit-screen").is_hidden()
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_research_panel(browser):
+    context = browser.new_context()
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createResearchPanel} = await import('./src/live/research-ui.mjs');
+            window.researchActions = [];
+            window.testResearch = createResearchPanel(a => window.researchActions.push(a));
+            document.querySelector('#park').hidden = false;
+            window.testResearch.update({
+                research: {
+                    summary:{labOnline:true,freeScientists:1,scientists:1,samples:1,sampleCap:10,funding:0},
+                    sites:[{id:'morrison',name:'Morrison',unlocked:true}],
+                    equipment:[{id:'bench',name:'Bench',level:0,max:3,next:{cost:100}}],
+                    traits:[{id:'docile',name:'Docile'}],
+                    species:[{id:'dryosaurus',name:'Dryosaurus'}]
+                },
+                ownPark:{s:{research:{market:[{id:9,site:'morrison',grade:2,price:100}],
+                    samples:[{id:7,site:'morrison',grade:1}],genomes:{dryosaurus:60},jobs:[],candidates:[]}}}
+            });
+        }""")
+        panel = page.locator("#research-panel")
+        assert "Lab online" in panel.locator("#research-summary").inner_text()
+        panel.locator("#research-action").select_option("researchExtract")
+        panel.locator("#research-item").select_option("7")
+        panel.get_by_role("button", name="Run research action").click()
+        assert page.evaluate("window.researchActions") == [{"type": "researchExtract", "sampleId": 7}]
+        panel.locator("#research-action").select_option("researchSplice")
+        panel.locator("#research-item").select_option("dryosaurus")
+        panel.locator("#research-trait").select_option("docile")
+        panel.get_by_role("button", name="Run research action").click()
+        assert page.evaluate("window.researchActions.at(-1)") == {
+            "type": "researchSplice", "species": "dryosaurus", "trait": "docile"
+        }
+        page.evaluate("window.testResearch.update(null)")
+        assert panel.is_hidden()
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+@pytest.mark.parametrize("kind", ["amber", "genome", "egg", "stud", "shipment"])
+def test_dino_live_specialist_market(browser, kind):
+    shipping = kind == "shipment"
+    if shipping:
+        kind = "amber"
+    shipments = []
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors, commands = [], []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    origin = BASE.rstrip("/")
+    world_id = "00000000-0000-0000-0000-000000000001"
+    offer_id = "00000000-0000-0000-0000-000000000002"
+    state = {"money": 500, "staff": [], "animals": [], "open": False,
+             "ticketPrice": 10, "research": {"samples": [
+                 {"id": 7, "site": "morrison", "grade": 2, "day": 1}
+             ]}}
+    snapshot = {"worldId": world_id, "name": "Test world", "parkName": "Lab",
+                "ticks": 0, "members": ["Lab", "Excavator"],
+                "ownPark": {"s": state}, "catalog": {}}
+    offers = [{"id": offer_id, "seller": "Excavator", "mine": False,
+               "name": "Amber · grade 3", "species": "morrison", "price": 100,
+               "kind": "amber", "metadata": {"site": "morrison", "grade": 3, "day": 1, "degraded": True}}]
+
+    if kind == "genome":
+        state["research"]["genomes"] = {"dryosaurus": 60}
+        snapshot["catalog"]["animals"] = [{"id": "dryosaurus", "name": "Dryosaurus"}]
+        offers[0].update({"name": "Dryosaurus genome", "species": "dryosaurus",
+                          "kind": "genome", "metadata": {"quality": 85}})
+    if kind == "egg":
+        egg = {"id": 7, "species": "dryosaurus", "lineageId": "egg:7",
+               "genomeQ": 85, "traits": ["vivid"], "chance": 0.8, "t": 5, "guaranteed": False}
+        state["research"]["eggs"] = [egg]
+        offers[0].update({"name": "Dryosaurus egg", "species": "dryosaurus",
+                          "kind": "egg", "metadata": egg})
+    if kind == "stud":
+        state["animals"] = [
+            {"id": 7, "species": "dryosaurus", "name": "Male", "sex": "m", "enc": 1, "health": 100, "baby": False, "lineageId": "male:7"},
+            {"id": 8, "species": "dryosaurus", "name": "Female", "sex": "f", "enc": 1, "health": 100, "baby": False, "pregnant": 0, "lineageId": "female:8"},
+        ]
+        offers[0].update({"name": "Breeding service", "species": "dryosaurus",
+                          "kind": "stud", "metadata": {"lineageId": "other:1", "genomeQ": 90}})
+    snapshot["geography"] = {"version": 1, "size": 1000, "regions": [
+        {"id": "northwest", "name": "Fern Coast", "x": 250, "y": 250}], "parks": [
+        {"id": "lab", "name": "Lab", "region": "northwest", "x": 100, "y": 100, "mine": True, "km": 0},
+        {"id": "excavator", "name": "Excavator", "region": "northwest", "x": 250, "y": 230, "mine": False, "km": 280}]}
+    fee = {"amber": 29, "egg": 78}.get(kind, 0)
+    if fee:
+        offers[0]["freight"] = {"km": 280, "fee": fee}
+    if shipping:
+        offers[0]["freight"]["deliveryMinutes"] = 5
+    buy_label = {"amber": "Buy amber", "genome": "Buy genome licence", "egg": "Buy egg", "stud": "Buy breeding service"}[kind]
+    asset_id = "dryosaurus" if kind == "genome" else "7"
+    expected_listing = {
+        "amber": {"type": "listAmber", "sampleId": 7, "price": 125},
+        "genome": {"type": "listGenome", "species": "dryosaurus", "price": 125},
+        "egg": {"type": "listEgg", "eggId": 7, "price": 125},
+        "stud": {"type": "listStud", "animalId": 7, "price": 125},
+    }[kind]
+
+    def respond(route, data):
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        route.fulfill(status=200, headers=headers, json=data)
+
+    def mock_auth(route):
+        if "/auth/v1/token" in route.request.url:
+            return respond(route, {"access_token": "test-token", "user": {"email": "player@example.com"}})
+        return respond(route, [{"id": world_id, "name": "Test world", "parkName": "Lab", "maxPlayers": 8, "isHost": True}])
+
+    def mock_sim(route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return respond(route, {})
+        assert req.headers.get("authorization") == "Bearer test-token"
+        if req.url.endswith("/receipts"):
+            return respond(route, [])
+        if req.url.endswith("/park"):
+            return respond(route, snapshot)
+        if req.method == "GET":
+            return respond(route, shipments if req.url.endswith("/shipments") else offers)
+        action = req.post_data_json
+        commands.append(action)
+        if action["type"] in ("listAmber", "listGenome", "listEgg", "listStud"):
+            return respond(route, {"offerId": "listed"})
+        if action["type"] == "buy":
+            offers.clear()
+            state["money"] -= 100 + fee
+            if shipping:
+                shipments.append({"id": offer_id, "kind": "amber", "from": "Excavator", "to": "Lab", "status": "awaiting collection", "km": 280, "fee": fee, "arrival": "2026-12-06T12:00:00Z", "canCollect": True, "role": "buyer"})
+                return respond(route, {**snapshot, "shipmentId": offer_id})
+            return respond(route, snapshot)
+        if action["type"] == "collect":
+            shipments[0].update({"status": "collected", "canCollect": False})
+            return respond(route, snapshot)
+        raise AssertionError(action)
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", mock_auth)
+    page.route("http://127.0.0.1:8787/**", mock_sim)
+    page.route(BASE + "live-park.html", lambda r: r.fulfill(status=200, content_type="text/html", body="<html></html>"))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        page.get_by_role("button", name="Open park").click()
+        page.get_by_role("button", name=buy_label).wait_for()
+        page.locator("#geography-panel summary").click()
+        assert "Excavator — Fern Coast · 280 km" in page.locator("#world-locations").inner_text()
+        assert page.locator("#world-map circle").count() == 2
+        if fee:
+            assert f"£{fee} freight" in page.locator("#market-list").inner_text()
+            assert f"£{100 + fee} total" in page.locator("#market-list").inner_text()
+        page.locator("#sale-kind").select_option(kind)
+        page.locator("#sale-animal").select_option(asset_id)
+        page.locator("#sale-form").get_by_label("Asking price").fill("125")
+        page.get_by_role("button", name="List for sale").click()
+        page.get_by_text("Asset listed for sale.", exact=True).wait_for()
+        assert commands[0] == expected_listing
+        assert page.locator("#tile").input_value() == ""
+        expected_buy = {"type": "buy", "offerId": offer_id}
+        if fee:
+            expected_buy["freightFee"] = fee
+        if kind == "egg":
+            page.evaluate("""() => window.dispatchEvent(new MessageEvent('message', {
+                origin: location.origin, source: document.getElementById('park-view').contentWindow,
+                data: {type:'viewer-tile', i:5, j:6}
+            }))""")
+            expected_buy.update({"i": 5, "j": 6})
+        if kind == "stud":
+            page.get_by_label("Your female").select_option("8")
+            expected_buy["femaleId"] = 8
+        page.get_by_role("button", name=buy_label).click()
+        page.locator("#action-confirmation").get_by_role("button", name="Cancel").click()
+        assert len(commands) == 1
+        page.get_by_role("button", name=buy_label).click()
+        page.locator("#action-confirmation").get_by_role("button", name="Confirm").click()
+        if shipping:
+            page.get_by_text("Cargo dispatched. Track it on the freight board.", exact=True).wait_for()
+            page.get_by_role("button", name="Collect cargo").click()
+            page.get_by_text("Cargo collected.", exact=True).wait_for()
+            assert commands[2] == {"type": "collect", "shipmentId": offer_id}
+        else:
+            page.get_by_text("Purchase completed and both parks saved.", exact=True).wait_for()
+        assert commands[1] == expected_buy
+        assert f"£{400 - fee}" in page.locator("#park-stats").inner_text()
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_research_contract_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createContractPanel} = await import('./src/live/contracts-ui.mjs');
+            window.contractActions = [];
+            let records = [{id:'test-contract',species:'dryosaurus',target:85,reward:250,
+                status:'open',customer:'Other park',provider:null,mine:false,assigned:false,minutesLeft:60}];
+            const panel = createContractPanel({
+                run: fn => fn(), getWorld: () => 'test-world',
+                api: {
+                    contracts: async () => records,
+                    contractCommand: async (id,action) => {
+                        window.contractActions.push(action);
+                        if (action.type === 'claim') records[0] = {...records[0],status:'claimed',assigned:true,provider:'My lab'};
+                        if (action.type === 'deliver') records[0] = {...records[0],status:'delivered'};
+                        return {};
+                    }
+                },
+                applySnapshot: () => {}, status: () => {}
+            });
+            document.querySelector('#park').hidden = false;
+            panel.update({catalog:{animals:[{id:'dryosaurus',name:'Dryosaurus'}]}});
+            await panel.refresh();
+        }""")
+        panel = page.locator("#contracts-panel")
+        panel.get_by_role("button", name="Claim contract").click()
+        panel.get_by_role("button", name="Deliver genome").wait_for()
+        panel.get_by_role("button", name="Deliver genome").click()
+        panel.get_by_text("delivered", exact=False).wait_for()
+        panel.locator("#contract-species").select_option("dryosaurus")
+        panel.get_by_label("Genome target (%)").fill("90")
+        panel.get_by_label("Reward (£ game currency)").fill("300")
+        panel.get_by_label("Deadline (real-world minutes)").fill("45")
+        panel.get_by_role("button", name="Fund research contract").click()
+        page.wait_for_function("window.contractActions.length === 3")
+        assert page.evaluate("window.contractActions") == [
+            {"type": "claim", "contractId": "test-contract"},
+            {"type": "deliver", "contractId": "test-contract"},
+            {"type": "create", "species": "dryosaurus", "target": 90, "reward": 300, "minutes": 45},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_contract_default_and_debt(browser):
+    context = browser.new_context()
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createContractPanel} = await import('./src/live/contracts-ui.mjs');
+            window.debtActions = [];
+            const records = [{id:'defaulted',species:'dryosaurus',target:85,reward:250,
+                status:'defaulted',customer:'Customer',provider:'My lab',mine:false,assigned:true,
+                minutesLeft:0,deadlineAt:'2026-12-06T12:00:00Z',penaltyDue:25,penaltyPaid:10,defaultReason:'expired'},
+                {id:'open',species:'dryosaurus',target:90,reward:300,status:'open',
+                customer:'Other park',mine:false,assigned:false,minutesLeft:60}];
+            const panel = createContractPanel({
+                run: fn => fn(),getWorld:()=> 'world',
+                api:{contracts:async()=>records,contractCommand:async(id,action)=>{
+                    window.debtActions.push(action);
+                    records[0].penaltyPaid=25;
+                    return {commercial:{delivered:0,defaults:1,debt:0}};
+                }},
+                applySnapshot:s=>panel.update(s),status:()=>{}
+            });
+            document.querySelector('#park').hidden=false;
+            panel.update({commercial:{delivered:0,defaults:1,debt:15}});
+            await panel.refresh();
+        }""")
+        panel = page.locator("#contracts-panel")
+        assert "Compensation owed: £15" in panel.locator("#commercial-profile").inner_text()
+        assert "Compensation £10 / £25" in panel.locator("#contract-list").inner_text()
+        assert panel.get_by_role("button", name="Claim contract").count() == 0
+        panel.get_by_role("button", name="Pay compensation debt").click()
+        panel.get_by_role("button", name="Claim contract").wait_for()
+        assert page.evaluate("window.debtActions") == [{"type": "repay", "contractId": "defaulted"}]
+        assert "Compensation owed: £0" in panel.locator("#commercial-profile").inner_text()
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_consortium_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createConsortiumPanel} = await import('./src/live/consortium-ui.mjs');
+            window.consortiumActions = [];
+            const group={id:'group',name:'Genetics Alliance',founder:'My lab',isFounder:true,
+                treasury:0,leaderId:'a',proposals:[],members:[{id:'a',name:'My lab'},{id:'b',name:'Partner lab'}],
+                genomes:[{species:'dryosaurus',quality:85.25,contributor:'Partner lab'}],ledger:[]};
+            let data={organisations:[group],invitations:[],availableMembers:[{id:'c',name:'Excavator'}]};
+            const snapshot={catalog:{animals:[{id:'dryosaurus',name:'Dryosaurus'}]},
+                ownPark:{s:{research:{genomes:{dryosaurus:40}}}}};
+            const panel=createConsortiumPanel({
+                run:fn=>fn(),getWorld:()=> 'world',
+                api:{consortium:async()=>data,consortiumCommand:async(id,action)=>{
+                    window.consortiumActions.push(action);
+                    if(action.type==='contribute') {
+                        group.treasury+=action.amount;
+                        group.ledger.push({kind:'contribution',actor:'My lab',amount:action.amount});
+                    }
+                    if(action.type==='proposeGrant') {
+                        group.proposals.push({id:'proposal',kind:'grant',target:'Partner lab',amount:action.amount,
+                            status:'open',yes:1,no:0,electorate:2,myVote:null});
+                    }
+                    if(action.type==='vote') {
+                        const proposal=group.proposals[0];
+                        proposal.myVote=action.approve;
+                        proposal.yes=2;
+                        proposal.status='approved';
+                        group.treasury-=proposal.amount;
+                        group.ledger.push({kind:'grant',actor:'My lab',recipient:'Partner lab',amount:proposal.amount});
+                    }
+                    if(action.type==='import') snapshot.ownPark.s.research.genomes.dryosaurus=85.25;
+                    return snapshot;
+                }},
+                applySnapshot:s=>panel.update(s),status:()=>{}
+            });
+            document.querySelector('#park').hidden=false;
+            panel.update(snapshot);
+            await panel.refresh();
+        }""")
+        panel = page.locator("#consortium-panel")
+        assert "Treasury: £0" in panel.inner_text()
+        contribution = panel.locator("form").filter(has=page.get_by_role("button", name="Contribute to treasury"))
+        contribution.get_by_label("Amount (£ game currency)").fill("200")
+        contribution.get_by_role("button", name="Contribute to treasury").click()
+        panel.get_by_text("Leader: My lab · Treasury: £200", exact=True).wait_for()
+        grant = panel.locator("form").filter(has=page.get_by_role("button", name="Propose grant"))
+        grant.get_by_label("Grant recipient").select_option("b")
+        grant.get_by_label("Amount (£ game currency)").fill("100")
+        grant.get_by_role("button", name="Propose grant").click()
+        panel.get_by_role("button", name="Vote for").wait_for()
+        assert "Treasury: £200" in panel.inner_text()
+        panel.get_by_role("button", name="Vote for").click()
+        panel.get_by_text("Leader: My lab · Treasury: £100", exact=True).wait_for()
+        panel.get_by_role("button", name="Import genome").click()
+        panel.get_by_role("button", name="Import genome").wait_for(state="detached")
+        assert page.evaluate("window.consortiumActions") == [
+            {"type": "contribute", "groupId": "group", "amount": 200},
+            {"type": "proposeGrant", "groupId": "group", "target": "b", "amount": 100},
+            {"type": "vote", "groupId": "group", "proposalId": "proposal", "approve": True},
+            {"type": "import", "groupId": "group", "species": "dryosaurus"},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_patent_register(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createPatentPanel}=await import('./src/live/patents-ui.mjs');
+            window.patentActions=[];
+            const snapshot={catalog:{animals:[{id:'dryosaurus',name:'Dryosaurus'}]},
+              research:{traits:[{id:'docile',name:'Docile'},{id:'vivid',name:'Vivid'}]},
+              ownPark:{s:{research:{genomes:{dryosaurus:90},traits:{dryosaurus:['vivid']}}}}};
+            const records=[{id:'p1',species:'dryosaurus',trait:'docile',price:250,
+              owner:'Other lab',mine:false,licensed:false,sales:null}];
+            const panel=createPatentPanel({
+              run:fn=>fn(),getWorld:()=> 'world',status:()=>{},
+              applySnapshot:s=>panel.update(s),
+              api:{patents:async()=>records,patentCommand:async(id,action)=>{
+                window.patentActions.push(action);
+                if(action.type==='register')records.push({id:'p2',species:action.species,
+                  trait:action.trait,price:action.price,owner:'My lab',mine:true,licensed:false,sales:0});
+                if(action.type==='buy'){
+                  records[0].licensed=true;
+                  snapshot.ownPark.s.research.traits.dryosaurus.push('docile');
+                }
+                return snapshot;
+              }}
+            });
+            document.querySelector('#park').hidden=false;
+            panel.update(snapshot);await panel.refresh();
+        }""")
+        panel = page.locator("#patents-panel")
+        panel.get_by_label("Researched trait").select_option("0")
+        panel.get_by_label("Licence price (£ game currency)").fill("300")
+        panel.get_by_label("Royalty per incubation (£ game currency)").fill("25")
+        panel.get_by_label("Exclusive third-party licence").check()
+        panel.get_by_role("button", name="Register patent").click()
+        panel.get_by_text("Licences sold: 0", exact=True).wait_for()
+        panel.get_by_role("button", name="Buy trait licence").click()
+        panel.get_by_text("Licence owned", exact=True).wait_for()
+        assert page.evaluate("window.patentActions") == [
+            {"type": "register", "species": "dryosaurus", "trait": "vivid", "price": 300, "royalty": 25, "exclusive": True},
+            {"type": "buy", "patentId": "p1", "price": 250, "royalty": 0, "exclusive": False},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_loan_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createLoanPanel}=await import('./src/live/loans-ui.mjs');
+            window.loanActions=[];
+            const records=[{id:'loan',principal:500,rateBps:1000,interest:50,termMinutes:1440,
+                repaid:0,status:'offered',lender:'Other park',mine:false,borrowed:false,
+                deadlineAt:'2026-12-07T12:00:00Z'}];
+            const snapshot={commercial:{loanDebt:0,loanDefaults:0},ownPark:{s:{money:1000}}};
+            const panel=createLoanPanel({
+                run:fn=>fn(),getWorld:()=> 'world',applySnapshot:s=>panel.update(s),status:()=>{},
+                api:{loans:async()=>records,loanCommand:async(id,action)=>{
+                    window.loanActions.push(action);
+                    if(action.type==='accept')Object.assign(records[0],{status:'active',borrowed:true,borrower:'My park'});
+                    if(action.type==='repay')records[0].repaid+=action.amount;
+                    return snapshot;
+                }}
+            });
+            document.querySelector('#park').hidden=false;
+            panel.update(snapshot);await panel.refresh();
+        }""")
+        panel = page.locator("#loans-panel")
+        panel.get_by_label("Principal (£ game currency)").fill("200")
+        panel.get_by_label("Fixed interest (%)").fill("5")
+        panel.get_by_label("Term (real-world minutes)").fill("60")
+        panel.get_by_role("button", name="Fund loan offer").click()
+        page.wait_for_function("window.loanActions.length === 1")
+        panel.get_by_role("button", name="Accept loan").click()
+        panel.get_by_label("Repayment amount (£ game currency)").fill("100")
+        panel.get_by_role("button", name="Repay loan").click()
+        panel.get_by_text("Outstanding: £450", exact=True).wait_for()
+        assert page.evaluate("window.loanActions") == [
+            {"type": "offer", "principal": 200, "rateBps": 500, "termMinutes": 60},
+            {"type": "accept", "loanId": "loan", "principal": 500, "rateBps": 1000, "termMinutes": 1440},
+            {"type": "repay", "loanId": "loan", "amount": 100},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_company_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createCompanyPanel}=await import('./src/live/companies-ui.mjs');
+            window.companyActions=[];
+            const c={id:'company',name:'Genetics Ltd',description:'Research laboratory',mine:false,
+                operator:'Founder',totalShares:1000,myShares:0,cash:null,discloseCash:false,
+                holders:[{holder:'Founder',shares:1000}],receipts:[],
+                proposals:[{id:'issue',kind:'issue',quantity:500,price:2,status:'offered',
+                    deadline_at:new Date(Date.now()+3600000).toISOString(),voted:null}]};
+            const snapshot={ownPark:{s:{money:2000}}};
+            const panel=createCompanyPanel({
+                run:fn=>fn(),getWorld:()=> 'world',applySnapshot:()=>{},status:()=>{},
+                api:{companies:async()=>[c],companyCommand:async(id,action)=>{
+                    window.companyActions.push(action);
+                    if(action.type==='buy'){
+                        c.totalShares=1500;c.myShares=500;
+                        c.holders.push({holder:'Investor',shares:500});
+                        c.proposals=[{id:'dividend',kind:'dividend',quantity:1500,price:1,status:'voting',
+                            deadline_at:new Date(Date.now()+3600000).toISOString(),voted:null}];
+                    }
+                    if(action.type==='vote'){
+                        c.proposals[0].voted=action.yes;c.proposals[0].status='rejected';
+                        c.secondaryOffers=[{id:'secondary',seller:'Founder',quantity:100,price:3,mine:false,
+                            status:'offered',deadline_at:new Date(Date.now()+3600000).toISOString()}];
+                    }
+                    if(action.type==='buyShares'){
+                        c.myShares+=action.quantity;c.secondaryOffers[0].status='sold';
+                        c.secondaryOffers[0].buyer='Investor';
+                        c.holders[0].shares-=action.quantity;c.holders[1].shares+=action.quantity;
+                    }
+                    return snapshot;
+                }}
+            });
+            document.querySelector('#park').hidden=false;
+            await panel.refresh();
+        }""")
+        panel = page.locator("#companies-panel")
+        assert panel.get_by_text("Last saved cash:", exact=False).count() == 0
+        panel.get_by_role("button", name="Buy share issue").click()
+        panel.get_by_text("Issued shares: 1500 · Your holding: 500 (33.33%)", exact=True).wait_for()
+        panel.get_by_role("button", name="Vote against").click()
+        page.wait_for_function("window.companyActions.length === 2")
+        panel.get_by_role("button", name="Buy existing shares").click()
+        panel.get_by_text("Issued shares: 1500 · Your holding: 600 (40%)", exact=True).wait_for()
+        assert page.evaluate("window.companyActions") == [
+            {"type": "buy", "companyId": "company", "proposalId": "issue", "quantity": 500, "price": 2},
+            {"type": "vote", "companyId": "company", "proposalId": "dividend", "yes": False},
+            {"type": "buyShares", "companyId": "company", "offerId": "secondary", "quantity": 100, "price": 3},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_joint_expedition_board(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    page.on("dialog", lambda d: d.accept())
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const {createConsortiumPanel}=await import('./src/live/consortium-ui.mjs');
+            window.jointActions=[];
+            const group={id:'group',name:'Field science',founder:'My lab',isFounder:true,
+                treasury:1000,leaderId:'a',proposals:[],members:[{id:'a',name:'My lab'},{id:'b',name:'Partner'}],
+                genomes:[],ledger:[]};
+            const snapshot={research:{sites:[{id:'morrison',name:'Morrison'}]},
+                ownPark:{s:{research:{genomes:{}}}}};
+            const data={organisations:[group],invitations:[],availableMembers:[],expeditions:[],
+                expeditionQuotes:[{id:'morrison',name:'Morrison',canStart:true,cost:450,minDays:2,maxDays:4}]};
+            const panel=createConsortiumPanel({
+                run:fn=>fn(),getWorld:()=> 'world',status:()=>{},applySnapshot:s=>panel.update(s),
+                api:{consortium:async()=>data,consortiumCommand:async(id,action)=>{
+                    window.jointActions.push(action);
+                    if(action.type==='proposeExpedition'){
+                        data.expeditions.push({id:'project',groupId:'group',site:'morrison',operator:'My lab',
+                            budget:450,status:'approved',mine:true,electorate:2,yes:2,no:0,myVote:true,
+                            deadlineAt:new Date(Date.now()+3600000).toISOString(),samples:[],claimed:0});
+                    }
+                    if(action.type==='launchExpedition'){
+                        const e=data.expeditions[0];e.status='active';e.cost=450;e.hoursRemaining=null;
+                        e.samples=[{id:91,site:'morrison',grade:3,day:3}];
+                        group.treasury-=450;
+                    }
+                    if(action.type==='claimExpeditionSample'){
+                        const e=data.expeditions[0];e.samples=[];e.claimed=1;e.status='complete';
+                    }
+                    return snapshot;
+                }}
+            });
+            document.querySelector('#park').hidden=false;panel.update(snapshot);await panel.refresh();
+        }""")
+        panel = page.locator("#consortium-panel")
+        panel.get_by_label("Joint dig site").select_option("morrison")
+        panel.get_by_role("button", name="Propose expedition").click()
+        panel.get_by_role("button", name="Launch expedition").click()
+        panel.get_by_text("Leader: My lab · Treasury: £550", exact=True).wait_for()
+        panel.get_by_role("button", name="Claim sample 91").click()
+        panel.get_by_text("1 samples distributed.", exact=True).wait_for()
+        assert page.evaluate("window.jointActions") == [
+            {"type": "proposeExpedition", "groupId": "group", "site": "morrison"},
+            {"type": "launchExpedition", "groupId": "group", "projectId": "project"},
+            {"type": "claimExpeditionSample", "groupId": "group", "projectId": "project", "sampleId": 91},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_exchange_panel(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createExchangePanel } = await import('./src/live/exchange-ui.mjs');
+            window.exchangeActions = [];
+            window.shipmentsOpened = 0;
+            const snapshot = {
+                parkName: 'My Park',
+                research: { sites: [{ id: 'morrison', name: 'Morrison Formation' }, { id: 'gobi', name: 'Djadochta Formation' }] },
+                ownPark: { s: { money: 5000, research: { samples: [{ id: 101, site: 'morrison', grade: 2, day: 1, degraded: false }] } } }
+            };
+            const state = {
+                bids: [
+                    {
+                        id: 'po-open-other', buyer: 'Genetics Co', mine: false, site: 'morrison', minGrade: 2,
+                        allowDegraded: false, quantity: 2, filledQuantity: 0, remainingQuantity: 2,
+                        maxUnitPrice: 150, maxFreightPerUnit: 40, expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                        freightEstimate: { km: 200, fee: 25 }, canFill: true, expired: false
+                    },
+                    {
+                        id: 'po-mine', buyer: 'My Park', mine: true, site: 'gobi', minGrade: 1,
+                        allowDegraded: false, quantity: 1, filledQuantity: 0, remainingQuantity: 1,
+                        maxUnitPrice: 90, maxFreightPerUnit: 30, expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                        freightEstimate: null, canFill: false, expired: false
+                    }
+                ],
+                asks: [],
+                recentFills: [],
+                overall: { bestBid: 150, bestAsk: null, spreadPct: null, recentVolume: 0, sampleSize: 0, medianPrice: null, vwapPrice: null, stale: true },
+                bySite: {},
+                mySamples: [{ id: 101, site: 'morrison', grade: 2, day: 1, degraded: false }]
+            };
+            const panel = createExchangePanel({
+                run: fn => fn(),
+                getWorld: () => 'world',
+                applySnapshot: s => panel.update(s),
+                status: () => {},
+                openShipments: async () => { window.shipmentsOpened++; document.getElementById('shipments-panel').open = true; },
+                refreshShipments: async () => {},
+                api: {
+                    exchange: async () => structuredClone(state),
+                    exchangeCommand: async (_id, action) => {
+                        window.exchangeActions.push(action);
+                        if (action.type === 'createOrder') {
+                            state.bids.push({
+                                id: 'po-new', buyer: 'My Park', mine: true, site: action.site, minGrade: action.minGrade,
+                                allowDegraded: action.allowDegraded, quantity: action.quantity, filledQuantity: 0,
+                                remainingQuantity: action.quantity, maxUnitPrice: action.maxUnitPrice,
+                                maxFreightPerUnit: action.maxFreightPerUnit, expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                                freightEstimate: null, canFill: false, expired: false
+                            });
+                        }
+                        if (action.type === 'fillOrder') {
+                            state.bids[0].filledQuantity += action.sampleIds.length;
+                            state.bids[0].remainingQuantity -= action.sampleIds.length;
+                            state.mySamples = [];
+                            state.recentFills.unshift({
+                                id: 'fill-1', orderId: action.orderId, buyer: 'Genetics Co', seller: 'My Park',
+                                site: 'morrison', quantity: action.sampleIds.length, unitPrice: action.unitPrice,
+                                subtotal: action.sampleIds.length * action.unitPrice, freightFee: 25, commercialFee: 2,
+                                shipmentIds: ['11111111-2222-3333-4444-555555555555'], createdAt: new Date().toISOString()
+                            });
+                            state.overall = { bestBid: 150, bestAsk: null, spreadPct: null, recentVolume: 1, sampleSize: 1, medianPrice: action.unitPrice, vwapPrice: action.unitPrice, stale: false };
+                            return { fillId: 'fill-1', shipmentIds: ['11111111-2222-3333-4444-555555555555'], ...snapshot };
+                        }
+                        if (action.type === 'cancelOrder') {
+                            state.bids = state.bids.filter(b => b.id !== action.orderId);
+                        }
+                        return snapshot;
+                    }
+                }
+            });
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#exchange-panel').open = true;
+            panel.update(snapshot);
+            await panel.refresh();
+        }""")
+
+        panel = page.locator("#exchange-panel")
+        panel.get_by_text("No trades yet", exact=True).first.wait_for()
+        panel.get_by_text("Stale", exact=True).wait_for()
+
+        # Verify live cost breakdown preview before creating PO
+        panel.locator("#exchange-po-site").select_option("morrison")
+        panel.locator("#exchange-po-grade").select_option("2")
+        panel.locator("#exchange-po-qty").fill("2")
+        panel.locator("#exchange-po-price").fill("100")
+        panel.locator("#exchange-po-freight").fill("30")
+        panel.locator("#exchange-po-preview").get_by_text(
+            "Item subtotal: £200 · Max brokerage fee (2%): £4 · Max freight: £60 · Total escrow required: £264",
+            exact=True
+        ).wait_for()
+
+        panel.get_by_role("button", name="Place purchase order").click()
+        page.wait_for_function("window.exchangeActions.length === 1")
+
+        # Fulfil open PO with matching sample
+        bid_row = panel.locator("#exchange-bids li").first
+        bid_row.locator("input[type='checkbox'][value='101']").check()
+        bid_row.get_by_label("Fill unit price (£)").fill("120")
+        panel.locator("#refresh-exchange").click()
+        assert panel.evaluate("el => el.open")
+        assert bid_row.locator("input[type=checkbox][value='101']").is_checked()
+        assert bid_row.get_by_label("Fill unit price (£)").input_value() == "120"
+        bid_row.get_by_role("button", name="Fulfil").click()
+        page.wait_for_function("window.exchangeActions.length === 2")
+
+        # Verify Recent Fills receipt & shipment link opens #shipments-panel
+        ship_btn = panel.locator("#exchange-fills").get_by_role("button", name="Shipment 11111111")
+        ship_btn.wait_for()
+        ship_btn.click()
+        page.wait_for_function("window.shipmentsOpened === 1")
+
+        # Cancel own PO
+        own_bid = panel.locator("#exchange-bids li").filter(has_text="My Park").first
+        own_bid.get_by_role("button", name="Cancel").click()
+        page.wait_for_function("window.exchangeActions.length === 3")
+
+        actions = page.evaluate("window.exchangeActions")
+        assert actions == [
+            {
+                "type": "createOrder", "site": "morrison", "minGrade": 2, "allowDegraded": False,
+                "quantity": 2, "maxUnitPrice": 100, "maxFreightPerUnit": 30, "expiresHours": 48
+            },
+            {"type": "fillOrder", "orderId": "po-open-other", "sampleIds": [101], "unitPrice": 120},
+            {"type": "cancelOrder", "orderId": "po-mine"},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_commerce_and_economy_panels(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 950})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createSupplyAgreementsPanel } = await import('./src/live/supply-agreements-ui.mjs');
+            const { createCommercialActivityPanel } = await import('./src/live/commercial-activity-ui.mjs');
+            window.proposalActions = [];
+            window.supplyActions = [];
+            const sellerId = '30000000-0000-4000-8000-000000000001';
+            const snapshot = {
+                parkName: 'Genetics Co',
+                research: { sites: [{ id: 'morrison', name: 'Morrison Formation' }] },
+                ownPark: { s: { money: 4000, research: { samples: [{ id: 201, site: 'morrison', grade: 3, day: 1, degraded: false }] } } }
+            };
+            const proposalState = {
+                proposals: [{
+                    id: 'prop-in', threadId: 'prop-in', version: 1, direction: 'sell',
+                    buyer: 'Genetics Co', seller: 'Excavation Co', proposer: 'Excavation Co',
+                    mine: false, role: 'buyer', spec: { site: 'morrison', minGrade: 2, allowDegraded: false },
+                    quantity: 1, unitPrice: 200, freightTotal: 30, commercialFee: 1, totalCost: 231,
+                    note: 'Fresh Morrison amber', status: 'open', expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                    canAccept: true, canCounter: true, canReject: true, canCancel: false, shipmentIds: []
+                }],
+                directory: [{
+                    id: 'dir-1', memberId: sellerId, name: 'Excavation Co',
+                    freightEstimate: { km: 200, fee: 30 },
+                    reputation: { supplier: { reliability: 0.75, resolvedCount: 2 } }
+                }],
+                members: [{ id: sellerId, name: 'Excavation Co', freightEstimate: { km: 200, fee: 30 } }],
+                mySamples: [{ id: 201, site: 'morrison', grade: 3, day: 1, degraded: false }]
+            };
+            const supplyState = {
+                agreements: [{
+                    id: 'ag-1', buyer: 'Genetics Co', seller: 'Excavation Co', role: 'buyer', mine: true,
+                    site: 'morrison', min_grade: 2, allow_degraded: false, quantity_per_delivery: 1,
+                    unit_price: 180, interval_hours: 24, grace_hours: 6, total_deliveries: 3,
+                    completed_deliveries: 0, allow_partial: false, status: 'active',
+                    canAccept: false, canCancel: true
+                }],
+                obligations: [{
+                    id: 'ob-1', agreement_id: 'ag-1', period_number: 1,
+                    quantity_required: 1, quantity_delivered: 0, unit_price: 180,
+                    freight_per_unit: 30, fee_per_unit: 1, escrow_required: 211, escrow_funded: 0,
+                    shipment_ids: [], status: 'funding_required',
+                    due_at: new Date(Date.now() + 3600000).toISOString(),
+                    grace_until: new Date(Date.now() + 7200000).toISOString(),
+                    buyer: 'Genetics Co', seller: 'Excavation Co', role: 'buyer',
+                    canFund: true, canDeliver: false
+                }],
+                reputation: { supplier: { reliability: 0.5, resolvedCount: 0 }, buyer: { reliability: 0.8, resolvedCount: 3 } },
+                members: [{ id: sellerId, name: 'Excavation Co', freightEstimate: { km: 200, fee: 30 } }],
+                mySamples: [{ id: 201, site: 'morrison', grade: 3, day: 1, degraded: false }]
+            };
+            const economyState = {
+                playerToPlayerValue: 1250,
+                distinctCounterparties: 3,
+                currencySinks: 85,
+                escrowLocked: 400,
+                orderFulfilmentRate: { rate: 0.75, filled: 3, sampleSize: 4 },
+                contractCompletionRate: { rate: 1, fulfilled: 2, sampleSize: 2 },
+                supplierHHI: 0.52,
+                directory: proposalState.directory,
+                activity: [
+                    { id: 'ev-1', type: 'po_fill', flowType: 'transfer', amount: 450, counterparty: 'Excavation Co', role: 'buyer', createdAt: new Date().toISOString() },
+                    { id: 'ev-2', type: 'supply_fill', flowType: 'transfer', amount: 180, counterparty: 'Excavation Co', role: 'buyer', createdAt: new Date().toISOString() }
+                ]
+            };
+
+            const mockApi = {
+                proposals: async () => structuredClone(proposalState),
+                proposalCommand: async (_id, action) => {
+                    window.proposalActions.push(action);
+                    if (action.type === 'create') {
+                        proposalState.proposals.unshift({
+                            id: 'prop-new', threadId: 'prop-new', version: 1, direction: action.direction,
+                            buyer: 'Genetics Co', seller: 'Excavation Co', proposer: 'Genetics Co',
+                            mine: true, role: 'buyer', spec: { site: action.site, minGrade: action.minGrade, allowDegraded: action.allowDegraded },
+                            quantity: action.quantity, unitPrice: action.unitPrice, freightTotal: 30, commercialFee: 1,
+                            totalCost: action.quantity * action.unitPrice + 31, note: action.note || '', status: 'open',
+                            expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                            canAccept: false, canCounter: false, canReject: false, canCancel: true, shipmentIds: []
+                        });
+                    }
+                    if (action.type === 'counter') {
+                        const orig = proposalState.proposals.find(p => p.id === action.proposalId);
+                        orig.status = 'superseded'; orig.canAccept = orig.canCounter = orig.canReject = false;
+                        proposalState.proposals.unshift({
+                            ...orig, id: 'prop-v2', version: 2, direction: 'buy', proposer: 'Genetics Co', mine: true,
+                            unitPrice: action.unitPrice, quantity: action.quantity, status: 'open',
+                            canAccept: true, canCounter: false, canReject: false, canCancel: true
+                        });
+                    }
+                    if (action.type === 'accept') {
+                        const target = proposalState.proposals.find(p => p.id === action.proposalId);
+                        target.status = 'fulfilled'; target.canAccept = target.canCounter = target.canReject = target.canCancel = false;
+                        target.shipmentIds = ['sh-prop-1'];
+                    }
+                    return snapshot;
+                },
+                supply: async () => structuredClone(supplyState),
+                supplyCommand: async (_id, action) => {
+                    window.supplyActions.push(action);
+                    if (action.type === 'propose') {
+                        supplyState.agreements.push({
+                            id: 'ag-new', buyer: 'Genetics Co', seller: 'Excavation Co', role: 'buyer', mine: true,
+                            site: action.site, min_grade: action.minGrade, allow_degraded: action.allowDegraded,
+                            quantity_per_delivery: action.quantityPerDelivery, unit_price: action.unitPrice,
+                            interval_hours: action.intervalHours, grace_hours: action.graceHours,
+                            total_deliveries: action.totalDeliveries, completed_deliveries: 0,
+                            allow_partial: action.allowPartial, status: 'proposed', canAccept: false, canCancel: true
+                        });
+                    }
+                    if (action.type === 'fund') {
+                        const ob = supplyState.obligations.find(o => o.id === action.obligationId);
+                        ob.status = 'funded'; ob.canFund = false; ob.canDeliver = true;
+                    }
+                    if (action.type === 'deliver') {
+                        const ob = supplyState.obligations.find(o => o.id === action.obligationId);
+                        ob.status = 'fulfilled'; ob.quantity_delivered = ob.quantity_required;
+                        ob.canDeliver = false; ob.shipment_ids = ['sh-sup-1'];
+                        supplyState.agreements[0].completed_deliveries = 1;
+                    }
+                    return snapshot;
+                },
+                economy: async () => structuredClone(economyState),
+                shipments: async () => [{ id: 'sh-arrived', canCollect: true }]
+            };
+
+            const commerce = createSupplyAgreementsPanel({
+                run: fn => fn(), getWorld: () => 'world', applySnapshot: () => {}, status: () => {},
+                refreshShipments: async () => {}, openShipments: async () => {}, api: mockApi
+            });
+            const economy = createCommercialActivityPanel({
+                run: fn => fn(), getWorld: () => 'world', status: () => {}, api: mockApi
+            });
+
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#commerce-panel').open = true;
+            document.querySelector('#economy-panel').open = true;
+            commerce.update(snapshot);
+            await commerce.refresh();
+            await economy.refresh();
+        }""")
+
+        commerce = page.locator("#commerce-panel")
+        # 1. Create a direct proposal
+        commerce.locator("#proposal-site").select_option("morrison")
+        commerce.locator("#proposal-qty").fill("1")
+        commerce.locator("#proposal-price").fill("150")
+        commerce.locator("#proposal-note").fill("Quick lot")
+        commerce.get_by_role("button", name="Send proposal").click()
+        page.wait_for_function("window.proposalActions.length === 1")
+
+        # 2. Counteroffer and accept incoming proposal
+        incoming = commerce.locator("#proposal-list li").filter(has_text="Fresh Morrison amber")
+        incoming.get_by_label("Counter price (£)").fill("190")
+        commerce.locator("#refresh-commerce").click()
+        assert commerce.evaluate("el => el.open")
+        assert incoming.get_by_label("Counter price (£)").input_value() == "190"
+        incoming.get_by_role("button", name="Counteroffer").click()
+        page.wait_for_function("window.proposalActions.length === 2")
+
+        v2 = commerce.locator("#proposal-list li").filter(has_text="v2").first
+        v2.get_by_role("button", name="Accept").click()
+        page.wait_for_function("window.proposalActions.length === 3")
+
+        # 3. Propose recurring supply agreement, fund obligation, deliver obligation
+        commerce.locator("#supply-site").select_option("morrison")
+        commerce.locator("#supply-qty").fill("1")
+        commerce.locator("#supply-price").fill("180")
+        commerce.locator("#supply-total").fill("3")
+        commerce.get_by_role("button", name="Propose agreement").click()
+        page.wait_for_function("window.supplyActions.length === 1")
+
+        commerce.get_by_role("button", name="Fund Next Delivery").click()
+        page.wait_for_function("window.supplyActions.length === 2")
+
+        ob_card = commerce.locator(".obligation-card.ready-delivery")
+        ob_card.locator("input[type='checkbox'][value='201']").check()
+        ob_card.get_by_role("button", name="Deliver").click()
+        page.wait_for_function("window.supplyActions.length === 3")
+
+        # 4. Verify World Economic Report metrics, alerts, and activity links
+        economy = page.locator("#economy-panel")
+        economy.get_by_text("£1,250", exact=True).wait_for()
+        economy.get_by_text("75% (3/4)", exact=True).wait_for()
+        economy.get_by_text("100% (2/2)", exact=True).wait_for()
+        economy.get_by_text("0.52", exact=True).wait_for()
+        economy.get_by_text("1 supply delivery obligation(s) awaiting funding", exact=True).wait_for()
+        economy.get_by_role("button", name="Open exchange").click()
+        assert page.evaluate("document.getElementById('exchange-panel').open") is True
+
+        seller_id = "30000000-0000-4000-8000-000000000001"
+        assert page.evaluate("window.proposalActions") == [
+            {"type": "create", "counterpartyId": seller_id, "direction": "buy", "site": "morrison", "minGrade": 1, "allowDegraded": False, "quantity": 1, "unitPrice": 150, "note": "Quick lot"},
+            {"type": "counter", "proposalId": "prop-in", "unitPrice": 190, "quantity": 1},
+            {"type": "accept", "proposalId": "prop-v2"},
+        ]
+        assert page.evaluate("window.supplyActions") == [
+            {"type": "propose", "counterpartyId": seller_id, "direction": "buy", "site": "morrison", "minGrade": 1, "allowDegraded": False, "quantityPerDelivery": 1, "unitPrice": 180, "intervalHours": 48, "graceHours": 6, "totalDeliveries": 3, "allowPartial": False},
+            {"type": "fund", "obligationId": "ob-1"},
+            {"type": "deliver", "obligationId": "ob-1", "sampleIds": [201]},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_industry_profile_and_shipment_origin(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createIndustryPanel } = await import('./src/live/industry-ui.mjs');
+            const { createSupplyAgreementsPanel } = await import('./src/live/supply-agreements-ui.mjs');
+            const { createShipmentPanel } = await import('./src/live/shipments-ui.mjs');
+            window.industryCommands = [];
+            const partnerId = '40000000-0000-4000-8000-000000000001';
+            const snapshot = {
+                industry: {
+                    fleet: 1, parking: 2, capacity: 1, vehicleCost: 250,
+                    advertise: true, canAdvertise: true,
+                    buyingTags: ['amber'], sellingTags: ['dinosaurs'], profile: 'Initial profile',
+                    counts: { depots: { built: 1, online: 1 }, coldStores: { built: 0, online: 0 }, terminals: { built: 0, online: 0 }, offices: { built: 1, online: 1 }, labs: { built: 0, online: 0 }, hatcheries: { built: 0, online: 0 } },
+                    facilities: [], canCarryEgg: false, canCarryDinosaur: false
+                },
+                industryDirectory: [{ id: 'loc-1', name: 'Amber Co', services: ['Amber freight'] }]
+            };
+            const commerce = createSupplyAgreementsPanel({
+                run: fn => fn(), getWorld: () => 'world', applySnapshot: () => {}, status: () => {},
+                api: { proposals: async () => ({ proposals: [], directory: [], members: [] }), supply: async () => ({ agreements: [], obligations: [] }) }
+            });
+            const industry = createIndustryPanel({
+                run: fn => fn(),
+                sendCommand: async cmd => { window.industryCommands.push(cmd); },
+                status: () => {},
+                onRequestProposal: opts => commerce.prefillProposal(opts)
+            });
+            const shipments = createShipmentPanel({
+                run: fn => fn(), getWorld: () => 'world', getTile: () => null, applySnapshot: () => {}, status: () => {},
+                api: {
+                    shipments: async () => [
+                        { id: 's1', kind: 'amber', from: 'A', to: 'B', price: 100, fee: 20, km: 100, arrival: new Date().toISOString(), status: 'in transit', carrier: null, reward: 10, sourceKind: 'sale_offer', canCollect: false, canCarry: false, canPay: false, role: 'buyer' },
+                        { id: 's2', kind: 'amber', from: 'A', to: 'B', price: 100, fee: 20, km: 100, arrival: new Date().toISOString(), status: 'in transit', carrier: null, reward: 10, sourceKind: 'order_fill', canCollect: false, canCarry: false, canPay: false, role: 'buyer' },
+                        { id: 's3', kind: 'amber', from: 'A', to: 'B', price: 100, fee: 20, km: 100, arrival: new Date().toISOString(), status: 'in transit', carrier: null, reward: 10, sourceKind: 'proposal', canCollect: false, canCarry: false, canPay: false, role: 'buyer' },
+                        { id: 's4', kind: 'amber', from: 'A', to: 'B', price: 100, fee: 20, km: 100, arrival: new Date().toISOString(), status: 'in transit', carrier: null, reward: 10, sourceKind: 'supply_obligation', canCollect: false, canCarry: false, canPay: false, role: 'buyer' }
+                    ]
+                }
+            });
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#industry-panel').open = true;
+            document.querySelector('#shipments-panel').open = true;
+            industry.update(snapshot);
+            industry.setDirectory([{
+                id: 'loc-1', memberId: partnerId, name: 'Amber Co', region: 'northwest',
+                services: ['Amber freight'], buyingTags: ['genomes'], sellingTags: ['amber'],
+                profile: 'Morrison specialist',
+                reputation: { supplier: { reliability: 0.85, resolvedCount: 5 }, buyer: { reliability: 0.75, resolvedCount: 2 } }
+            }]);
+            await shipments.refresh();
+        }""")
+
+        ind = page.locator("#industry-panel")
+        ind.locator("#industry-buying-tags input[value='genomes']").check()
+        ind.locator("#industry-selling-tags input[value='eggs']").check()
+        ind.get_by_label("Business profile").fill("Bulk genomes and eggs")
+        ind.get_by_role("button", name="Save profile").click()
+        page.wait_for_function("window.industryCommands.length === 1")
+        assert page.evaluate("window.industryCommands[0]") == {
+            "type": "setTradeProfile",
+            "buyingTags": ["amber", "genomes"],
+            "sellingTags": ["eggs", "dinosaurs"],
+            "profile": "Bulk genomes and eggs",
+        }
+
+        dir_el = ind.locator("#industry-directory")
+        dir_el.get_by_text("Buying: genomes · Selling: amber", exact=True).wait_for()
+        dir_el.get_by_text("Morrison specialist", exact=True).wait_for()
+        dir_el.get_by_text("Supplier reliability: R 85% (n=5) · Buyer reliability: R 75% (n=2)", exact=True).wait_for()
+        dir_el.get_by_role("button", name="Request Proposal").click()
+        assert page.evaluate("document.getElementById('commerce-panel').open") is True
+        assert page.locator("#proposal-counterparty").input_value() == "40000000-0000-4000-8000-000000000001"
+
+        ship = page.locator("#shipment-list")
+        for label in ("Sale offer", "Purchase order", "Direct proposal", "Supply agreement"):
+            ship.get_by_text(label, exact=True).wait_for()
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_warehouses_and_production_panels(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createWarehousesPanel } = await import('./src/live/warehouses-ui.mjs');
+            const { createProductionPanel } = await import('./src/live/production-ui.mjs');
+            window.warehouseActions = [];
+            window.productionActions = [];
+            window.warehouseUpdates = 0;
+            window.shipmentCreatedCalls = 0;
+            window.productionUpdates = 0;
+
+            const whId = '50000000-0000-4000-8000-000000000001';
+            const carrierSvcId = '50000000-0000-4000-8000-000000000099';
+            const otherLotId = '50000000-0000-4000-8000-000000000010';
+            const myLotId = '50000000-0000-4000-8000-000000000020';
+
+            const whState = {
+                warehouses: [
+                    {
+                        id: whId, name: 'World Exchange Vault', warehouseType: 'exchange', isExchange: true,
+                        custodianId: null, custodian: 'Exchange', location: { region: 'central' },
+                        handlingFee: 5, capacity: 50, usedCapacity: 4, availableCapacity: 46, mine: false, active: true
+                    },
+                    {
+                        id: '50000000-0000-4000-8000-000000000002', name: 'Morrison Cold Hub', warehouseType: 'cold_chain', isExchange: false,
+                        custodianId: 'cust-1', custodian: 'Logistics Co', location: { region: 'northwest' },
+                        handlingFee: 12, capacity: 24, usedCapacity: 2, availableCapacity: 22, mine: false, active: true
+                    }
+                ],
+                lots: [
+                    {
+                        id: otherLotId, warehouseId: whId, warehouseName: 'World Exchange Vault',
+                        assetKind: 'lab_reagents', metadata: { commodity: 'lab_reagents' }, quantity: 5,
+                        ownerId: 'seller-1', owner: 'Chemist Co', custodianId: null, custodian: 'Exchange',
+                        location: { warehouseId: whId, warehouseName: 'World Exchange Vault', region: 'central' },
+                        unitPrice: 50, forSale: true, status: 'listed', mine: false, canBuy: true, canWithdraw: false
+                    }
+                ],
+                mySamples: [{ id: 301, site: 'morrison', grade: 3, day: 1, degraded: false }],
+                commodities: { lab_reagents: 4 },
+                carrierServices: [
+                    {
+                        id: carrierSvcId, carrierId: 'carrier-1', carrierName: 'Express Dino Freight',
+                        assetKind: 'amber', speedTier: 'express', baseCharge: 25, ratePer100Km: 12, active: true
+                    }
+                ]
+            };
+
+            const prodState = {
+                collaborationPreset: 'cooperative',
+                commodities: { lab_reagents: 4 },
+                facilities: [
+                    { id: 12, type: 'live_cold_store', name: 'Cold-chain warehouse #12', connected: true, powered: true, online: true, commercial: true },
+                    { id: 15, type: 'research_lab', name: 'Research laboratory #15', connected: true, powered: true, online: true, commercial: false }
+                ],
+                recipes: [
+                    {
+                        id: 'lab_reagents', name: 'Laboratory Reagents', outputCommodity: 'lab_reagents',
+                        eligibleFacilities: ['research_lab', 'live_cold_store'],
+                        baseQuote: { inputCost: 140, outputQuantity: 4, unitCost: 35, durationMinutes: 5, specialized: false }
+                    }
+                ],
+                jobs: []
+            };
+
+            const mockApi = {
+                warehouses: async () => structuredClone(whState),
+                warehouseCommand: async (_worldId, action) => {
+                    window.warehouseActions.push(action);
+                    if (action.type === 'deposit') {
+                        whState.lots.push({
+                            id: myLotId, warehouseId: action.warehouseId, warehouseName: 'World Exchange Vault',
+                            assetKind: 'amber', metadata: { id: action.sampleId, site: 'morrison', grade: 3, degraded: false },
+                            quantity: 1, ownerId: 'me', owner: 'My Park', custodianId: null, custodian: 'Exchange',
+                            location: { warehouseId: action.warehouseId, warehouseName: 'World Exchange Vault', region: 'central' },
+                            unitPrice: null, forSale: false, status: 'stored', mine: true, canBuy: false, canWithdraw: true
+                        });
+                    }
+                    if (action.type === 'listLot') {
+                        const lot = whState.lots.find(l => l.id === action.lotId);
+                        lot.unitPrice = action.askingUnitPrice;
+                        lot.forSale = action.askingUnitPrice !== null;
+                        lot.status = lot.forSale ? 'listed' : 'stored';
+                    }
+                    if (action.type === 'buyLot') {
+                        const lot = whState.lots.find(l => l.id === action.lotId);
+                        lot.quantity -= action.quantity;
+                    }
+                    if (action.type === 'withdraw') {
+                        const lot = whState.lots.find(l => l.id === action.lotId);
+                        lot.status = 'withdrawing';
+                        lot.canWithdraw = false;
+                        return { shipmentId: 'sh-wh-1' };
+                    }
+                    return { ok: true };
+                },
+                production: async () => structuredClone(prodState),
+                productionCommand: async (_worldId, action) => {
+                    window.productionActions.push(action);
+                    if (action.type === 'start') {
+                        prodState.jobs.push({
+                            id: 'job-prod-1', recipeId: action.recipeId, facilityId: action.facilityId,
+                            outputCommodity: 'lab_reagents', outputQuantity: 6, inputCost: 119,
+                            specialized: true, readyToCollect: true, status: 'ready',
+                            completesAt: new Date().toISOString(), collectedAt: null
+                        });
+                    }
+                    if (action.type === 'collect') {
+                        const job = prodState.jobs.find(j => j.id === action.jobId);
+                        job.readyToCollect = false;
+                        job.status = 'collected';
+                        job.collectedAt = new Date().toISOString();
+                        prodState.commodities.lab_reagents = 10;
+                    }
+                    return { ok: true };
+                }
+            };
+
+            const warehouses = createWarehousesPanel({
+                root: document.getElementById('warehouses-panel'),
+                api: mockApi,
+                onUpdate: () => { window.warehouseUpdates += 1; },
+                onShipmentCreated: () => { window.shipmentCreatedCalls += 1; }
+            });
+            const production = createProductionPanel({
+                root: document.getElementById('production-panel'),
+                api: mockApi,
+                onUpdate: () => { window.productionUpdates += 1; }
+            });
+
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#warehouses-panel').open = true;
+            document.querySelector('#production-panel').open = true;
+            await warehouses.refresh('world-1');
+            await production.refresh('world-1');
+        }""")
+
+        wh = page.locator("#warehouses-panel")
+        wh.get_by_text("World Exchange Vault", exact=True).wait_for()
+        wh.get_by_text("Owner: Chemist Co", exact=True).wait_for()
+        wh.get_by_text("Custodian: World Exchange", exact=True).wait_for()
+        wh.get_by_text("Location: World Exchange Vault (central)", exact=True).wait_for()
+
+        # 1. Buy 2 units of other player's listed reagents in custody (2*50 = 100, 2% fee = 2, total = 102)
+        other_lot = wh.locator("li").filter(has_text="Owner: Chemist Co")
+        other_lot.get_by_label("Buy quantity").fill("2")
+        other_lot.get_by_text("Item subtotal: £100 · 2% fee: £2 · Total cost: £102", exact=True).wait_for()
+        other_lot.get_by_role("button", name="Buy in custody (no shipping)").click()
+        page.wait_for_function("window.warehouseActions.length === 1")
+
+        # 2. Deposit amber sample, list it, unlist it, and withdraw with competitive carrier
+        wh.get_by_label("Asset kind").select_option("amber")
+        wh.get_by_label("Select amber sample").select_option("301")
+        wh.get_by_role("button", name="Deposit to custody").click()
+        page.wait_for_function("window.warehouseActions.length === 2")
+
+        my_lot = wh.locator("li").filter(has_text="Owner: My Park")
+        my_lot.get_by_label("Asking unit price (£)").fill("175")
+        my_lot.get_by_role("button", name="List for sale").click()
+        page.wait_for_function("window.warehouseActions.length === 3")
+
+        my_lot.get_by_role("button", name="Unlist").click()
+        page.wait_for_function("window.warehouseActions.length === 4")
+
+        my_lot.get_by_label("Carrier service").select_option("50000000-0000-4000-8000-000000000099")
+        my_lot.get_by_role("button", name="Withdraw").click()
+        page.wait_for_function("window.warehouseActions.length === 5")
+
+        # 3. Production: start batch on specialized cold store, then collect output
+        prod = page.locator("#production-panel")
+        prod.get_by_text("Collaboration preset: cooperative", exact=True).wait_for()
+        prod.get_by_text("Lab reagents: 4", exact=True).wait_for()
+        prod.get_by_text("£119", exact=True).wait_for()
+        prod.get_by_text("6 reagents", exact=True).wait_for()
+        prod.get_by_role("button", name="Start batch").click()
+        page.wait_for_function("window.productionActions.length === 1")
+
+        prod.get_by_role("button", name="Collect output").click()
+        page.wait_for_function("window.productionActions.length === 2")
+        prod.get_by_text("Lab reagents: 10", exact=True).wait_for()
+
+        wh_actions = page.evaluate("window.warehouseActions")
+        assert wh_actions == [
+            {"type": "buyLot", "lotId": "50000000-0000-4000-8000-000000000010", "quantity": 2},
+            {"type": "deposit", "warehouseId": "50000000-0000-4000-8000-000000000001", "assetKind": "amber", "sampleId": 301},
+            {"type": "listLot", "lotId": "50000000-0000-4000-8000-000000000020", "askingUnitPrice": 175},
+            {"type": "listLot", "lotId": "50000000-0000-4000-8000-000000000020", "askingUnitPrice": None},
+            {"type": "withdraw", "lotId": "50000000-0000-4000-8000-000000000020", "quantity": 1, "carrierServiceId": "50000000-0000-4000-8000-000000000099"},
+        ]
+        assert page.evaluate("window.shipmentCreatedCalls") == 1
+        assert page.evaluate("window.warehouseUpdates") == 5
+
+        prod_actions = page.evaluate("window.productionActions")
+        assert len(prod_actions) == 2
+        assert prod_actions[0]["type"] == "start"
+        assert prod_actions[0]["recipeId"] == "lab_reagents"
+        assert prod_actions[0]["facilityId"] == 12
+        assert isinstance(prod_actions[0]["idempotencyKey"], str) and len(prod_actions[0]["idempotencyKey"]) > 0
+        assert prod_actions[1] == {"type": "collect", "jobId": "job-prod-1"}
+        assert page.evaluate("window.productionUpdates") == 2
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_freight_services_and_reagent_research(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createFreightServicesPanel } = await import('./src/live/freight-services-ui.mjs');
+            const { createResearchPanel } = await import('./src/live/research-ui.mjs');
+            const { createShipmentPanel } = await import('./src/live/shipments-ui.mjs');
+            window.freightActions = [];
+            window.researchActions = [];
+            window.freightBookedCalls = 0;
+
+            const svcId = '60000000-0000-4000-8000-000000000001';
+            const shId = '60000000-0000-4000-8000-000000000010';
+            const freightState = {
+                services: [
+                    {
+                        id: svcId, carrierId: 'carrier-2', carrierName: 'Apex Express Hauling',
+                        assetKind: 'amber', speedTier: 'express', baseCharge: 30, ratePer100Km: 18,
+                        active: true, mine: false, availableVehicles: 2, reliability: 0.88, resolvedCount: 6
+                    }
+                ],
+                myServices: [],
+                reliability: { 'carrier-2': 0.88 },
+                activeShipments: [
+                    {
+                        id: shId, kind: 'amber', from: 'Morrison Dig', to: 'My Park', km: 200,
+                        comparison: {
+                            km: 200,
+                            assetKind: 'amber',
+                            npcFallback: { carrierName: 'NPC Freight', isNpc: true, price: 35, deliveryMinutes: 4, speedTier: 'standard' },
+                            quotes: [
+                                {
+                                    serviceId: svcId, carrierId: 'carrier-2', carrierName: 'Apex Express Hauling',
+                                    price: 66, deliveryMinutes: 2, speedTier: 'express', reliability: 0.88, resolvedCount: 6
+                                }
+                            ]
+                        }
+                    }
+                ]
+            };
+
+            const freight = createFreightServicesPanel({
+                root: document.getElementById('freight-panel'),
+                api: {
+                    freightServices: async () => structuredClone(freightState),
+                    freightCommand: async (_worldId, action) => {
+                        window.freightActions.push(action);
+                        if (action.type === 'upsertService') {
+                            freightState.services.push({
+                                id: '60000000-0000-4000-8000-000000000002',
+                                carrierId: 'me', carrierName: 'My Park',
+                                assetKind: action.assetKind, speedTier: action.speedTier,
+                                baseCharge: action.baseCharge, ratePer100Km: action.ratePer100Km,
+                                active: action.active, mine: true, availableVehicles: 1, reliability: 0.5, resolvedCount: 0
+                            });
+                        }
+                        if (action.type === 'bookService') {
+                            freightState.activeShipments = [];
+                        }
+                        return { ok: true };
+                    }
+                },
+                onUpdate: () => {},
+                onBooked: () => { window.freightBookedCalls += 1; }
+            });
+
+            const research = createResearchPanel(a => window.researchActions.push(a));
+            const shipments = createShipmentPanel({
+                run: fn => fn(), getWorld: () => 'world-1', getTile: () => null, applySnapshot: () => {}, status: () => {},
+                api: {
+                    shipments: async () => [
+                        {
+                            id: 'sh-wd-1', kind: 'amber', from: 'World Exchange', to: 'My Park',
+                            price: 0, fee: 66, km: 200, arrival: new Date().toISOString(), status: 'in transit',
+                            carrier: 'Apex Express Hauling', carrierSpeedTier: 'express', reward: 33,
+                            sourceKind: 'warehouse_withdrawal', canCollect: false, canCarry: false, canPay: false, role: 'buyer'
+                        }
+                    ]
+                }
+            });
+
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#freight-panel').open = true;
+            document.querySelector('#shipments-panel').open = true;
+            await freight.refresh('world-1');
+            await shipments.refresh();
+
+            research.update({
+                commodities: { lab_reagents: 3 },
+                research: {
+                    summary: { labOnline: true, freeScientists: 1, scientists: 1, samples: 1, sampleCap: 10, funding: 500 },
+                    commodities: { lab_reagents: 3 },
+                    sites: [{ id: 'morrison', name: 'Morrison', unlocked: true }],
+                    equipment: [{ id: 'bench', name: 'Bench', level: 0, max: 3, next: { cost: 100 } }],
+                    traits: [{ id: 'docile', name: 'Docile' }],
+                    species: [{ id: 'dryosaurus', name: 'Dryosaurus' }]
+                },
+                ownPark: { s: { research: { market: [], samples: [{ id: 7, site: 'morrison', grade: 2 }], genomes: { dryosaurus: 60 }, jobs: [], candidates: [] } } }
+            });
+        }""")
+
+        fr = page.locator("#freight-panel")
+        fr.get_by_text("Freight reliability: R 88% (n=6)", exact=True).wait_for()
+        fr.get_by_text("NPC Freight (Fallback)", exact=True).wait_for()
+
+        # 1. Publish standing tariff
+        fr.get_by_label("Asset kind").select_option("egg")
+        fr.get_by_label("Speed tier").select_option("express")
+        fr.get_by_label("Base charge (£)").fill("45")
+        fr.get_by_label("Rate per 100 km (£)").fill("20")
+        fr.get_by_role("button", name="Publish tariff").click()
+        page.wait_for_function("window.freightActions.length === 1")
+
+        # 2. Book express carrier for unassigned shipment
+        fr.get_by_role("button", name="Book carrier").click()
+        page.wait_for_function("window.freightActions.length === 2")
+        assert page.evaluate("window.freightBookedCalls") == 1
+        assert page.evaluate("window.freightActions") == [
+            {"type": "upsertService", "assetKind": "egg", "speedTier": "express", "baseCharge": 45, "ratePer100Km": 20, "active": True},
+            {"type": "bookService", "shipmentId": "60000000-0000-4000-8000-000000000010", "serviceId": "60000000-0000-4000-8000-000000000001"},
+        ]
+
+        # 3. Verify research reagent display and useReagent checkbox
+        res = page.locator("#research-panel")
+        assert "Lab reagents: 3" in res.locator("#research-summary").inner_text()
+        res.locator("#research-action").select_option("researchExtract")
+        res.locator("#research-item").select_option("7")
+        res.get_by_label("Use 1 player lab reagent (-50% cash, +5% efficiency)").check()
+        res.get_by_role("button", name="Run research action").click()
+        assert page.evaluate("window.researchActions") == [{"type": "researchExtract", "sampleId": 7, "useReagent": True}]
+
+        # 4. Verify shipment warehouse_withdrawal label and Express badge
+        ship = page.locator("#shipment-list")
+        ship.get_by_text("Warehouse withdrawal", exact=True).wait_for()
+        ship.get_by_text("Express", exact=True).wait_for()
+        assert not errors, errors
+    finally:
+        context.close()

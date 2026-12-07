@@ -1675,6 +1675,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       injured: false, fid: 0, fightCd: 0,
       genomeQ: q === undefined ? 100 : q, traits: traits ? traits.slice() : []
     };
+    if (S.liveIdentity) { a.lineageId = S.liveIdentity + ':' + a.id; a.parentIds = []; }
     return a;
   }
   function insertAnimal(a) {
@@ -1708,7 +1709,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     function bad(code, m) { var r = fail(m); r.code = code; r.why = m; return r; }
     if (g < 50) return bad('genome', 'The lab has only pieced together ' + Math.floor(g) + '% of the ' + sp.name + ' genome. It needs 50% to attempt a hatch.');
     if (!RT.hatcheries.length) return bad('no_hatchery', RT.allHatch.length ? "The hatchery isn't connected to a path (its front must touch one)" : 'You need a hatchery to incubate eggs');
-    var slots = RT.hatcheries.length * RC.eggSlots;
+    var slots = eggSlots();
     if (R.eggs.length >= slots) return bad('no_slot', 'All egg slots are in use. Wait for a hatch or build another hatchery.');
     if (typeof i === 'number' && Z.inb(i, j) && !inMap(i, j)) return bad('enclosure', 'Outside your land');
     if (typeof i !== 'number' || !Z.inb(i, j)) return bad('enclosure', 'Pick a spot inside an enclosure');
@@ -1722,6 +1723,12 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (!extra.warn) { var cwn = compatibleWarn(encOfTile(t), speciesId); if (cwn) extra.warn = cwn; }
     if (dry) return okr(ecost, extra);
     var egg = { id: newId(), species: speciesId, i: i, j: j, t: od.hours, total: od.hours, chance: od.chance, paid: ecost, guaranteed: !!od.guaranteed };
+    // Multiplayer eggs contain a frozen genetic line, not a licence to the buyer's lab.
+    if (S.liveIdentity) {
+      egg.lineageId = S.liveIdentity + ':' + egg.id;
+      egg.genomeQ = Math.round(g * 10) / 10;
+      egg.traits = (R.traits[speciesId] || []).slice();
+    }
     if (od.guaranteed) R.guaranteed--;
     R.eggs.push(egg);
     spend(ecost, 'animals');
@@ -4723,10 +4730,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     for (k = 0; k < births.length; k++) {
       a = births[k]; sp = SP[a.species]; e = RT.eMap[a.enc]; if (!e) continue;
       if (spaceCheck(e, a.species)) { a.pregnant = 1; continue; }
-      var sire = null;
-      for (var q3 = 0; q3 < e.animals.length; q3++) { var cand = RT.aById.get(e.animals[q3]); if (cand.species === a.species && cand.sex === 'm' && !cand.baby) { sire = cand; break; } }
+      var sire = S.liveIdentity && a.liveSire || null;
+      for (var q3 = 0; !sire && q3 < e.animals.length; q3++) { var cand = RT.aById.get(e.animals[q3]); if (cand.species === a.species && cand.sex === 'm' && !cand.baby) { sire = cand; break; } }
       var bq = Math.round(((aQ(a) + (sire ? aQ(sire) : aQ(a))) / 2) * 10) / 10;
       var baby = makeAnimal(a.species, e, a.x + rng.range(-0.8, 0.8), a.z + rng.range(-0.8, 0.8), true, null, bq, a.traits);
+      if (S.liveIdentity) { baby.parentIds = [a.lineageId, sire && sire.lineageId].filter(Boolean); delete a.liveSire; }
       if (!aok(baby, tileOf(baby.x, baby.z))) { baby.x = a.x; baby.z = a.z; }
       insertAnimal(baby);
       S.stats.babiesBorn++; S.stats.births++;
@@ -4747,7 +4755,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         var suit = e.suitability[spId] || 0;
         if (!hasM || suit < 0.55 || list.length > sp.social[1]) continue;
         for (z = 0; z < fem.length; z++) {
-          if (rng.chance(sp.breedChance * 0.4 * (0.5 + suit) * aBreedMul(fem[z]))) fem[z].pregnant = 1;
+          if (rng.chance(sp.breedChance * 0.4 * (0.5 + suit) * aBreedMul(fem[z]))) {
+            fem[z].pregnant = 1;
+            if (S.liveIdentity) delete fem[z].liveSire;
+          }
         }
       }
     }
@@ -4761,7 +4772,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     S.ratingTodayPeak = 0;
     // costs
     for (k = 0; k < S.animals.length; k++) up += (SP[S.animals[k].species] ? SP[S.animals[k].species].upkeep : 10) * (S.animals[k].baby ? 0.5 : 1) * fxOf(S.animals[k]).upkeep;
-    for (k = 0; k < S.objects.length; k++) if (S.objects[k].kind === 'building') up += BD[S.objects[k].type].upkeep;
+    for (k = 0; k < S.objects.length; k++) if (S.objects[k].kind === 'building') {
+      var ob = S.objects[k];
+      up += BD[ob.type].upkeep;
+      if (Z.LiveIndustry && ob.liveCommercial === true && Z.LiveIndustry.upgrades[ob.type]) up += Z.LiveIndustry.upgrades[ob.type].upkeep;
+    }
     var wages = 0; for (k = 0; k < S.staff.length; k++) wages += S.staff[k].type === 'scientist' ? (S.staff[k].wage || 40) : STF[S.staff[k].type].wage;
     up = Math.round(up * DIFF.costs); wages = Math.round(wages * DIFF.costs * (Z.News ? Z.News.wageMul() : 1));   // news package: wage demands after bad press
     if (up) spend(up, 'upkeep'); if (wages) spend(wages, 'wages');
@@ -4976,8 +4991,28 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function roman(n) { return n === 1 ? 'I' : n === 2 ? 'II' : n === 3 ? 'III' : String(n); }
   function eqLevel(id) { var R = S.research; return R && R.equipment[id] || 0; }
   function scientists() { var o = []; for (var k = 0; k < S.staff.length; k++) if (S.staff[k].type === 'scientist') o.push(S.staff[k]); return o; }
-  function labCapacity() { return RT.labs.length * (RC.labCap + eqLevel('lab_bench')); }
-  function sampleCap() { return RC.baseSampleCap + RC.cryoCap * eqLevel('cryo_store'); }
+  function liveCommercialBonus(objects, type) {
+    if (!Z.LiveIndustry) return 0;
+    var def = Z.LiveIndustry.upgrades[type], bonus = 0;
+    for (var k = 0; k < objects.length; k++) {
+      var o = objects[k];
+      if (o.liveCommercial === true && def && Z.Power && Z.Power.objPowered(o.id)) bonus += def.bonus;
+    }
+    return bonus;
+  }
+  function labCapacity() { return RT.labs.length * (RC.labCap + eqLevel('lab_bench')) + liveCommercialBonus(RT.labs, 'research_lab'); }
+  function eggSlots() { return RT.hatcheries.length * RC.eggSlots + liveCommercialBonus(RT.hatcheries, 'hatchery'); }
+  function sampleCap() {
+    var bonus = 0;
+    if (Z.LiveIndustry && S && S.objects && Z.Power) {
+      for (var k = 0; k < S.objects.length; k++) {
+        var o = S.objects[k];
+        if (o.type === 'live_cold_store' && buildingConnected(o) && (Z.Power.objectInfo(o.id) || {}).powered)
+          bonus += Z.LiveIndustry.sampleBonus;
+      }
+    }
+    return RC.baseSampleCap + RC.cryoCap * eqLevel('cryo_store') + bonus;
+  }
   function labOnline() { return RT.labs.length > 0 && S.research.labOffline <= 0 && !(Z.Power && Z.Power.labDown()); }   // power package: no power, no lab
   function rlog(text, kind, toast) {
     var R = S.research; R.log.push({ day: S.day, text: text, kind: kind || 'info' }); if (R.log.length > 60) R.log.shift();
@@ -4987,7 +5022,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function jobOfStaff(id) { var R = S.research; for (var k = 0; k < R.jobs.length; k++) if (R.jobs[k].staffId === id) return R.jobs[k]; return null; }
   function freeScientists() { return sciWorkers().filter(function (s) { return !jobOfStaff(s.id); }); }
   function sciPick(staffId) {
-    if (staffId) { var s = RT.sById.get(staffId); return s && s.type === 'scientist' ? s : null; }
+    if (staffId) { var s = RT.sById.get(staffId); return s && s.type === 'scientist' && !jobOfStaff(s.id) && sciWorkers().indexOf(s) >= 0 ? s : null; }
     var f = freeScientists(), best = null;
     for (var k = 0; k < f.length; k++) if (!best || f[k].skill > best.skill) best = f[k];
     return best;
@@ -5097,13 +5132,16 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
   function pityBonus() { var R = S.research; return R && R.pity > 0 ? Math.min(RC.pityCap, R.pity * RC.pityStep) : 0; }
   function sampleById(id) { var R = S.research; for (var k = 0; k < R.samples.length; k++) if (R.samples[k].id === id) return R.samples[k]; return null; }
-  function extractionOdds(sampleId, staffId) {
+  function extractionOdds(sampleId, staffId, opts) {
+    if (typeof staffId === 'object' && staffId !== null) { opts = staffId; staffId = undefined; }
     var smp = sampleById(sampleId); if (!smp) return { success: 0, critical: 0, salvage: 0, contaminated: 0, fail: 1, hours: 0, cost: 0, canStart: false, why: 'No such sample', breakdown: [], scientist: null };
     var sci = sciPick(staffId), skill = sci ? sci.skill : 1, g = smp.grade, bd = [], why = null;
     var seqL = eqLevel('sequencer'), cleanL = eqLevel('clean_room'), cryoL = eqLevel('cryo_store');
     var pity = pityBonus();
-    var pS = RC.baseChance + RC.gradeAdj[g - 1] + RC.skillPerPoint * (skill - 1) + RC.seqBonus[seqL] + pity;
-    pS = clamp(pS, 0.05, 0.95);
+    var useLiveReagent = !!(S.liveIdentity && opts && opts.useReagent && S.liveCommodities && S.liveCommodities.lab_reagents >= 1);
+    var reagentBonus = useLiveReagent ? 0.05 : 0;
+    var sumRaw = RC.baseChance + RC.gradeAdj[g - 1] + RC.skillPerPoint * (skill - 1) + RC.seqBonus[seqL] + pity + reagentBonus;
+    var pS = clamp(sumRaw, 0.05, 0.95);
     var first = !R_().firstDone, cont = pS * RC.contamination, ok = pS - cont;
     if (first) { pS = 1; cont = 0; ok = 1; }
     bd.push({ label: 'Base chance', value: RC.baseChance });
@@ -5111,7 +5149,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     bd.push({ label: 'Scientist skill ' + skill.toFixed(1), value: round3(RC.skillPerPoint * (skill - 1)) });
     if (seqL) bd.push({ label: 'Genome sequencer ' + roman(seqL), value: RC.seqBonus[seqL] });
     if (pity > 0) bd.push({ label: 'Lessons learned (' + R_().pity + ' miss' + (R_().pity === 1 ? '' : 'es') + ' in a row)', value: round3(pity) });
-    var sumRaw = RC.baseChance + RC.gradeAdj[g - 1] + RC.skillPerPoint * (skill - 1) + RC.seqBonus[seqL] + pity;
+    if (useLiveReagent) bd.push({ label: 'Player lab reagents', value: 0.05 });
     if (pS !== sumRaw) bd.push({ label: 'Limits', value: round3(pS - sumRaw) });
     bd.push({ label: 'Insect-DNA contamination', value: -round3(cont) });
     var critRaw = RC.critBase * RC.cleanMul[cleanL] * (1.15 - 0.15 * (skill - 1)), crit = Math.min(critRaw, 1 - pS);
@@ -5120,7 +5158,9 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (cleanL) cbd.push({ label: 'Clean room ' + roman(cleanL), value: round3(critRaw - RC.critBase * (1.15 - 0.15 * (skill - 1))) });
     var salvRate = cryoL * RC.salvagePerLevel * (g === 1 ? 0.5 : 1), salv = (1 - pS - crit) * salvRate;
     if (first) { crit = 0; salv = 0; }
-    var cost = reagentCost(smp.site, g), fundingUsed = Math.min(S.research.funding, cost), cashCost = cost - fundingUsed;
+    var cost = reagentCost(smp.site, g);
+    if (useLiveReagent) cost = Math.floor(cost / 2);
+    var fundingUsed = Math.min(S.research.funding, cost), cashCost = cost - fundingUsed;
     var lw = labWhy();
     if (lw) why = lw;
     else if (!sci) why = freeScientists().length ? 'That scientist is busy' : (scientists().length ? 'All scientists are busy' : 'Hire a scientist first');
@@ -5130,19 +5170,21 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     return { success: round3(ok), contaminated: round3(cont), critical: round3(crit), salvage: round3(salv), fail: round3(1 - ok - cont - crit - salv), hours: hours, cost: cost, fundingUsed: fundingUsed, cashCost: cashCost,
       canStart: !why, why: why || '', breakdown: bd, criticalBreakdown: cbd, workChance: round3(pS), gainTypical: RC.gain[g - 1], pity: round3(pity), site: smp.site, grade: g,
       scientist: sci ? { id: sci.id, name: sci.name, skill: sci.skill } : null, pool: siteOdds(smp.site, g), guaranteed: first,
-      _raw: { ok: ok, cont: cont, crit: crit, salv: salv } };
+      _raw: { ok: ok, cont: cont, crit: crit, salv: salv, usedReagent: useLiveReagent } };
   }
   function pubOdds(o) { var c = {}; for (var k in o) if (k.charAt(0) !== '_') c[k] = o[k]; return c; }
   function startExtraction(sampleId, staffId, opts) {
-    var dry = dryOf(arguments); if (typeof staffId === 'object') staffId = undefined;
-    var R = S.research, od = extractionOdds(sampleId, staffId);
+    var dry = dryOf(arguments);
+    if (typeof staffId === 'object' && staffId !== null) { opts = staffId; staffId = undefined; }
+    var R = S.research, od = extractionOdds(sampleId, staffId, opts);
     if (!od.canStart) return fail(od.why);
     if (dry) return okr(od.cost);
     var smp = sampleById(sampleId), sci = RT.sById.get(od.scientist.id);
     R.samples.splice(R.samples.indexOf(smp), 1);
     payScience(od.cost);
+    if (od._raw.usedReagent) S.liveCommodities.lab_reagents -= 1;
     var job = { id: newId(), kind: 'extract', sampleId: smp.id, site: smp.site, grade: smp.grade, degraded: !!smp.degraded, staffId: sci.id, t: od.hours, total: od.hours, chance: od.success, cost: od.cost,
-      odds: { ok: od._raw.ok, cont: od._raw.cont, crit: od._raw.crit, salv: od._raw.salv }, skill: sci.skill };
+      odds: { ok: od._raw.ok, cont: od._raw.cont, crit: od._raw.crit, salv: od._raw.salv }, skill: sci.skill, usedReagent: !!od._raw.usedReagent };
     R.jobs.push(job); R.stats.experiments++;
     bus.emit('research');
     return okr(od.cost, { jobId: job.id, hours: od.hours });
@@ -5280,28 +5322,36 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
 
   // ---- expeditions ----
-  function expeditionInfo(siteId) {
+  function expeditionInfo(siteId, shared) {
     var R = S.research, site = SITE[siteId], base = { cost: 0, days: 0, canStart: false, why: '', samples: RC.expSamples.slice() };
     if (!site) { base.why = 'Unknown dig site'; return base; }
     var lvl = site.star, days = Math.round((RC.expDays[0] + RC.expDays[1]) / 2) + (lvl >= 2 ? 1 : 0), cost = Math.round(site.basePrice * RC.expCost * (R.priceIdx[siteId] || 1) / 10) * 10;
+    var regional = !shared && Z.LiveIndustry && S.liveRegion && Z.LiveIndustry.regionalSites[siteId] === S.liveRegion;
+    if (regional) cost = Math.round(cost * Z.LiveIndustry.expeditionMultiplier / 10) * 10;
+    if (Z.LiveIndustry && S.liveRegion) {
+      base.region = Z.LiveIndustry.regionalSites[siteId];
+      base.local = !!regional;
+      base.discount = regional ? 1 - Z.LiveIndustry.expeditionMultiplier : 0;
+    }
     var active = R.jobs.filter(function (j) { return j.kind === 'expedition'; });
     base.cost = cost; base.days = days; base.minDays = RC.expDays[0] + (lvl >= 2 ? 1 : 0); base.maxDays = RC.expDays[1] + (lvl >= 2 ? 1 : 0);
     base.site = siteId; base.fundingUsed = Math.min(R.funding, cost); base.cashCost = cost - base.fundingUsed;
     if (site.star > S.unlocked.star) base.why = 'Needs a ' + site.star + '-star park';
     else if (active.some(function (j) { return j.site === siteId; })) base.why = 'A team is already digging there';
     else if (active.length >= RC.expMax) base.why = 'Both dig teams are already in the field';
-    else if (sampleCap() - R.samples.length < RC.expSamples[0] + active.length * RC.expSamples[0]) base.why = 'The sample store would be too full for the returning samples';
-    else if (S.money < base.cashCost) base.why = 'Not enough money (' + fmt(cost) + ')';
+    else if (!shared && sampleCap() - R.samples.length < RC.expSamples[0] + active.length * RC.expSamples[0]) base.why = 'The sample store would be too full for the returning samples';
+    else if (!shared && S.money < base.cashCost) base.why = 'Not enough money (' + fmt(cost) + ')';
     base.canStart = !base.why;
     return base;
   }
-  function startExpedition(siteId, opts) {
-    var dry = dryOf(arguments), R = S.research, info = expeditionInfo(siteId);
+  function startExpedition(siteId, opts, sharedProject) {
+    var dry = dryOf(arguments), R = S.research, info = expeditionInfo(siteId, !!sharedProject);
     if (!info.canStart) return fail(info.why);
     if (dry) return okr(info.cost);
-    payScience(info.cost);
+    if (!sharedProject) payScience(info.cost);
     var days = rng.int(info.minDays, info.maxDays);
     var job = { id: newId(), kind: 'expedition', site: siteId, t: days * 24, total: days * 24, days: days, cost: info.cost };
+    if (sharedProject) job.sharedProject = sharedProject;
     R.jobs.push(job);
     rlog('A dig team has left for ' + SITE[siteId].name + '. They should be back in about ' + days + ' days.', 'info');
     bus.emit('research');
@@ -5312,6 +5362,16 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var star = SITE[job.site].star;
     for (k = 0; k < n; k++) out.push(rollGrade(RC.expGrades));
     if (rng.chance(RC.expPristine)) { out.push(3); bonus.pristine = true; }
+    if (job.sharedProject) {
+      S.liveExpeditionFinds = S.liveExpeditionFinds || {};
+      S.liveExpeditionFinds[job.sharedProject] = out.map(function (g) {
+        return { id: newId(), site: job.site, grade: g, day: S.day, degraded: false };
+      });
+      R.stats.expeditions++;
+      rlog('The joint dig team returned with ' + out.length + ' amber samples for the consortium.', 'good');
+      bus.emit('research');
+      return;
+    }
     if (rng.chance(RC.expFossil)) { R.fossilCredits++; bonus.fossil = true; }
     if (Z.DNA) { var dn = Z.DNA.expeditionFind(job.site); if (dn) bonus.donor = dn; }
     var got = [];
@@ -5450,9 +5510,9 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var why = '';
     if (g < RC.unlockGenome) why = 'The genome is only ' + Math.floor(g) + '% complete (needs ' + RC.unlockGenome + '%)';
     else if (!RT.hatcheries.length) why = RT.allHatch.length ? "The hatchery isn't connected to a path" : 'You need a hatchery';
-    else if (R.eggs.length >= RT.hatcheries.length * RC.eggSlots) why = 'All egg slots are in use';
+    else if (R.eggs.length >= eggSlots()) why = 'All egg slots are in use';
     else if (S.money < eggCost(sp)) why = 'Not enough money (' + fmt(eggCost(sp)) + ')';
-    return { chance: guaranteed ? 1 : round3(chance), hours: hours, cost: eggCost(sp), canStart: !why, why: why, breakdown: bd, guaranteed: guaranteed, genome: g, slots: RT.hatcheries.length * RC.eggSlots, eggs: R.eggs.length };
+    return { chance: guaranteed ? 1 : round3(chance), hours: hours, cost: eggCost(sp), canStart: !why, why: why, breakdown: bd, guaranteed: guaranteed, genome: g, slots: eggSlots(), eggs: R.eggs.length };
   }
   function hatchEgg(eg) {
     var R = S.research, sp = SP[eg.species], t = eg.i + eg.j * N, enc = encOfTile(t);
@@ -5481,7 +5541,10 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     R.eggs.splice(R.eggs.indexOf(eg), 1);
     if (success) {
       var g = R.genomes[eg.species], q = Math.round(g * 10) / 10;
-      var a = makeAnimal(eg.species, enc, cxOf(t) + rng.range(-0.5, 0.5), czOf(t) + rng.range(-0.5, 0.5), true, null, q, R.traits[eg.species]);
+      var frozen = S.liveIdentity && eg.lineageId && Number.isFinite(eg.genomeQ) && Array.isArray(eg.traits);
+      if (frozen) q = eg.genomeQ;
+      var a = makeAnimal(eg.species, enc, cxOf(t) + rng.range(-0.5, 0.5), czOf(t) + rng.range(-0.5, 0.5), true, null, q, frozen ? eg.traits : R.traits[eg.species]);
+      if (frozen) a.lineageId = eg.lineageId;
       insertAnimal(a); R.stats.hatched++;
       msg('A ' + sp.name + (Z.Realms && Z.Realms.live(sp) ? ' has been born! Say hello to ' : ' has hatched! Say hello to ') + a.name + (q < 70 ? ' (a rather fragile specimen: genome quality ' + Math.floor(q) + '%)' : q >= 95 ? ' (a magnificent specimen)' : '') + '.', 'good');
       bus.emit('hatch', { egg: eg, ok: true, animal: a });
@@ -5569,7 +5632,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var ex = R.jobs.filter(function (j) { return j.kind === 'expedition'; }).length, nSp = 0;
     D.animals.forEach(function (a) { if (!a.modern) nSp++; });
     return { labs: RT.labs.length, labsBuilt: RT.allLabs.length, labOnline: labOnline(), labOfflineHours: R.labOffline, scientists: sc.length, capacity: cap, freeScientists: free, busyScientists: sciWorkers().length - free,
-      hatcheries: RT.hatcheries.length, eggSlots: RT.hatcheries.length * RC.eggSlots, freeEggSlots: Math.max(0, RT.hatcheries.length * RC.eggSlots - R.eggs.length), eggs: R.eggs.length,
+      hatcheries: RT.hatcheries.length, eggSlots: eggSlots(), freeEggSlots: Math.max(0, eggSlots() - R.eggs.length), eggs: R.eggs.length,
       sampleCap: sampleCap(), samples: R.samples.length, funding: R.funding, jobs: R.jobs.length, expeditions: ex, unlockedSpecies: un, totalSpecies: nSp, genomeAvg: avg / Math.max(1, nSp),
       guaranteedHatches: R.guaranteed, focus: R.focusSp || null, pity: R.pity || 0, fossilCredits: R.fossilCredits, equipment: Object.assign({}, R.equipment), candidates: R.candidates.length, nextCandidateDay: R.nextCandidateDay };
   }
@@ -5586,7 +5649,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
   var researchAPI = {
     buyLot: buyLot, setFocus: setFocus,
-    extractionOdds: function (sampleId, staffId) { return pubOdds(extractionOdds(sampleId, staffId)); },
+    extractionOdds: function (sampleId, staffId, opts) { return pubOdds(extractionOdds(sampleId, staffId, opts)); },
     startExtraction: startExtraction,
     spliceOdds: spliceOdds, startSplice: startSplice,
     expeditionInfo: expeditionInfo, startExpedition: startExpedition,
@@ -6445,6 +6508,217 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var live = liveEnclosureDemand(e, E) + animalSpaceRequirement(speciesId).amount;
     return suitFor(e, Object.assign({}, E, { liveSpace: live }), speciesId, n + 1);
   }
+
+  // Trusted multiplayer transfer primitives. Not part of the browser command API.
+  // Operate on staged copies of both parks; the server commits both or neither.
+  function tradePrice(price) { return Number.isSafeInteger(price) && price > 0 && price <= 1000000; }
+  function tradeSpecies(sp) { return sp && !sp.modern && !sp.hybrid && (!sp.realm || sp.realm === 'land'); }
+  Z.LiveTransfer = {
+    patentTrait: function (species, trait) {
+      return !!tradeSpecies(SP[species]) && Object.prototype.hasOwnProperty.call(TR,trait) &&
+        Array.isArray(S.research.traits[species]) && S.research.traits[species].indexOf(trait)>=0;
+    },
+    receiveTrait: function (species, trait, price) {
+      var R=S.research, list=R.traits[species];
+      if (!tradePrice(price) || !tradeSpecies(SP[species]) || !Object.prototype.hasOwnProperty.call(TR,trait) ||
+          !Array.isArray(list) || R.genomes[species]<RC.spliceMinGenome) return fail('Trait licence requires a compatible genome of at least 80%');
+      if (list.indexOf(trait)>=0) return fail('This breeding line already has the trait');
+      if (R.jobs.some(function(j){return j.kind==='splice'&&j.species===species&&j.trait===trait;})) return fail('Cancel the existing splice experiment first');
+      if (S.money<price) return fail('Not enough money');
+      list.push(trait);
+      spend(price,'research');
+      bus.emit('research');
+      return okr(price);
+    },
+    contractSpecies: function (species) { return !!tradeSpecies(SP[species]) && Number.isFinite(S.research.genomes[species]); },
+    reserveEscrow: function (amount) {
+      if (!tradePrice(amount) || S.money < amount) return fail('Not enough money to fund escrow');
+      spend(amount, 'research');
+      return okr(amount);
+    },
+    creditEscrow: function (amount) {
+      if (!tradePrice(amount)) return fail('Invalid escrow amount');
+      earn(amount, 'research');
+      return okr(0);
+    },
+    deliverGenome: function (species, quality) {
+      var q = S.research.genomes[species];
+      if (!tradeSpecies(SP[species]) || !Number.isFinite(q) || !Number.isFinite(quality) ||
+          quality < RC.unlockGenome || quality > 100) return fail('Invalid contracted genome');
+      if (q < quality) addGenome(species, quality - q);
+      bus.emit('research');
+      return okr(0);
+    },
+    licenseGenome: function (species, quality, price) {
+      var sp = SP[species], q = S.research.genomes[species];
+      if (!tradePrice(price) || !tradeSpecies(sp) || !Number.isFinite(quality) ||
+          quality < RC.unlockGenome || quality > 100 || !Number.isFinite(q) || q < quality)
+        return fail('Genome is unavailable at the listed quality');
+      earn(price, 'research');
+      return { ok: true, species: species, name: sp.name, quality: quality };
+    },
+    receiveGenome: function (species, quality, price) {
+      var sp = SP[species], q = S.research.genomes[species];
+      if (!tradePrice(price) || !tradeSpecies(sp) || !Number.isFinite(quality) ||
+          quality < RC.unlockGenome || quality > 100 || !Number.isFinite(q))
+        return fail('Invalid genome licence');
+      if (q >= quality) return fail('Your genome is already at least this complete');
+      if (S.money < price) return fail('Not enough money');
+      addGenome(species, quality - q);
+      spend(price, 'research');
+      bus.emit('research');
+      return okr(price, { quality: S.research.genomes[species] });
+    },
+    releaseAmber: function (id, price) {
+      if (!tradePrice(price)) return fail('Invalid sale price');
+      var sample = sampleById(id);
+      if (!sample) return fail('Amber sample is no longer available');
+      var asset = { site: sample.site, grade: sample.grade, day: sample.day, degraded: !!sample.degraded };
+      S.research.samples.splice(S.research.samples.indexOf(sample), 1);
+      earn(price, 'research');
+      bus.emit('research');
+      return { ok: true, sample: asset };
+    },
+    releaseAmberForCustody: function (id) {
+      if (!S.liveIdentity) return fail('Live mode required');
+      var sample = sampleById(id);
+      if (!sample) return fail('Amber sample is no longer available');
+      var asset = { site: sample.site, grade: sample.grade, day: sample.day, degraded: !!sample.degraded };
+      S.research.samples.splice(S.research.samples.indexOf(sample), 1);
+      bus.emit('research');
+      return { ok: true, sample: asset };
+    },
+    adjustCommodity: function (commodity, delta) {
+      if (!S.liveIdentity) return fail('Live mode required');
+      var allowed = { lab_reagents: 1 };
+      if (typeof commodity !== 'string' || !Object.prototype.hasOwnProperty.call(allowed, commodity)) {
+        return fail('Invalid commodity');
+      }
+      if (!Number.isSafeInteger(delta)) return fail('Invalid commodity quantity');
+      if (!S.liveCommodities || typeof S.liveCommodities !== 'object') S.liveCommodities = {};
+      var cur = Number.isSafeInteger(S.liveCommodities[commodity]) ? S.liveCommodities[commodity] : 0;
+      var next = cur + delta;
+      if (next < 0) return fail('Insufficient ' + commodity + ' stock');
+      S.liveCommodities[commodity] = next;
+      return { ok: true, commodity: commodity, stock: next };
+    },
+    receiveAmber: function (sample, price, prepaid) {
+      if ((!tradePrice(price) && !(prepaid === true && price === 0 && S.liveIdentity)) || !sample || !SITE[sample.site] || !Number.isInteger(sample.grade) ||
+          sample.grade < 1 || sample.grade > 3 || !Number.isInteger(sample.day) || sample.day < 0)
+        return fail('Invalid amber sample');
+      if (price > 0 && S.money < price) return fail('Not enough money');
+      if (S.research.samples.length >= sampleCap()) return fail('The sample store is full');
+      var asset = { id: newId(), site: sample.site, grade: sample.grade, day: sample.day, degraded: !!sample.degraded };
+      S.research.samples.push(asset);
+      spend(price, 'research');
+      bus.emit('research');
+      return okr(price, { id: asset.id });
+    },
+    sharedExpeditionQuote: function (site) {
+      if (!Object.prototype.hasOwnProperty.call(SITE,site)) return fail('Unknown dig site');
+      return expeditionInfo(site,true);
+    },
+    launchSharedExpedition: function (site, projectId, budget) {
+      if (!S.liveIdentity || typeof projectId !== 'string' || !tradePrice(budget) ||
+          !Object.prototype.hasOwnProperty.call(SITE,site)) return fail('Invalid expedition');
+      var info=expeditionInfo(site,true);
+      if (!info.canStart) return fail(info.why);
+      if (info.cost>budget) return fail('Expedition cost exceeds approved budget');
+      if (S.research.jobs.some(function (j) { return j.sharedProject===projectId; }) ||
+          (S.liveExpeditionFinds && S.liveExpeditionFinds[projectId])) return fail('Expedition already launched');
+      var result=startExpedition(site,undefined,projectId);
+      if (result.ok) result.cost=info.cost;
+      return result;
+    },
+    releaseStud: function (id, price) {
+      if (!tradePrice(price)) return fail('Invalid service price');
+      var a = RT.aById.get(id), sp = a && SP[a.species];
+      if (!a || !tradeSpecies(sp) || a.sex !== 'm' || a.baby || a.age < adultAge(sp) ||
+          !a.enc || a.fid || a.claim || a.held || a.sick || a.injured || a.health <= 0 ||
+          aBreedMul(a) <= 0 || !a.lineageId)
+        return fail('A healthy, mature, fertile male in an enclosure is required');
+      var sire = { species:a.species, lineageId:a.lineageId, genomeQ:aQ(a), name:a.name };
+      earn(price,'animals');
+      return {ok:true,sire:sire};
+    },
+    receiveStud: function (sire, femaleId, price) {
+      var a = RT.aById.get(femaleId), sp = a && SP[a.species], e = a && RT.eMap[a.enc];
+      if (!tradePrice(price) || !sire || typeof sire.lineageId !== 'string' ||
+          !Number.isFinite(sire.genomeQ) || sire.genomeQ < 0 || sire.genomeQ > 100 ||
+          !a || !tradeSpecies(sp) || a.species !== sire.species || a.sex !== 'f' ||
+          a.baby || a.age < adultAge(sp) || a.pregnant || !e || a.fid || a.claim || a.held ||
+          a.sick || a.injured || a.health <= 0 || a.happiness <= 55 || aBreedMul(a) <= 0 ||
+          (e.suitability[a.species] || 0) < 0.55 || spaceCheck(e,a.species))
+        return fail('Select a healthy, fertile, mature female in a suitable enclosure with room for offspring');
+      if (S.money < price) return fail('Not enough money');
+      a.liveSire = { lineageId:sire.lineageId, species:sire.species, genomeQ:sire.genomeQ };
+      a.pregnant = 1;
+      spend(price,'animals');
+      return okr(price,{femaleId:a.id});
+    },
+    releaseEgg: function (id, price) {
+      if (!tradePrice(price)) return fail('Invalid sale price');
+      var R = S.research, egg = R.eggs.find(function (e) { return e.id === id; });
+      if (!egg || !tradeSpecies(SP[egg.species]) || egg.guaranteed || egg.waiting || !(egg.t > 0) ||
+          !egg.lineageId || !Number.isFinite(egg.genomeQ) || !Array.isArray(egg.traits))
+        return fail('Only active, non-guaranteed eggs with frozen genetics can be sold');
+      var asset = { species: egg.species, lineageId: egg.lineageId, genomeQ: egg.genomeQ,
+        traits: egg.traits.slice(), chance: egg.chance, t: egg.t, total: egg.total,
+        cold: egg.cold || 0, ca: egg.ca || 0 };
+      R.eggs.splice(R.eggs.indexOf(egg), 1);
+      earn(price, 'animals');
+      bus.emit('research');
+      return { ok: true, egg: asset };
+    },
+    receiveEgg: function (egg, i, j, price, prepaid) {
+      var sp = egg && SP[egg.species], R = S.research;
+      if ((!tradePrice(price) && !(prepaid === true && price === 0 && S.liveIdentity)) || !tradeSpecies(sp) || typeof egg.lineageId !== 'string' ||
+          !Number.isFinite(egg.genomeQ) || egg.genomeQ < 50 || egg.genomeQ > 100 ||
+          !Array.isArray(egg.traits) || egg.traits.some(function (t) { return !Object.prototype.hasOwnProperty.call(TR,t); }) ||
+          !(egg.chance > 0 && egg.chance <= 1) || !(egg.t > 0 && egg.t <= egg.total) || !Number.isFinite(egg.total))
+        return fail('Invalid egg');
+      if (price > 0 && S.money < price) return fail('Not enough money');
+      if (!RT.hatcheries.length || R.eggs.length >= eggSlots())
+        return fail('A connected hatchery with a free egg slot is required');
+      if (!Number.isInteger(i) || !Number.isInteger(j) || !Z.inb(i,j) || !inMap(i,j)) return fail('Outside your land');
+      var spot = animalSpotCheck(sp, i+j*N); if (spot) return fail(spot);
+      var asset = Object.assign({}, egg, { id: newId(), i: i, j: j, paid: 0, guaranteed: false, traits: egg.traits.slice() });
+      R.eggs.push(asset);
+      spend(price, 'animals');
+      bus.emit('eggLaid', asset); bus.emit('research');
+      return okr(price, { id: asset.id });
+    },
+    release: function (id, price) {
+      if (!tradePrice(price)) return fail('Invalid sale price');
+      var a = RT.aById.get(id), sp = a && SP[a.species];
+      if (!a || !tradeSpecies(sp)) return fail('This dinosaur cannot be traded yet');
+      if (!a.enc || a.fid || a.claim || a.held || a.pregnant || a.sick || a.injured || a.health <= 0)
+        return fail('This dinosaur is not ready for transport');
+      var animal = { species: a.species, name: a.name, sex: a.sex, age: a.age, baby: a.baby,
+        genomeQ: a.genomeQ, traits: (a.traits || []).slice(), health: a.health,
+        hunger: a.hunger, thirst: a.thirst, energy: a.energy, happiness: a.happiness };
+      if (a.lineageId) { animal.lineageId = a.lineageId; animal.parentIds = (a.parentIds || []).slice(); }
+      removeAnimal(a, true);
+      earn(price, 'animals');
+      return { ok: true, animal: animal };
+    },
+    receive: function (animal, i, j, price, prepaid) {
+      var sp = animal && SP[animal.species];
+      if ((!tradePrice(price) && !(prepaid === true && price === 0 && S.liveIdentity)) || !tradeSpecies(sp)) return fail('Invalid trade');
+      if (price > 0 && S.money < price) return fail('Not enough money');
+      if (!Number.isInteger(i) || !Number.isInteger(j) || !Z.inb(i,j) || !inMap(i,j)) return fail('Outside your land');
+      var t = i + j * N, spot = animalSpotCheck(sp, t);
+      if (spot) return fail(spot);
+      var a = makeAnimal(animal.species, encOfTile(t), cxOf(t), czOf(t),
+        animal.baby, animal.sex, animal.genomeQ, animal.traits);
+      // Preserve biological identity. Only local entity ID and navigation reset.
+      ['name','age','health','hunger','thirst','energy','happiness'].forEach(function (k) { a[k] = animal[k]; });
+      if (animal.lineageId) { a.lineageId = animal.lineageId; a.parentIds = (animal.parentIds || []).slice(); }
+      insertAnimal(a);
+      spend(price, 'animals');
+      return okr(price, { id: a.id });
+    }
+  };
 
   Z.Sim = {
     newGame: newGame, tick: tick, save: save, load: load,

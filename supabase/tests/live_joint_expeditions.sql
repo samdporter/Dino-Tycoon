@@ -1,0 +1,56 @@
+begin;
+do $$
+declare a uuid:=gen_random_uuid(); b uuid:=gen_random_uuid(); d uuid:=gen_random_uuid(); w uuid:=gen_random_uuid(); g uuid; e uuid; p jsonb; finds jsonb;
+begin
+ insert into auth.users(id) values(a),(b),(d);
+ insert into public.live_worlds(id,owner_id,name,invite_digest) values(w,a,'Joint expedition fixture',repeat('b',64));
+ insert into public.live_members(world_id,user_id,park_name) values(w,a,'Dig team'),(w,b,'Laboratory'),(w,d,'Outsider');
+ insert into public.live_checkpoints(world_id,user_id,checkpoint) select w,x,'{"v":2,"s":{"money":1000,"nextId":100,"research":{"funding":50,"jobs":[],"samples":[]}}}'::jsonb from unnest(array[a,b,d]) x;
+ insert into public.live_consortiums(world_id,founder_id,name,treasury) values(w,a,'Field science',1000) returning id into g;
+ insert into public.live_consortium_members(world_id,consortium_id,user_id) values(w,g,a),(w,g,b);
+ assert public.live_joint_action(w,d,0,'proposeExpedition',g,p_site=>'morrison',p_budget=>500) is null;
+ assert public.live_joint_action(w,a,0,'proposeExpedition',g,p_site=>'morrison',p_budget=>1001) is null;
+ e:=public.live_joint_action(w,a,0,'proposeExpedition',g,p_site=>'morrison',p_budget=>500);
+ assert e is not null;
+ assert public.live_joint_view(w,d)='[]'::jsonb;
+ assert public.live_joint_view(w,b)->0->>'status'='voting';
+ assert public.live_joint_action(w,a,0,'voteExpedition',g,e,p_vote=>true) is null;
+ assert public.live_joint_action(w,b,0,'voteExpedition',g,e,p_vote=>true)=e;
+ assert public.live_joint_view(w,b)->0->>'status'='approved';
+ select jsonb_object_agg(user_id::text,checkpoint) into p from public.live_checkpoints where world_id=w;
+ p:=jsonb_set(p,array[a::text,'s','research','jobs'],jsonb_build_array(jsonb_build_object('id',99,'kind','expedition','site','morrison','sharedProject',e::text,'cost',450,'t',48)));
+ assert public.live_joint_action(w,b,0,'launchExpedition',g,e,p_ticks=>0,p_parks=>p,p_job=>99,p_cost=>450) is null;
+ assert public.live_joint_action(w,a,0,'launchExpedition',g,e,p_ticks=>0,p_parks=>p,p_job=>99,p_cost=>501) is null;
+ assert public.live_joint_action(w,a,0,'launchExpedition',g,e,p_ticks=>0,p_parks=>jsonb_set(p,array[a::text,'s','money'],'1450'),p_job=>99,p_cost=>450) is null;
+ assert public.live_joint_action(w,a,0,'launchExpedition',g,e,p_ticks=>0,p_parks=>p,p_job=>99,p_cost=>450)=e;
+ assert (select treasury from public.live_consortiums where id=g)=550;
+ assert public.live_joint_action(w,a,1,'launchExpedition',g,e,p_ticks=>0,p_parks=>p,p_job=>99,p_cost=>450) is null;
+ assert public.live_joint_action(w,b,1,'claimExpeditionSample',g,e,p_sample=>101,p_capacity=>20) is null;
+ -- Simulate the trusted engine's completion checkpoint.
+ finds:='[{"id":101,"site":"morrison","grade":2,"day":4,"degraded":false},{"id":102,"site":"morrison","grade":3,"day":4,"degraded":false}]'::jsonb;
+ p:=jsonb_set(p,array[a::text,'s','research','jobs'],'[]');
+ p:=jsonb_set(p,array[a::text,'s','liveExpeditionFinds'],jsonb_build_object(e::text,finds));
+ p:=jsonb_set(p,array[a::text,'s','nextId'],'103');
+ assert public.live_commit_world(w,1,1,p);
+ assert jsonb_array_length(public.live_joint_view(w,b)->0->'samples')=2;
+ assert public.live_joint_action(w,d,2,'claimExpeditionSample',g,e,p_sample=>101,p_capacity=>20) is null;
+ assert public.live_joint_action(w,b,1,'claimExpeditionSample',g,e,p_sample=>101,p_capacity=>20) is null;
+ assert public.live_joint_action(w,b,2,'claimExpeditionSample',g,e,p_sample=>101,p_capacity=>20)=e;
+ assert public.live_joint_action(w,b,3,'claimExpeditionSample',g,e,p_sample=>101,p_capacity=>20) is null;
+ assert public.live_joint_action(w,b,3,'claimExpeditionSample',g,e,p_sample=>102,p_capacity=>1) is null;
+ assert public.live_joint_action(w,a,3,'claimExpeditionSample',g,e,p_sample=>102,p_capacity=>20)=e;
+ assert (select status from public.live_joint_expeditions where id=e)='complete';
+ assert (select checkpoint->'s'->'research'->'samples'->0->>'grade' from public.live_checkpoints where world_id=w and user_id=b)='2';
+ assert (select checkpoint->'s'->'research'->'samples'->0->>'grade' from public.live_checkpoints where world_id=w and user_id=a)='3';
+ assert (select count(*) from public.live_joint_expedition_claims where project_id=e)=2;
+ assert (select sum((checkpoint->'s'->>'money')::numeric) from public.live_checkpoints where world_id=w)=3000;
+ assert not has_function_privilege('authenticated','public.live_joint_view(uuid,uuid)','execute');
+ assert not has_table_privilege('anon','public.live_joint_expeditions','select');
+ -- A change to membership invalidates an unlaunched approval.
+ e:=public.live_joint_action(w,a,4,'proposeExpedition',g,p_site=>'morrison',p_budget=>500);
+ assert e is not null;
+ assert public.live_joint_action(w,b,4,'voteExpedition',g,e,p_vote=>true)=e;
+ delete from public.live_consortium_members where consortium_id=g and user_id=b;
+ assert (select status from public.live_joint_expeditions where id=e)='cancelled';
+end $$;
+rollback;
