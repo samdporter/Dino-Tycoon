@@ -213,6 +213,15 @@
         <button id="refresh-shipments" class="secondary">Refresh freight board</button>
         <ul id="shipment-list"></ul>
       </details>
+      <details id="warehouses-panel" class="market-section">
+        <summary>Warehouses &amp; custody</summary>
+      </details>
+      <details id="freight-panel" class="market-section">
+        <summary>Carrier tariffs &amp; competitive freight</summary>
+      </details>
+      <details id="production-panel" class="market-section">
+        <summary>Production &amp; laboratory reagents</summary>
+      </details>
       <section class="market-section" id="research-panel">
         <h3>Research laboratory</h3>
         <p id="research-summary"></p>
@@ -229,6 +238,7 @@
           </select></label>
           <label>Item <select id="research-item" required></select></label>
           <label id="research-trait-label" hidden>Trait <select id="research-trait"></select></label>
+          <label id="research-reagent-label" class="visit-toggle" hidden><input type="checkbox" id="research-use-reagent"> Use 1 player lab reagent (-50% cash, +5% efficiency)</label>
           <button>Run research action</button>
         </form>
         <details><summary>Genome progress</summary><ul id="research-genomes"></ul></details>

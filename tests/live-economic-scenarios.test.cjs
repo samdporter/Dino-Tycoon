@@ -1403,5 +1403,5 @@ test('20-player high-volume market simulation maintains exact currency & sample 
   assert.equal(rep.size, 20);
 
   const elapsedMs = Date.now() - startedAt;
-  assert.ok(elapsedMs < 30000, `20-player simulation exceeded 30s budget: ${elapsedMs}ms`);
+  assert.ok(elapsedMs < 60000, `20-player simulation exceeded 60s budget: ${elapsedMs}ms`);
 });

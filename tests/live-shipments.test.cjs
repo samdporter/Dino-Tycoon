@@ -50,6 +50,20 @@ test('Shipment roles and arrival use authoritative time without exposing private
   const poView=shipmentView({...row,source_kind:'purchase_order',source_id:'po-1'},parks,'b',arrival);
   assert.equal(poView.sourceKind,'purchase_order');assert.equal(poView.sourceId,'po-1');
   assert.equal(quote(world,'a','b','amber').deliveryMinutes,2+Math.ceil(quote(world,'a','b','amber').km/100));
+
+  const exchangeWd=shipmentView({
+    ...row,
+    seller_id:'b',
+    buyer_id:'b',
+    source_kind:'warehouse_withdrawal',
+    source_id:'lot-ex-1',
+    carrier_id:'c',
+    carrier_payout:47,
+    carrier_speed_tier:'express'
+  },parks,'c',arrival);
+  assert.equal(exchangeWd.from,'World Exchange');
+  assert.equal(exchangeWd.reward,47);
+  assert.equal(exchangeWd.carrierSpeedTier,'express');
 });
 test('Runtime dispatch and collection remain distinct across restart and reject premature or repeated collection',async()=>{
   const f=amberFixture();

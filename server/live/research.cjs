@@ -10,7 +10,12 @@ function researchCommand(z, action) {
       if (id(action.lotId)) return api.buyLot(action.lotId);
       break;
     case 'researchExtract':
-      if (id(action.sampleId) && scientist(action.staffId)) return api.startExtraction(action.sampleId, action.staffId);
+      if (action.useReagent !== undefined && typeof action.useReagent !== 'boolean') break;
+      if (id(action.sampleId) && scientist(action.staffId)) {
+        return action.useReagent
+          ? api.startExtraction(action.sampleId, action.staffId, { useReagent: true })
+          : api.startExtraction(action.sampleId, action.staffId);
+      }
       break;
     case 'researchExpedition':
       if (known(z.DATA.sites, action.site)) return api.startExpedition(action.site);
@@ -50,7 +55,8 @@ function researchView(z) {
     }),
     equipment: api.equipment(),
     traits: items(z.DATA.traits),
-    species: items(z.DATA.animals.filter(a => !a.modern))
+    species: items(z.DATA.animals.filter(a => !a.modern)),
+    ...(z.state ? { commodities: z.state.liveCommodities || {} } : {})
   };
 }
 module.exports = { researchCommand, researchView };

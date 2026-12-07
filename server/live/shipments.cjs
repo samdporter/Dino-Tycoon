@@ -1,7 +1,7 @@
 const {LobbyError}=require('./lobby.cjs');
 const {freightQuote}=require('./geography.cjs');
 const {createPark}=require('./park.cjs');
-const physical=new Set(['amber','egg','dinosaur']);
+const physical=new Set(['amber','egg','dinosaur','commodity']);
 const deliveryMinutes=km=>2+Math.ceil(km/100);
 function quote(world,seller,buyer,kind) {
   const q=freightQuote(world,seller,buyer,kind);
@@ -28,20 +28,25 @@ function stageDispatch({seller,buyer,offer,freight,makePark=createPark}) {
 }
 function stageCollection({buyer,shipment,input,makePark=createPark}) {
   if(!physical.has(shipment.kind))throw new LobbyError(400,'Invalid cargo');
-  if(shipment.kind!=='amber'&&(!Number.isInteger(input.i)||!Number.isInteger(input.j)))
+  if(shipment.kind!=='amber'&&shipment.kind!=='commodity'&&(!Number.isInteger(input?.i)||!Number.isInteger(input?.j)))
     throw new LobbyError(400,'Select a destination enclosure tile');
   const staged=makePark({save:buyer.checkpoint()});
-  const result=staged.receiveShipment(shipment.kind,shipment.cargo,input.i,input.j);
+  const result=staged.receiveShipment(shipment.kind,shipment.cargo,input?.i,input?.j);
   if(!result.ok)throw new LobbyError(409,result.msg);
-  return {buyer:staged,newId:result.id};
+  return {buyer:staged,newId:result.id,...(result.stock!==undefined?{stock:result.stock}:{})};
 }
 function shipmentView(row,parks,actor,now) {
   const arrived=Date.parse(row.arrives_at)<=now;
   const name=id=>parks.get(id)?.name||'Former member';
-  return {id:row.id,kind:row.kind,from:name(row.seller_id),to:name(row.buyer_id),
+  const from=(row.source_kind==='warehouse_withdrawal'&&row.seller_id===row.buyer_id)
+    ?'World Exchange'
+    :name(row.seller_id);
+  const reward=Number.isSafeInteger(row.carrier_payout)?row.carrier_payout:Math.floor(row.fee/2);
+  return {id:row.id,kind:row.kind,from,to:name(row.buyer_id),
     price:row.price,fee:row.fee,km:row.km,arrival:row.arrives_at,
     status:row.collected_at?'collected':arrived?'awaiting collection':'in transit',
-    carrier:row.carrier_id?name(row.carrier_id):null,reward:Math.floor(row.fee/2),
+    carrier:row.carrier_id?name(row.carrier_id):null,reward,
+    carrierSpeedTier:row.carrier_speed_tier||'standard',
     sourceKind:row.source_kind||'sale_offer',sourceId:row.source_id||row.id,
     canCollect:row.buyer_id===actor&&arrived&&!row.collected_at,
     canCarry:!row.carrier_id&&!arrived&&actor!==row.buyer_id&&actor!==row.seller_id,

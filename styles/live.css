@@ -60,12 +60,13 @@ select{font:inherit;color:var(--paper);background:#152219;border:1px solid var(-
 #visit-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 #visit-view{width:100%;height:clamp(350px,65vh,700px);border:1px solid var(--line);border-radius:8px;background:#14271a}
 
-#industry-panel,#shipments-panel,#exchange-panel,#commerce-panel,#economy-panel{border:1px solid var(--line);border-radius:8px}
-#industry-panel summary,#shipments-panel summary,#exchange-panel summary,#commerce-panel summary,#economy-panel summary{cursor:pointer;font-weight:700}
+#industry-panel,#shipments-panel,#exchange-panel,#commerce-panel,#economy-panel,#warehouses-panel,#freight-panel,#production-panel{border:1px solid var(--line);border-radius:8px}
+#industry-panel summary,#shipments-panel summary,#exchange-panel summary,#commerce-panel summary,#economy-panel summary,#warehouses-panel summary,#freight-panel summary,#production-panel summary{cursor:pointer;font-weight:700}
+.panel-body{margin-top:12px;display:grid;gap:14px}
 .commerce-subsection{margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:10px;background:#1d2b21}
 .commerce-list{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
 #exchange-bids,#exchange-asks,#exchange-fills,#proposal-list,#supply-list,#economy-alerts,#economy-activity,#industry-directory{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
-#exchange-bids li,#exchange-asks li,#exchange-fills li,#proposal-list li,#supply-list li,#economy-alerts li,#economy-activity li,#industry-directory li{border:1px solid var(--line);border-radius:8px;padding:12px;background:#152219;display:grid;gap:6px}
+.commerce-list li,#exchange-bids li,#exchange-asks li,#exchange-fills li,#proposal-list li,#supply-list li,#economy-alerts li,#economy-activity li,#industry-directory li{border:1px solid var(--line);border-radius:8px;padding:12px;background:#152219;display:grid;gap:6px}
 .badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;font-weight:700;border:1px solid var(--line);background:#26382b;color:var(--paper);width:fit-content}
 .badge-stale,.badge-warning{border-color:#e7ba6b;color:#f6d17a;background:#3a311d}
 .badge-empty{border-color:#8fa395;color:#b8bcaa;background:#1e2b22}

@@ -5,7 +5,8 @@ const SOURCE_LABELS = {
   proposal: 'Direct proposal',
   direct_proposal: 'Direct proposal',
   supply_obligation: 'Supply agreement',
-  supply_agreement: 'Supply agreement'
+  supply_agreement: 'Supply agreement',
+  warehouse_withdrawal: 'Warehouse withdrawal'
 };
 
 export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot, status }) {
@@ -30,6 +31,12 @@ export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot
       origin.className = 'badge origin-badge';
       origin.textContent = SOURCE_LABELS[row.sourceKind] || 'Sale offer';
       header.append(title, origin);
+      if (row.carrierSpeedTier === 'express' || row.carrier_speed_tier === 'express') {
+        const express = document.createElement('span');
+        express.className = 'badge badge-warning';
+        express.textContent = 'Express';
+        header.append(express);
+      }
 
       const detail = document.createElement('p');
       detail.textContent = row.status + ' · ' + row.km + ' km · Arrival ' + new Date(row.arrival).toLocaleString() +
@@ -47,7 +54,7 @@ export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot
         button.textContent = type === 'collect' ? 'Collect cargo' : type === 'carry' ? 'Accept carriage · £' + row.reward : 'Claim carriage payment · £' + row.reward;
         button.addEventListener('click', () => run(async () => {
           const tile = getTile();
-          if (type === 'collect' && row.kind !== 'amber' && !tile) {
+          if (type === 'collect' && row.kind !== 'amber' && row.kind !== 'commodity' && !tile) {
             status('Select a destination enclosure tile first.', true);
             return;
           }

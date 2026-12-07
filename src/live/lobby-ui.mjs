@@ -13,11 +13,40 @@ import { createIndustryPanel } from './industry-ui.mjs';
 import { createExchangePanel } from './exchange-ui.mjs';
 import { createSupplyAgreementsPanel } from './supply-agreements-ui.mjs';
 import { createCommercialActivityPanel } from './commercial-activity-ui.mjs';
+import { createWarehousesPanel } from './warehouses-ui.mjs';
+import { createFreightServicesPanel } from './freight-services-ui.mjs';
+import { createProductionPanel } from './production-ui.mjs';
 
 const api = createApi(config);
 const geographyPanel=createGeographyPanel();
 const shipmentPanel=createShipmentPanel({run,getWorld:()=>activeWorld,getTile:()=>tile,api,applySnapshot,status});
 const $ = id => document.getElementById(id);
+const warehousesPanel = createWarehousesPanel({
+  root: $('warehouses-panel'),
+  api,
+  run,
+  getWorld: () => activeWorld,
+  status,
+  onUpdate: result => { if (result?.ownPark) applySnapshot(result); },
+  onShipmentCreated: () => shipmentPanel.open()
+});
+const freightPanel = createFreightServicesPanel({
+  root: $('freight-panel'),
+  api,
+  run,
+  getWorld: () => activeWorld,
+  status,
+  onUpdate: result => { if (result?.ownPark) applySnapshot(result); },
+  onBooked: () => shipmentPanel.refresh()
+});
+const productionPanel = createProductionPanel({
+  root: $('production-panel'),
+  api,
+  run,
+  getWorld: () => activeWorld,
+  status,
+  onUpdate: result => { if (result?.ownPark) applySnapshot(result); }
+});
 const industryPanel=createIndustryPanel({run,sendCommand,status,onRequestProposal:opts=>commercePanel.prefillProposal(opts)});
 const exchangePanel=createExchangePanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,openShipments:()=>shipmentPanel.open(),refreshShipments:()=>shipmentPanel.refresh()});
 const commercePanel=createSupplyAgreementsPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,openShipments:()=>shipmentPanel.open(),refreshShipments:()=>shipmentPanel.refresh(),onDirectory:dir=>industryPanel.setDirectory(dir)});
@@ -120,6 +149,9 @@ function applySnapshot(snapshot) {
   exchangePanel.update(snapshot);
   commercePanel.update(snapshot);
   economyPanel.update(snapshot);
+  warehousesPanel.update(snapshot);
+  freightPanel.update(snapshot);
+  productionPanel.update(snapshot);
   sendSnapshot();
 }
 function leavePark() {
@@ -142,6 +174,12 @@ function leavePark() {
   commercePanel.update(null);
   economyPanel.clear();
   economyPanel.update(null);
+  warehousesPanel.clear();
+  warehousesPanel.update(null);
+  freightPanel.clear();
+  freightPanel.update(null);
+  productionPanel.clear();
+  productionPanel.update(null);
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
@@ -177,6 +215,9 @@ async function refreshPark() {
   if ($('exchange-panel')?.open) refreshes.push(exchangePanel.refresh());
   if ($('commerce-panel')?.open) refreshes.push(commercePanel.refresh());
   if ($('economy-panel')?.open) refreshes.push(economyPanel.refresh());
+  if ($('warehouses-panel')?.open) refreshes.push(warehousesPanel.refresh());
+  if ($('freight-panel')?.open) refreshes.push(freightPanel.refresh());
+  if ($('production-panel')?.open) refreshes.push(productionPanel.refresh());
   if (refreshes.length) await Promise.all(refreshes);
 }
 for (const [id, loader] of [
@@ -184,7 +225,10 @@ for (const [id, loader] of [
   ['exchange-panel', () => exchangePanel.refresh()],
   ['commerce-panel', () => commercePanel.refresh()],
   ['economy-panel', () => economyPanel.refresh()],
-  ['industry-panel', () => economyPanel.refresh()]
+  ['industry-panel', () => economyPanel.refresh()],
+  ['warehouses-panel', () => warehousesPanel.refresh()],
+  ['freight-panel', () => freightPanel.refresh()],
+  ['production-panel', () => productionPanel.refresh()]
 ]) {
   $(id)?.addEventListener('toggle', e => {
     if (e.currentTarget.open && activeWorld && !busy) run(loader);

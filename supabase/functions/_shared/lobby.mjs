@@ -282,7 +282,7 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
     },
     async listShipments(worldId,actorId,now) {
       if(!uuid.test(worldId)||!uuid.test(actorId))throw new LobbyError(400,'Invalid ID');
-      const select='id,seller_id,buyer_id,kind,price,fee,km,arrives_at,collected_at,carrier_id,carrier_paid_at,source_kind,source_id';
+      const select='id,seller_id,buyer_id,kind,price,fee,km,arrives_at,collected_at,carrier_id,carrier_paid_at,source_kind,source_id,carrier_service_id,carrier_payout,carrier_speed_tier';
       const party='seller_id.eq.'+actorId+',buyer_id.eq.'+actorId+',carrier_id.eq.'+actorId;
       const relevant='or('+party+')';
       const jobs='and(carrier_id.is.null,arrives_at.gt.'+now+',seller_id.neq.'+actorId+',buyer_id.neq.'+actorId+')';
@@ -641,6 +641,196 @@ function createLobby({ url, publishableKey, secretKey, fetchImpl = fetch }) {
       return request('/rest/v1/rpc/live_reconcile_economy', serverHeaders, {
         p_world: worldId,
         p_actor: actorId
+      });
+    },
+    async ensureExchangeWarehouse(worldId, actorId) {
+      return request('/rest/v1/rpc/live_ensure_exchange_warehouse', serverHeaders, {
+        p_world: worldId,
+        p_actor: actorId
+      });
+    },
+    async listWarehouses(worldId) {
+      if (!uuid.test(worldId)) throw new LobbyError(400, 'Invalid world ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        active: 'eq.true',
+        order: 'created_at.asc',
+        limit: '100'
+      });
+      return request('/rest/v1/live_warehouses?' + params, serverHeaders);
+    },
+    async listInventoryLots(worldId) {
+      if (!uuid.test(worldId)) throw new LobbyError(400, 'Invalid world ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        status: 'in.(stored,listed)',
+        order: 'created_at.desc',
+        limit: '300'
+      });
+      return request('/rest/v1/live_inventory_lots?' + params, serverHeaders);
+    },
+    async getWarehouse(worldId, warehouseId) {
+      if (!uuid.test(worldId) || !uuid.test(warehouseId)) throw new LobbyError(400, 'Invalid warehouse ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        id: 'eq.' + warehouseId
+      });
+      const rows = await request('/rest/v1/live_warehouses?' + params, serverHeaders);
+      return rows[0] || null;
+    },
+    async getInventoryLot(worldId, lotId) {
+      if (!uuid.test(worldId) || !uuid.test(lotId)) throw new LobbyError(400, 'Invalid lot ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        id: 'eq.' + lotId
+      });
+      const rows = await request('/rest/v1/live_inventory_lots?' + params, serverHeaders);
+      return rows[0] || null;
+    },
+    async registerWarehouse(worldId, actorId, payload) {
+      return request('/rest/v1/rpc/live_register_warehouse', serverHeaders, {
+        p_world: worldId,
+        p_actor: actorId,
+        p_name: payload.name,
+        p_type: payload.warehouseType ?? payload.type,
+        p_region: payload.region,
+        p_capacity: payload.capacity,
+        p_handling_fee: payload.handlingFee
+      });
+    },
+    async warehouseDeposit(worldId, actorId, warehouseId, revision, ticks, parks, payload) {
+      return request('/rest/v1/rpc/live_warehouse_deposit', serverHeaders, {
+        p_world: worldId,
+        p_actor: actorId,
+        p_warehouse: warehouseId,
+        p_revision: revision,
+        p_ticks: ticks,
+        p_parks: parks,
+        p_asset_kind: payload.assetKind,
+        p_sample_id: payload.sampleId ?? null,
+        p_quantity: payload.quantity ?? null
+      });
+    },
+    async warehouseListLot(worldId, ownerId, lotId, askingUnitPrice) {
+      return request('/rest/v1/rpc/live_warehouse_list_lot', serverHeaders, {
+        p_world: worldId,
+        p_owner: ownerId,
+        p_lot: lotId,
+        p_asking_unit_price: askingUnitPrice ?? null
+      });
+    },
+    async warehouseBuyLot(worldId, buyerId, lotId, quantity, revision, ticks, parks) {
+      return request('/rest/v1/rpc/live_warehouse_buy_lot', serverHeaders, {
+        p_world: worldId,
+        p_buyer: buyerId,
+        p_lot: lotId,
+        p_quantity: quantity,
+        p_revision: revision,
+        p_ticks: ticks,
+        p_parks: parks
+      });
+    },
+    async warehouseWithdraw(worldId, ownerId, lotId, quantity, revision, ticks, parks, payload) {
+      return request('/rest/v1/rpc/live_warehouse_withdraw', serverHeaders, {
+        p_world: worldId,
+        p_owner: ownerId,
+        p_lot: lotId,
+        p_quantity: quantity,
+        p_revision: revision,
+        p_ticks: ticks,
+        p_parks: parks,
+        p_freight_fee: payload.freightFee,
+        p_km: payload.km,
+        p_carrier_service: payload.carrierServiceId ?? null,
+        p_carrier_cost: payload.carrierCost ?? null
+      });
+    },
+    async listCarrierServices(worldId) {
+      if (!uuid.test(worldId)) throw new LobbyError(400, 'Invalid world ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        order: 'updated_at.desc',
+        limit: '200'
+      });
+      return request('/rest/v1/live_carrier_services?' + params, serverHeaders);
+    },
+    async getCarrierService(worldId, serviceId) {
+      if (!uuid.test(worldId) || !uuid.test(serviceId)) throw new LobbyError(400, 'Invalid service ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        id: 'eq.' + serviceId
+      });
+      const rows = await request('/rest/v1/live_carrier_services?' + params, serverHeaders);
+      return rows[0] || null;
+    },
+    async upsertCarrierService(worldId, carrierId, payload) {
+      return request('/rest/v1/rpc/live_upsert_carrier_service', serverHeaders, {
+        p_world: worldId,
+        p_carrier: carrierId,
+        p_asset_kind: payload.assetKind,
+        p_speed_tier: payload.speedTier,
+        p_base_charge: payload.baseCharge,
+        p_rate_per_100km: payload.ratePer100Km,
+        p_active: payload.active
+      });
+    },
+    async bookCarrierService(worldId, actorId, shipmentId, serviceId, revision, ticks, capacity, quotedFee, operatingCost, parks) {
+      return request('/rest/v1/rpc/live_book_carrier_service', serverHeaders, {
+        p_world: worldId,
+        p_actor: actorId,
+        p_shipment: shipmentId,
+        p_service: serviceId,
+        p_revision: revision,
+        p_ticks: ticks,
+        p_capacity: capacity,
+        p_quoted_fee: quotedFee,
+        p_operating_cost: operatingCost,
+        p_parks: parks
+      });
+    },
+    async listProductionJobs(worldId, ownerId) {
+      if (!uuid.test(worldId) || !uuid.test(ownerId)) throw new LobbyError(400, 'Invalid ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        owner_id: 'eq.' + ownerId,
+        order: 'started_at.desc',
+        limit: '100'
+      });
+      return request('/rest/v1/live_production_jobs?' + params, serverHeaders);
+    },
+    async getProductionJob(worldId, ownerId, jobId) {
+      if (!uuid.test(worldId) || !uuid.test(ownerId) || !uuid.test(jobId)) throw new LobbyError(400, 'Invalid ID');
+      const params = new URLSearchParams({
+        world_id: 'eq.' + worldId,
+        owner_id: 'eq.' + ownerId,
+        id: 'eq.' + jobId
+      });
+      const rows = await request('/rest/v1/live_production_jobs?' + params, serverHeaders);
+      return rows[0] || null;
+    },
+    async startProductionJob(worldId, ownerId, revision, ticks, parks, payload) {
+      return request('/rest/v1/rpc/live_start_production_job', serverHeaders, {
+        p_world: worldId,
+        p_owner: ownerId,
+        p_revision: revision,
+        p_ticks: ticks,
+        p_parks: parks,
+        p_recipe_id: payload.recipeId,
+        p_facility_object_id: payload.facilityId ?? payload.facilityObjectId,
+        p_input_cost: payload.inputCost,
+        p_output_quantity: payload.outputQuantity,
+        p_duration_minutes: payload.durationMinutes,
+        p_idempotency_key: payload.idempotencyKey ?? null
+      });
+    },
+    async collectProductionJob(worldId, ownerId, jobId, revision, ticks, parks) {
+      return request('/rest/v1/rpc/live_collect_production_job', serverHeaders, {
+        p_world: worldId,
+        p_owner: ownerId,
+        p_job: jobId,
+        p_revision: revision,
+        p_ticks: ticks,
+        p_parks: parks
       });
     },
     async list(token) {

@@ -2531,3 +2531,357 @@ def test_dino_live_industry_profile_and_shipment_origin(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_warehouses_and_production_panels(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createWarehousesPanel } = await import('./src/live/warehouses-ui.mjs');
+            const { createProductionPanel } = await import('./src/live/production-ui.mjs');
+            window.warehouseActions = [];
+            window.productionActions = [];
+            window.warehouseUpdates = 0;
+            window.shipmentCreatedCalls = 0;
+            window.productionUpdates = 0;
+
+            const whId = '50000000-0000-4000-8000-000000000001';
+            const carrierSvcId = '50000000-0000-4000-8000-000000000099';
+            const otherLotId = '50000000-0000-4000-8000-000000000010';
+            const myLotId = '50000000-0000-4000-8000-000000000020';
+
+            const whState = {
+                warehouses: [
+                    {
+                        id: whId, name: 'World Exchange Vault', warehouseType: 'exchange', isExchange: true,
+                        custodianId: null, custodian: 'Exchange', location: { region: 'central' },
+                        handlingFee: 5, capacity: 50, usedCapacity: 4, availableCapacity: 46, mine: false, active: true
+                    },
+                    {
+                        id: '50000000-0000-4000-8000-000000000002', name: 'Morrison Cold Hub', warehouseType: 'cold_chain', isExchange: false,
+                        custodianId: 'cust-1', custodian: 'Logistics Co', location: { region: 'northwest' },
+                        handlingFee: 12, capacity: 24, usedCapacity: 2, availableCapacity: 22, mine: false, active: true
+                    }
+                ],
+                lots: [
+                    {
+                        id: otherLotId, warehouseId: whId, warehouseName: 'World Exchange Vault',
+                        assetKind: 'lab_reagents', metadata: { commodity: 'lab_reagents' }, quantity: 5,
+                        ownerId: 'seller-1', owner: 'Chemist Co', custodianId: null, custodian: 'Exchange',
+                        location: { warehouseId: whId, warehouseName: 'World Exchange Vault', region: 'central' },
+                        unitPrice: 50, forSale: true, status: 'listed', mine: false, canBuy: true, canWithdraw: false
+                    }
+                ],
+                mySamples: [{ id: 301, site: 'morrison', grade: 3, day: 1, degraded: false }],
+                commodities: { lab_reagents: 4 },
+                carrierServices: [
+                    {
+                        id: carrierSvcId, carrierId: 'carrier-1', carrierName: 'Express Dino Freight',
+                        assetKind: 'amber', speedTier: 'express', baseCharge: 25, ratePer100Km: 12, active: true
+                    }
+                ]
+            };
+
+            const prodState = {
+                collaborationPreset: 'cooperative',
+                commodities: { lab_reagents: 4 },
+                facilities: [
+                    { id: 12, type: 'live_cold_store', name: 'Cold-chain warehouse #12', connected: true, powered: true, online: true, commercial: true },
+                    { id: 15, type: 'research_lab', name: 'Research laboratory #15', connected: true, powered: true, online: true, commercial: false }
+                ],
+                recipes: [
+                    {
+                        id: 'lab_reagents', name: 'Laboratory Reagents', outputCommodity: 'lab_reagents',
+                        eligibleFacilities: ['research_lab', 'live_cold_store'],
+                        baseQuote: { inputCost: 140, outputQuantity: 4, unitCost: 35, durationMinutes: 5, specialized: false }
+                    }
+                ],
+                jobs: []
+            };
+
+            const mockApi = {
+                warehouses: async () => structuredClone(whState),
+                warehouseCommand: async (_worldId, action) => {
+                    window.warehouseActions.push(action);
+                    if (action.type === 'deposit') {
+                        whState.lots.push({
+                            id: myLotId, warehouseId: action.warehouseId, warehouseName: 'World Exchange Vault',
+                            assetKind: 'amber', metadata: { id: action.sampleId, site: 'morrison', grade: 3, degraded: false },
+                            quantity: 1, ownerId: 'me', owner: 'My Park', custodianId: null, custodian: 'Exchange',
+                            location: { warehouseId: action.warehouseId, warehouseName: 'World Exchange Vault', region: 'central' },
+                            unitPrice: null, forSale: false, status: 'stored', mine: true, canBuy: false, canWithdraw: true
+                        });
+                    }
+                    if (action.type === 'listLot') {
+                        const lot = whState.lots.find(l => l.id === action.lotId);
+                        lot.unitPrice = action.askingUnitPrice;
+                        lot.forSale = action.askingUnitPrice !== null;
+                        lot.status = lot.forSale ? 'listed' : 'stored';
+                    }
+                    if (action.type === 'buyLot') {
+                        const lot = whState.lots.find(l => l.id === action.lotId);
+                        lot.quantity -= action.quantity;
+                    }
+                    if (action.type === 'withdraw') {
+                        const lot = whState.lots.find(l => l.id === action.lotId);
+                        lot.status = 'withdrawing';
+                        lot.canWithdraw = false;
+                        return { shipmentId: 'sh-wh-1' };
+                    }
+                    return { ok: true };
+                },
+                production: async () => structuredClone(prodState),
+                productionCommand: async (_worldId, action) => {
+                    window.productionActions.push(action);
+                    if (action.type === 'start') {
+                        prodState.jobs.push({
+                            id: 'job-prod-1', recipeId: action.recipeId, facilityId: action.facilityId,
+                            outputCommodity: 'lab_reagents', outputQuantity: 6, inputCost: 119,
+                            specialized: true, readyToCollect: true, status: 'ready',
+                            completesAt: new Date().toISOString(), collectedAt: null
+                        });
+                    }
+                    if (action.type === 'collect') {
+                        const job = prodState.jobs.find(j => j.id === action.jobId);
+                        job.readyToCollect = false;
+                        job.status = 'collected';
+                        job.collectedAt = new Date().toISOString();
+                        prodState.commodities.lab_reagents = 10;
+                    }
+                    return { ok: true };
+                }
+            };
+
+            const warehouses = createWarehousesPanel({
+                root: document.getElementById('warehouses-panel'),
+                api: mockApi,
+                onUpdate: () => { window.warehouseUpdates += 1; },
+                onShipmentCreated: () => { window.shipmentCreatedCalls += 1; }
+            });
+            const production = createProductionPanel({
+                root: document.getElementById('production-panel'),
+                api: mockApi,
+                onUpdate: () => { window.productionUpdates += 1; }
+            });
+
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#warehouses-panel').open = true;
+            document.querySelector('#production-panel').open = true;
+            await warehouses.refresh('world-1');
+            await production.refresh('world-1');
+        }""")
+
+        wh = page.locator("#warehouses-panel")
+        wh.get_by_text("World Exchange Vault", exact=True).wait_for()
+        wh.get_by_text("Owner: Chemist Co", exact=True).wait_for()
+        wh.get_by_text("Custodian: World Exchange", exact=True).wait_for()
+        wh.get_by_text("Location: World Exchange Vault (central)", exact=True).wait_for()
+
+        # 1. Buy 2 units of other player's listed reagents in custody (2*50 = 100, 2% fee = 2, total = 102)
+        other_lot = wh.locator("li").filter(has_text="Owner: Chemist Co")
+        other_lot.get_by_label("Buy quantity").fill("2")
+        other_lot.get_by_text("Item subtotal: £100 · 2% fee: £2 · Total cost: £102", exact=True).wait_for()
+        other_lot.get_by_role("button", name="Buy in custody (no shipping)").click()
+        page.wait_for_function("window.warehouseActions.length === 1")
+
+        # 2. Deposit amber sample, list it, unlist it, and withdraw with competitive carrier
+        wh.get_by_label("Asset kind").select_option("amber")
+        wh.get_by_label("Select amber sample").select_option("301")
+        wh.get_by_role("button", name="Deposit to custody").click()
+        page.wait_for_function("window.warehouseActions.length === 2")
+
+        my_lot = wh.locator("li").filter(has_text="Owner: My Park")
+        my_lot.get_by_label("Asking unit price (£)").fill("175")
+        my_lot.get_by_role("button", name="List for sale").click()
+        page.wait_for_function("window.warehouseActions.length === 3")
+
+        my_lot.get_by_role("button", name="Unlist").click()
+        page.wait_for_function("window.warehouseActions.length === 4")
+
+        my_lot.get_by_label("Carrier service").select_option("50000000-0000-4000-8000-000000000099")
+        my_lot.get_by_role("button", name="Withdraw").click()
+        page.wait_for_function("window.warehouseActions.length === 5")
+
+        # 3. Production: start batch on specialized cold store, then collect output
+        prod = page.locator("#production-panel")
+        prod.get_by_text("Collaboration preset: cooperative", exact=True).wait_for()
+        prod.get_by_text("Lab reagents: 4", exact=True).wait_for()
+        prod.get_by_text("£119", exact=True).wait_for()
+        prod.get_by_text("6 reagents", exact=True).wait_for()
+        prod.get_by_role("button", name="Start batch").click()
+        page.wait_for_function("window.productionActions.length === 1")
+
+        prod.get_by_role("button", name="Collect output").click()
+        page.wait_for_function("window.productionActions.length === 2")
+        prod.get_by_text("Lab reagents: 10", exact=True).wait_for()
+
+        wh_actions = page.evaluate("window.warehouseActions")
+        assert wh_actions == [
+            {"type": "buyLot", "lotId": "50000000-0000-4000-8000-000000000010", "quantity": 2},
+            {"type": "deposit", "warehouseId": "50000000-0000-4000-8000-000000000001", "assetKind": "amber", "sampleId": 301},
+            {"type": "listLot", "lotId": "50000000-0000-4000-8000-000000000020", "askingUnitPrice": 175},
+            {"type": "listLot", "lotId": "50000000-0000-4000-8000-000000000020", "askingUnitPrice": None},
+            {"type": "withdraw", "lotId": "50000000-0000-4000-8000-000000000020", "quantity": 1, "carrierServiceId": "50000000-0000-4000-8000-000000000099"},
+        ]
+        assert page.evaluate("window.shipmentCreatedCalls") == 1
+        assert page.evaluate("window.warehouseUpdates") == 5
+
+        prod_actions = page.evaluate("window.productionActions")
+        assert len(prod_actions) == 2
+        assert prod_actions[0]["type"] == "start"
+        assert prod_actions[0]["recipeId"] == "lab_reagents"
+        assert prod_actions[0]["facilityId"] == 12
+        assert isinstance(prod_actions[0]["idempotencyKey"], str) and len(prod_actions[0]["idempotencyKey"]) > 0
+        assert prod_actions[1] == {"type": "collect", "jobId": "job-prod-1"}
+        assert page.evaluate("window.productionUpdates") == 2
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_freight_services_and_reagent_research(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createFreightServicesPanel } = await import('./src/live/freight-services-ui.mjs');
+            const { createResearchPanel } = await import('./src/live/research-ui.mjs');
+            const { createShipmentPanel } = await import('./src/live/shipments-ui.mjs');
+            window.freightActions = [];
+            window.researchActions = [];
+            window.freightBookedCalls = 0;
+
+            const svcId = '60000000-0000-4000-8000-000000000001';
+            const shId = '60000000-0000-4000-8000-000000000010';
+            const freightState = {
+                services: [
+                    {
+                        id: svcId, carrierId: 'carrier-2', carrierName: 'Apex Express Hauling',
+                        assetKind: 'amber', speedTier: 'express', baseCharge: 30, ratePer100Km: 18,
+                        active: true, mine: false, availableVehicles: 2, reliability: 0.88, resolvedCount: 6
+                    }
+                ],
+                myServices: [],
+                reliability: { 'carrier-2': 0.88 },
+                activeShipments: [
+                    {
+                        id: shId, kind: 'amber', from: 'Morrison Dig', to: 'My Park', km: 200,
+                        comparison: {
+                            km: 200,
+                            assetKind: 'amber',
+                            npcFallback: { carrierName: 'NPC Freight', isNpc: true, price: 35, deliveryMinutes: 4, speedTier: 'standard' },
+                            quotes: [
+                                {
+                                    serviceId: svcId, carrierId: 'carrier-2', carrierName: 'Apex Express Hauling',
+                                    price: 66, deliveryMinutes: 2, speedTier: 'express', reliability: 0.88, resolvedCount: 6
+                                }
+                            ]
+                        }
+                    }
+                ]
+            };
+
+            const freight = createFreightServicesPanel({
+                root: document.getElementById('freight-panel'),
+                api: {
+                    freightServices: async () => structuredClone(freightState),
+                    freightCommand: async (_worldId, action) => {
+                        window.freightActions.push(action);
+                        if (action.type === 'upsertService') {
+                            freightState.services.push({
+                                id: '60000000-0000-4000-8000-000000000002',
+                                carrierId: 'me', carrierName: 'My Park',
+                                assetKind: action.assetKind, speedTier: action.speedTier,
+                                baseCharge: action.baseCharge, ratePer100Km: action.ratePer100Km,
+                                active: action.active, mine: true, availableVehicles: 1, reliability: 0.5, resolvedCount: 0
+                            });
+                        }
+                        if (action.type === 'bookService') {
+                            freightState.activeShipments = [];
+                        }
+                        return { ok: true };
+                    }
+                },
+                onUpdate: () => {},
+                onBooked: () => { window.freightBookedCalls += 1; }
+            });
+
+            const research = createResearchPanel(a => window.researchActions.push(a));
+            const shipments = createShipmentPanel({
+                run: fn => fn(), getWorld: () => 'world-1', getTile: () => null, applySnapshot: () => {}, status: () => {},
+                api: {
+                    shipments: async () => [
+                        {
+                            id: 'sh-wd-1', kind: 'amber', from: 'World Exchange', to: 'My Park',
+                            price: 0, fee: 66, km: 200, arrival: new Date().toISOString(), status: 'in transit',
+                            carrier: 'Apex Express Hauling', carrierSpeedTier: 'express', reward: 33,
+                            sourceKind: 'warehouse_withdrawal', canCollect: false, canCarry: false, canPay: false, role: 'buyer'
+                        }
+                    ]
+                }
+            });
+
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#freight-panel').open = true;
+            document.querySelector('#shipments-panel').open = true;
+            await freight.refresh('world-1');
+            await shipments.refresh();
+
+            research.update({
+                commodities: { lab_reagents: 3 },
+                research: {
+                    summary: { labOnline: true, freeScientists: 1, scientists: 1, samples: 1, sampleCap: 10, funding: 500 },
+                    commodities: { lab_reagents: 3 },
+                    sites: [{ id: 'morrison', name: 'Morrison', unlocked: true }],
+                    equipment: [{ id: 'bench', name: 'Bench', level: 0, max: 3, next: { cost: 100 } }],
+                    traits: [{ id: 'docile', name: 'Docile' }],
+                    species: [{ id: 'dryosaurus', name: 'Dryosaurus' }]
+                },
+                ownPark: { s: { research: { market: [], samples: [{ id: 7, site: 'morrison', grade: 2 }], genomes: { dryosaurus: 60 }, jobs: [], candidates: [] } } }
+            });
+        }""")
+
+        fr = page.locator("#freight-panel")
+        fr.get_by_text("Freight reliability: R 88% (n=6)", exact=True).wait_for()
+        fr.get_by_text("NPC Freight (Fallback)", exact=True).wait_for()
+
+        # 1. Publish standing tariff
+        fr.get_by_label("Asset kind").select_option("egg")
+        fr.get_by_label("Speed tier").select_option("express")
+        fr.get_by_label("Base charge (£)").fill("45")
+        fr.get_by_label("Rate per 100 km (£)").fill("20")
+        fr.get_by_role("button", name="Publish tariff").click()
+        page.wait_for_function("window.freightActions.length === 1")
+
+        # 2. Book express carrier for unassigned shipment
+        fr.get_by_role("button", name="Book carrier").click()
+        page.wait_for_function("window.freightActions.length === 2")
+        assert page.evaluate("window.freightBookedCalls") == 1
+        assert page.evaluate("window.freightActions") == [
+            {"type": "upsertService", "assetKind": "egg", "speedTier": "express", "baseCharge": 45, "ratePer100Km": 20, "active": True},
+            {"type": "bookService", "shipmentId": "60000000-0000-4000-8000-000000000010", "serviceId": "60000000-0000-4000-8000-000000000001"},
+        ]
+
+        # 3. Verify research reagent display and useReagent checkbox
+        res = page.locator("#research-panel")
+        assert "Lab reagents: 3" in res.locator("#research-summary").inner_text()
+        res.locator("#research-action").select_option("researchExtract")
+        res.locator("#research-item").select_option("7")
+        res.get_by_label("Use 1 player lab reagent (-50% cash, +5% efficiency)").check()
+        res.get_by_role("button", name="Run research action").click()
+        assert page.evaluate("window.researchActions") == [{"type": "researchExtract", "sampleId": 7, "useReagent": True}]
+
+        # 4. Verify shipment warehouse_withdrawal label and Express badge
+        ship = page.locator("#shipment-list")
+        ship.get_by_text("Warehouse withdrawal", exact=True).wait_for()
+        ship.get_by_text("Express", exact=True).wait_for()
+        assert not errors, errors
+    finally:
+        context.close()

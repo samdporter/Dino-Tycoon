@@ -7,13 +7,14 @@ const {terms:consortiumTerms,stageImport}=require('./consortium.cjs');
 const {terms:patentTerms,checkSplice,stageLicence}=require('./patents.cjs');
 const {loanTerms}=require('./loans.cjs');
 const {companyTerms}=require('./companies.cjs');
-const {worldMap,freightQuote,location}=require('./geography.cjs');
+const {worldMap,freightQuote,location,distance}=require('./geography.cjs');
 const visits=require('./visits.cjs');
 const industry=require('./industry.cjs');
 const {quote:shippingQuote,stageDispatch,stageCollection,shipmentView}=require('./shipments.cjs');
 const {
   validateOrderTerms,
   validateIdempotencyKey,
+  reserveEscrowAmount,
   stageCreateOrder,
   stageFillOrder,
   stageCancelOrder,
@@ -32,12 +33,66 @@ const {
   stageDeliverObligation,
   computeReputation
 } = require('./supply-agreements.cjs');
+const {
+  validateRegisterWarehouse,
+  stageDeposit,
+  stageBuyWarehouseLot,
+  stageWithdrawLot,
+  warehouseView
+} = require('./warehouses.cjs');
+const {
+  validateServiceTerms,
+  quoteService,
+  independentOperatingCost,
+  carrierReliability,
+  compareCarrierQuotes
+} = require('./freight-services.cjs');
+const {
+  stageStartProduction,
+  stageCollectProduction,
+  productionView
+} = require('./production.cjs');
 const { summarizeEconomy } = require('./economy-ledger.cjs');
 const offerIdPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 const buildParksMap = (w, overrides = new Map()) => Object.fromEntries(
   [...w.parks].map(([key, p]) => [key, JSON.parse((overrides.get(key) || p.engine).checkpoint())])
 );
+
+const normalizeLot = lot => ({
+  ...lot,
+  unit_price: lot.unit_price ?? lot.unitPrice ?? lot.asking_unit_price ?? null
+});
+
+const enrichWarehouses = (warehouses = [], lots = []) => {
+  const usedByWarehouse = new Map();
+  for (const lot of lots) {
+    if (!lot.status || lot.status === 'stored' || lot.status === 'listed') {
+      usedByWarehouse.set(lot.warehouse_id, (usedByWarehouse.get(lot.warehouse_id) || 0) + (lot.quantity ?? 1));
+    }
+  }
+  return warehouses.map(wh => ({
+    ...wh,
+    used_capacity: wh.used_capacity ?? wh.usedCapacity ?? (usedByWarehouse.get(wh.id) || 0)
+  }));
+};
+
+const normalizeProductionJob = (job, facilities = [], nowMs = Date.now()) => {
+  const facilityId = job.facility_id ?? job.facilityId ?? job.facility_object_id;
+  const collectedAt = job.collected_at ?? job.collectedAt ?? (
+    job.status === 'completed' ? (job.completed_at ?? new Date(nowMs).toISOString()) : null
+  );
+  const facility = facilities.find(f => f.id === facilityId);
+  const specialized = job.specialized !== undefined
+    ? Boolean(job.specialized)
+    : Boolean(facility && (facility.commercial || facility.type === 'live_cold_store'));
+  return {
+    ...job,
+    facility_id: facilityId,
+    collected_at: collectedAt,
+    specialized
+  };
+};
 
 const normalizeObligationForStats = ob => ({
   ...ob,
@@ -186,6 +241,7 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       } catch (error) { worlds.delete(id); throw error; }
     }
     w.commercial=row.commercial||{};
+    w.collaborationPreset=row.collaboration_preset||'cooperative';
     w.economicNow=Date.parse(row.economic_now)||Date.now();
     w.lastActive = now();
     advance(w);
@@ -1268,6 +1324,526 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           activity,
           directory: industry.businessDirectory(w, actor, industryById, repById)
         };
+      });
+    },
+    async warehouses(token, id) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        if (store.ensureExchangeWarehouse) {
+          await store.ensureExchangeWarehouse(id, actor);
+        }
+        const [rawWarehouses, rawLots, sellOffers, proposals, rawServices] = await Promise.all([
+          store.listWarehouses ? store.listWarehouses(id) : [],
+          store.listInventoryLots ? store.listInventoryLots(id) : [],
+          store.listOffers ? store.listOffers(id) : [],
+          store.listProposals ? store.listProposals(id, actor) : [],
+          store.listCarrierServices ? store.listCarrierServices(id) : []
+        ]);
+        const lots = rawLots.map(normalizeLot);
+        const warehouses = enrichWarehouses(rawWarehouses, lots);
+        const visibleLots = lots.filter(l => {
+          const status = l.status || ((l.for_sale ?? l.forSale ?? (l.unit_price != null && l.unit_price > 0)) ? 'listed' : 'stored');
+          return status !== 'stored' || l.owner_id === actor;
+        });
+        const whView = warehouseView(warehouses, visibleLots, w.parks, actor);
+        const parkState = JSON.parse(w.parks.get(actor).engine.checkpoint()).s || {};
+        const carrierServices = rawServices
+          .filter(svc => svc.active !== false)
+          .map(svc => {
+            const carrierId = svc.carrier_id ?? svc.carrierId;
+            return {
+              id: svc.id,
+              carrierId,
+              carrierName: w.parks.get(carrierId)?.name || 'Former member',
+              assetKind: svc.asset_kind ?? svc.assetKind,
+              speedTier: svc.speed_tier ?? svc.speedTier,
+              baseCharge: svc.base_charge ?? svc.baseCharge,
+              ratePer100Km: svc.rate_per_100km ?? svc.ratePer100Km,
+              active: svc.active !== false
+            };
+          });
+        return {
+          ...whView,
+          mySamples: availableAmberSamples(w, actor, sellOffers, proposals),
+          commodities: parkState.liveCommodities || {},
+          carrierServices
+        };
+      });
+    },
+    async warehouseCommand(token, id, input) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        if (!input || typeof input !== 'object' || Array.isArray(input) ||
+            !['register', 'deposit', 'listLot', 'buyLot', 'withdraw'].includes(input.type)) {
+          throw new LobbyError(400, 'Invalid warehouse action');
+        }
+        await save(w);
+        if (input.type === 'register') {
+          const actorPark = w.parks.get(actor).engine;
+          const terms = validateRegisterWarehouse(input, actorPark.industry?.(), location(id, actor).region);
+          try {
+            const warehouseId = await store.registerWarehouse(id, actor, terms);
+            if (!warehouseId) throw new LobbyError(409, 'Warehouse registration rejected. Check facility capacity and terms.');
+            worlds.delete(id);
+            return { warehouseId, ...view(await open(id, actor), actor) };
+          } catch (error) { worlds.delete(id); throw error; }
+        }
+        if (input.type === 'deposit') {
+          if (typeof input.warehouseId !== 'string' || !offerIdPattern.test(input.warehouseId)) {
+            throw new LobbyError(400, 'Invalid warehouse ID');
+          }
+          const rawWh = store.getWarehouse
+            ? await store.getWarehouse(id, input.warehouseId)
+            : (await store.listWarehouses(id)).find(wh => wh.id === input.warehouseId);
+          if (!rawWh) throw new LobbyError(404, 'Warehouse not found');
+          const rawLots = store.listInventoryLots ? await store.listInventoryLots(id) : [];
+          const [enrichedWh] = enrichWarehouses([rawWh], rawLots);
+          if (input.assetKind === 'amber' && Number.isSafeInteger(input.sampleId) && input.sampleId > 0) {
+            let locked = false;
+            if (store.listActiveAmberLocks) {
+              locked = (await store.listActiveAmberLocks(id, actor)).some(sid => Number(sid) === input.sampleId);
+            } else if (store.isAmberLocked) {
+              locked = await store.isAmberLocked(id, actor, input.sampleId);
+            }
+            if (locked) throw new LobbyError(409, 'Sample is listed or reserved in an active trade');
+          }
+          const custodianId = enrichedWh.custodian_id ?? enrichedWh.custodianId ?? null;
+          if (custodianId && !w.parks.has(custodianId)) {
+            throw new LobbyError(409, 'Warehouse custodian is no longer in this world');
+          }
+          const staged = stageDeposit({
+            actorPark: w.parks.get(actor).engine,
+            custodianPark: custodianId ? w.parks.get(custodianId).engine : null,
+            warehouse: enrichedWh,
+            assetKind: input.assetKind,
+            sampleId: input.sampleId,
+            quantity: input.quantity,
+            actorId: actor,
+            makePark
+          });
+          const overrides = new Map([[actor, staged.actor]]);
+          if (staged.custodian && custodianId) overrides.set(custodianId, staged.custodian);
+          const parks = buildParksMap(w, overrides);
+          try {
+            const lotId = await store.warehouseDeposit(id, actor, enrichedWh.id, w.revision, w.ticks, parks, {
+              assetKind: input.assetKind,
+              sampleId: input.assetKind === 'amber' ? input.sampleId : null,
+              quantity: staged.quantity
+            });
+            if (!lotId) throw new LobbyError(409, 'Warehouse deposit rejected. Check capacity, stock, and funds.');
+            worlds.delete(id);
+            return { lotId, ...view(await open(id, actor), actor) };
+          } catch (error) { worlds.delete(id); throw error; }
+        }
+        if (typeof input.lotId !== 'string' || !offerIdPattern.test(input.lotId)) {
+          throw new LobbyError(400, 'Invalid lot ID');
+        }
+        const rawLot = store.getInventoryLot
+          ? await store.getInventoryLot(id, input.lotId)
+          : (await store.listInventoryLots(id)).find(l => l.id === input.lotId);
+        if (!rawLot) throw new LobbyError(404, 'Inventory lot not found');
+        const lot = normalizeLot(rawLot);
+        if (input.type === 'listLot') {
+          if (lot.owner_id !== actor) throw new LobbyError(403, 'Only the lot owner can list this inventory');
+          if (!['stored', 'listed'].includes(lot.status)) throw new LobbyError(409, 'Inventory lot is no longer in storage');
+          const price = input.askingUnitPrice !== undefined ? input.askingUnitPrice : input.unitPrice;
+          if (price !== null && (!Number.isSafeInteger(price) || price < 1 || price > 100000)) {
+            throw new LobbyError(400, 'Asking unit price must be null or an integer between 1 and 100000');
+          }
+          try {
+            const ok = await store.warehouseListLot(id, actor, lot.id, price);
+            if (!ok) throw new LobbyError(409, 'Could not update warehouse lot listing');
+            worlds.delete(id);
+            return { lotId: lot.id, askingUnitPrice: price, ...view(await open(id, actor), actor) };
+          } catch (error) { worlds.delete(id); throw error; }
+        }
+        if (input.type === 'buyLot') {
+          if (!w.parks.has(lot.owner_id)) throw new LobbyError(409, 'Seller is no longer in this world');
+          const qty = input.quantity === undefined && lot.asset_kind === 'amber' ? 1 : input.quantity;
+          const staged = stageBuyWarehouseLot({
+            buyerPark: w.parks.get(actor).engine,
+            sellerPark: w.parks.get(lot.owner_id).engine,
+            lot,
+            quantity: qty,
+            buyerId: actor,
+            makePark
+          });
+          const parks = buildParksMap(w, new Map([[actor, staged.buyer], [lot.owner_id, staged.seller]]));
+          try {
+            const newLotId = await store.warehouseBuyLot(id, actor, lot.id, qty, w.revision, w.ticks, parks);
+            if (!newLotId) throw new LobbyError(409, 'Warehouse purchase rejected. Refresh warehouse inventory.');
+            worlds.delete(id);
+            return {
+              lotId: newLotId,
+              subtotal: staged.subtotal,
+              commercialFee: staged.commercialFee,
+              ...view(await open(id, actor), actor)
+            };
+          } catch (error) { worlds.delete(id); throw error; }
+        }
+        // input.type === 'withdraw'
+        if (lot.owner_id !== actor) throw new LobbyError(403, 'Only the lot owner can withdraw this inventory');
+        if (lot.status !== 'stored') throw new LobbyError(409, 'Unlist the lot before withdrawing from custody');
+        if (input.carrierServiceId !== undefined && input.carrierServiceId !== null &&
+            (typeof input.carrierServiceId !== 'string' || !offerIdPattern.test(input.carrierServiceId))) {
+          throw new LobbyError(400, 'Invalid carrier service ID');
+        }
+        const warehouse = store.getWarehouse
+          ? await store.getWarehouse(id, lot.warehouse_id)
+          : (await store.listWarehouses(id)).find(wh => wh.id === lot.warehouse_id);
+        if (!warehouse) throw new LobbyError(404, 'Warehouse not found');
+        const custodianId = warehouse.custodian_id ?? warehouse.custodianId ?? null;
+        const custodianInWorld = Boolean(custodianId && w.parks.has(custodianId));
+        const originLoc = custodianId ? location(id, custodianId) : { x: 500, y: 500, region: 'central' };
+        const km = distance(originLoc, location(id, actor));
+        const shKind = lot.asset_kind === 'amber' ? 'amber' : 'commodity';
+        let freightFee;
+        let carrierCost = 0;
+        let carrierServiceId = null;
+        let carrierPark = null;
+        let carrierId = null;
+        if (input.carrierServiceId) {
+          const svc = store.getCarrierService
+            ? await store.getCarrierService(id, input.carrierServiceId)
+            : (await store.listCarrierServices(id)).find(s => s.id === input.carrierServiceId);
+          if (!svc || svc.active === false) throw new LobbyError(409, 'Carrier service unavailable');
+          if ((svc.asset_kind ?? svc.assetKind) !== shKind) {
+            throw new LobbyError(409, 'Carrier service does not match shipment cargo kind');
+          }
+          carrierId = svc.carrier_id ?? svc.carrierId;
+          if (carrierId === actor || (custodianId && carrierId === custodianId)) {
+            throw new LobbyError(409, 'Carrier cannot be the lot owner or warehouse custodian');
+          }
+          if (!w.parks.has(carrierId)) throw new LobbyError(409, 'Carrier is no longer in this world');
+          carrierPark = w.parks.get(carrierId).engine;
+          const carrierInd = carrierPark.industry?.();
+          if (!carrierInd || !(carrierInd.capacity > 0)) {
+            throw new LobbyError(409, 'Selected carrier has no active freight capacity');
+          }
+          const activeCount = store.countActiveCarriage
+            ? await store.countActiveCarriage(id, carrierId, new Date(w.economicNow).toISOString())
+            : 0;
+          if (activeCount >= carrierInd.capacity) {
+            throw new LobbyError(409, 'Selected carrier has no available vehicles');
+          }
+          freightFee = quoteService(svc, km).quotedFee;
+          carrierCost = independentOperatingCost(shKind, km, svc.speed_tier ?? svc.speedTier);
+          carrierServiceId = svc.id;
+        } else {
+          freightFee = shKind === 'amber' ? (15 + Math.ceil(km / 20)) : (25 + Math.ceil(km / 15));
+        }
+        if (input.freightFee !== undefined && input.freightFee !== null && input.freightFee !== freightFee) {
+          throw new LobbyError(409, 'Freight quote changed. Refresh warehouse rates.');
+        }
+        const qty = lot.asset_kind === 'amber'
+          ? (input.quantity === undefined ? 1 : input.quantity)
+          : (input.quantity === undefined ? lot.quantity : input.quantity);
+        const staged = stageWithdrawLot({
+          ownerPark: w.parks.get(actor).engine,
+          custodianPark: custodianInWorld ? w.parks.get(custodianId).engine : null,
+          carrierPark,
+          warehouse,
+          lot,
+          quantity: qty,
+          freightFee,
+          carrierCost,
+          ownerId: actor,
+          makePark
+        });
+        const overrides = new Map([[actor, staged.owner]]);
+        if (staged.custodian && custodianInWorld) overrides.set(custodianId, staged.custodian);
+        if (staged.carrier && carrierId) overrides.set(carrierId, staged.carrier);
+        const parks = buildParksMap(w, overrides);
+        try {
+          const shipmentId = await store.warehouseWithdraw(id, actor, lot.id, qty, w.revision, w.ticks, parks, {
+            freightFee,
+            km,
+            carrierServiceId,
+            carrierCost: carrierServiceId ? carrierCost : null
+          });
+          if (!shipmentId) throw new LobbyError(409, 'Warehouse withdrawal rejected. Refresh inventory and carrier quotes.');
+          worlds.delete(id);
+          return { shipmentId, freightFee, km, ...view(await open(id, actor), actor) };
+        } catch (error) { worlds.delete(id); throw error; }
+      });
+    },
+    async freightServices(token, id) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        const nowIso = new Date(w.economicNow).toISOString();
+        const [rawServices, shipments] = await Promise.all([
+          store.listCarrierServices ? store.listCarrierServices(id) : [],
+          store.listShipments ? store.listShipments(id, actor, nowIso) : []
+        ]);
+        const industryById = new Map([...w.parks].map(([mid, park]) => [mid, park.engine.industry?.()]));
+        const carrierIds = [...new Set(rawServices.map(s => s.carrier_id ?? s.carrierId).filter(Boolean))];
+        const activeCountsById = new Map();
+        if (store.countActiveCarriage) {
+          await Promise.all(carrierIds.map(async cid => {
+            activeCountsById.set(cid, await store.countActiveCarriage(id, cid, nowIso));
+          }));
+        } else {
+          for (const sh of shipments) {
+            const cid = sh.carrier_id ?? sh.carrierId;
+            if (cid && Date.parse(sh.arrives_at) > w.economicNow) {
+              activeCountsById.set(cid, (activeCountsById.get(cid) || 0) + 1);
+            }
+          }
+        }
+        const reliability = {};
+        for (const cid of carrierIds) {
+          reliability[cid] = carrierReliability(shipments, cid, w.economicNow);
+        }
+        const projectService = svc => {
+          const carrierId = svc.carrier_id ?? svc.carrierId;
+          const ind = industryById.get(carrierId);
+          const activeCount = activeCountsById.get(carrierId) ?? 0;
+          return {
+            id: svc.id,
+            carrierId,
+            carrierName: w.parks.get(carrierId)?.name || 'Former member',
+            assetKind: svc.asset_kind ?? svc.assetKind,
+            speedTier: svc.speed_tier ?? svc.speedTier,
+            baseCharge: svc.base_charge ?? svc.baseCharge,
+            ratePer100Km: svc.rate_per_100km ?? svc.ratePer100Km,
+            active: svc.active !== false,
+            mine: carrierId === actor,
+            availableVehicles: ind ? Math.max(0, (ind.capacity ?? 0) - activeCount) : null,
+            reliability: reliability[carrierId] ?? carrierReliability(shipments, carrierId, w.economicNow),
+            updatedAt: svc.updated_at ?? null
+          };
+        };
+        const services = rawServices.filter(s => s.active !== false).map(projectService);
+        const myServices = rawServices.filter(s => (s.carrier_id ?? s.carrierId) === actor).map(projectService);
+        const activeShipments = shipments
+          .filter(sh => !sh.carrier_id && !sh.collected_at && Date.parse(sh.arrives_at) > w.economicNow)
+          .map(sh => ({
+            ...shipmentView(sh, w.parks, actor, w.economicNow),
+            buyerId: sh.buyer_id,
+            sellerId: sh.seller_id,
+            comparison: compareCarrierQuotes({
+              services: rawServices,
+              shipments,
+              parks: w.parks,
+              worldId: id,
+              fromMemberId: sh.seller_id,
+              toMemberId: sh.buyer_id,
+              assetKind: sh.kind,
+              km: sh.km,
+              industryById,
+              activeCountsById,
+              now: w.economicNow
+            })
+          }));
+        return {
+          services,
+          myServices,
+          reliability,
+          activeShipments
+        };
+      });
+    },
+    async freightCommand(token, id, input) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        if (!input || typeof input !== 'object' || Array.isArray(input) ||
+            !['upsertService', 'bookService'].includes(input.type)) {
+          throw new LobbyError(400, 'Invalid freight command');
+        }
+        await save(w);
+        if (input.type === 'upsertService') {
+          const terms = validateServiceTerms(input, w.parks.get(actor).engine.industry?.());
+          try {
+            const serviceId = await store.upsertCarrierService(id, actor, terms);
+            if (!serviceId) throw new LobbyError(409, 'Carrier service update rejected. Check fleet and facility readiness.');
+            worlds.delete(id);
+            return { serviceId, ...view(await open(id, actor), actor) };
+          } catch (error) { worlds.delete(id); throw error; }
+        }
+        if (typeof input.shipmentId !== 'string' || !offerIdPattern.test(input.shipmentId) ||
+            typeof input.serviceId !== 'string' || !offerIdPattern.test(input.serviceId)) {
+          throw new LobbyError(400, 'Invalid shipment or service ID');
+        }
+        const nowIso = new Date(w.economicNow).toISOString();
+        const shipments = store.listShipments ? await store.listShipments(id, actor, nowIso) : [];
+        const sh = shipments.find(s => s.id === input.shipmentId);
+        if (!sh || sh.carrier_id || sh.collected_at || Date.parse(sh.arrives_at) <= w.economicNow) {
+          throw new LobbyError(409, 'Shipment is not eligible for carrier booking');
+        }
+        const svc = store.getCarrierService
+          ? await store.getCarrierService(id, input.serviceId)
+          : (await store.listCarrierServices(id)).find(s => s.id === input.serviceId);
+        if (!svc || svc.active === false) {
+          throw new LobbyError(409, 'Carrier service is inactive or not found');
+        }
+        if ((svc.asset_kind ?? svc.assetKind) !== sh.kind) {
+          throw new LobbyError(409, 'Carrier service does not match shipment cargo kind');
+        }
+        const carrierId = svc.carrier_id ?? svc.carrierId;
+        if (actor !== sh.buyer_id && actor !== carrierId) {
+          throw new LobbyError(403, 'Only the shipment buyer or carrier can book this service');
+        }
+        if (carrierId === sh.buyer_id || carrierId === sh.seller_id) {
+          throw new LobbyError(409, 'Carrier cannot be the buyer or seller of the shipment');
+        }
+        if (!w.parks.has(carrierId)) throw new LobbyError(409, 'Carrier is no longer in this world');
+        const carrierPark = w.parks.get(carrierId).engine;
+        const carrierInd = carrierPark.industry?.();
+        if (!carrierInd || !(carrierInd.capacity > 0)) {
+          throw new LobbyError(409, 'Carrier lacks an active freight depot and vehicle');
+        }
+        if (sh.kind === 'egg' && !carrierInd.canCarryEgg) {
+          throw new LobbyError(409, 'Carrier lacks a connected, powered cold-chain warehouse for egg freight');
+        }
+        if (sh.kind === 'dinosaur' && !carrierInd.canCarryDinosaur) {
+          throw new LobbyError(409, 'Carrier lacks a connected livestock terminal for dinosaur freight');
+        }
+        const activeCount = store.countActiveCarriage
+          ? await store.countActiveCarriage(id, carrierId, nowIso)
+          : 0;
+        if (activeCount >= carrierInd.capacity) {
+          throw new LobbyError(409, 'All carrier freight vehicles are busy');
+        }
+        const km = Number.isFinite(sh.km) && sh.km > 0
+          ? sh.km
+          : distance(location(id, sh.seller_id), location(id, sh.buyer_id));
+        const { quotedFee } = quoteService(svc, km);
+        const operatingCost = independentOperatingCost(sh.kind, km, svc.speed_tier ?? svc.speedTier);
+        if (input.quotedFee !== undefined && input.quotedFee !== null && input.quotedFee !== quotedFee) {
+          throw new LobbyError(409, 'Freight quote changed. Refresh quotes.');
+        }
+        const feeDelta = Math.max(0, quotedFee - (sh.fee || 0));
+        if (feeDelta > 0 && actor !== sh.buyer_id) {
+          throw new LobbyError(409, 'Only the buyer can authorize an express freight upgrade fee delta');
+        }
+        const stagedCarrier = makePark({ save: carrierPark.checkpoint() });
+        const carrierDebit = reserveEscrowAmount(stagedCarrier, operatingCost);
+        if (!carrierDebit.ok) {
+          throw new LobbyError(409, 'Carrier has insufficient funds for operating costs');
+        }
+        const overrides = new Map([[carrierId, stagedCarrier]]);
+        if (feeDelta > 0) {
+          if (!w.parks.has(sh.buyer_id)) throw new LobbyError(409, 'Buyer is no longer in this world');
+          const stagedBuyer = makePark({ save: w.parks.get(sh.buyer_id).engine.checkpoint() });
+          const buyerDebit = reserveEscrowAmount(stagedBuyer, feeDelta);
+          if (!buyerDebit.ok) {
+            throw new LobbyError(409, 'Buyer has insufficient funds for express freight upgrade');
+          }
+          overrides.set(sh.buyer_id, stagedBuyer);
+        }
+        const parks = buildParksMap(w, overrides);
+        try {
+          const booked = await store.bookCarrierService(
+            id, actor, sh.id, svc.id, w.revision, w.ticks,
+            carrierInd.capacity, quotedFee, operatingCost, parks
+          );
+          if (!booked) throw new LobbyError(409, 'Carrier booking rejected. Refresh freight board.');
+          worlds.delete(id);
+          return { shipmentId: sh.id, serviceId: svc.id, quotedFee, operatingCost, ...view(await open(id, actor), actor) };
+        } catch (error) { worlds.delete(id); throw error; }
+      });
+    },
+    async production(token, id) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        const engine = w.parks.get(actor).engine;
+        const industryView = engine.industry?.();
+        const parkState = JSON.parse(engine.checkpoint()).s || {};
+        const rawJobs = store.listProductionJobs ? await store.listProductionJobs(id, actor) : [];
+        const jobs = rawJobs.map(j => normalizeProductionJob(j, industryView?.facilities, w.economicNow));
+        return productionView({
+          jobs,
+          industryView,
+          parkState,
+          preset: w.collaborationPreset || 'cooperative',
+          now: w.economicNow
+        });
+      });
+    },
+    async productionCommand(token, id, input) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        const w = await open(id, actor);
+        if (!input || typeof input !== 'object' || Array.isArray(input) ||
+            !['start', 'collect'].includes(input.type)) {
+          throw new LobbyError(400, 'Invalid production action');
+        }
+        await save(w);
+        const engine = w.parks.get(actor).engine;
+        const industryView = engine.industry?.();
+        if (input.type === 'start') {
+          const idempotencyKey = validateIdempotencyKey(input.idempotencyKey);
+          const existingJobs = store.listProductionJobs ? await store.listProductionJobs(id, actor) : [];
+          if (idempotencyKey) {
+            const existing = existingJobs.find(j => j.idempotency_key === idempotencyKey);
+            if (existing) {
+              return { jobId: existing.id, ...view(w, actor) };
+            }
+          }
+          if (existingJobs.some(j => (j.facility_object_id ?? j.facility_id ?? j.facilityId) === input.facilityId && j.status === 'running')) {
+            throw new LobbyError(409, 'This facility already has a production job in progress');
+          }
+          const staged = stageStartProduction({
+            ownerPark: engine,
+            facilityId: input.facilityId,
+            recipeId: input.recipeId,
+            industryView,
+            preset: w.collaborationPreset || 'cooperative',
+            makePark
+          });
+          const parks = buildParksMap(w, new Map([[actor, staged.owner]]));
+          try {
+            const jobId = await store.startProductionJob(id, actor, w.revision, w.ticks, parks, {
+              recipeId: staged.quote.recipeId,
+              facilityId: input.facilityId,
+              inputCost: staged.quote.inputCost,
+              outputQuantity: staged.quote.outputQuantity,
+              durationMinutes: staged.quote.durationMinutes,
+              idempotencyKey
+            });
+            if (!jobId) throw new LobbyError(409, 'Production job rejected. Check facility readiness and funds.');
+            worlds.delete(id);
+            return { jobId, quote: staged.quote, ...view(await open(id, actor), actor) };
+          } catch (error) { worlds.delete(id); throw error; }
+        }
+        if (typeof input.jobId !== 'string' || !offerIdPattern.test(input.jobId)) {
+          throw new LobbyError(400, 'Invalid production job ID');
+        }
+        const rawJob = store.getProductionJob
+          ? await store.getProductionJob(id, actor, input.jobId)
+          : (await store.listProductionJobs(id, actor)).find(j => j.id === input.jobId);
+        if (!rawJob) throw new LobbyError(404, 'Production job not found');
+        if (rawJob.owner_id && rawJob.owner_id !== actor) {
+          throw new LobbyError(403, 'Only the job owner can collect production output');
+        }
+        const normalized = normalizeProductionJob(rawJob, industryView?.facilities, w.economicNow);
+        if (normalized.collected_at || normalized.status === 'completed') {
+          throw new LobbyError(409, 'Production job already collected');
+        }
+        if (normalized.status && normalized.status !== 'running') {
+          throw new LobbyError(409, 'Production job is not running');
+        }
+        const completesMs = Date.parse(normalized.completes_at ?? normalized.completesAt);
+        if (!Number.isFinite(completesMs) || completesMs > w.economicNow) {
+          throw new LobbyError(409, 'Production job is not ready for collection');
+        }
+        const staged = stageCollectProduction({
+          ownerPark: engine,
+          job: normalized,
+          makePark
+        });
+        const parks = buildParksMap(w, new Map([[actor, staged.owner]]));
+        try {
+          const collected = await store.collectProductionJob(id, actor, rawJob.id, w.revision, w.ticks, parks);
+          if (!collected) throw new LobbyError(409, 'Production collection rejected. Refresh production jobs.');
+          worlds.delete(id);
+          return { jobId: rawJob.id, newStock: staged.newStock, ...view(await open(id, actor), actor) };
+        } catch (error) { worlds.delete(id); throw error; }
       });
     },
     pulse,

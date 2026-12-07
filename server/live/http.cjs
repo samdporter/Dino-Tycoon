@@ -69,13 +69,31 @@ function createServer({ lobby, runtime, allowedOrigin }) {
     const supplyRequest = runtime && supplyRoute && ['GET','POST'].includes(method);
     const economyRoute = /^\/worlds\/([0-9a-f-]{36})\/economy$/i.exec(route);
     const economyRequest = runtime && economyRoute && method === 'GET';
-    if (!exchangeRequest && !proposalRequest && !supplyRequest && !economyRequest && !visitRequest && !shipmentRequest && !companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
+    const warehouseRoute = /^\/worlds\/([0-9a-f-]{36})\/warehouses$/i.exec(route);
+    const warehouseRequest = runtime && warehouseRoute && ['GET','POST'].includes(method);
+    const freightRoute = /^\/worlds\/([0-9a-f-]{36})\/freight$/i.exec(route);
+    const freightRequest = runtime && freightRoute && ['GET','POST'].includes(method);
+    const productionRoute = /^\/worlds\/([0-9a-f-]{36})\/production$/i.exec(route);
+    const productionRequest = runtime && productionRoute && ['GET','POST'].includes(method);
+    if (!warehouseRequest && !freightRequest && !productionRequest && !exchangeRequest && !proposalRequest && !supplyRequest && !economyRequest && !visitRequest && !shipmentRequest && !companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
           (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
       return send(404, { error: 'Not found' });
     }
     try {
       const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization || '')?.[1];
       if (!token) throw new LobbyError(401, 'Sign in first');
+      if (warehouseRequest) {
+        if (method === 'GET') return send(200, await runtime.warehouses(token, warehouseRoute[1]));
+        return send(200, await runtime.warehouseCommand(token, warehouseRoute[1], await readBody(req)));
+      }
+      if (freightRequest) {
+        if (method === 'GET') return send(200, await runtime.freightServices(token, freightRoute[1]));
+        return send(200, await runtime.freightCommand(token, freightRoute[1], await readBody(req)));
+      }
+      if (productionRequest) {
+        if (method === 'GET') return send(200, await runtime.production(token, productionRoute[1]));
+        return send(200, await runtime.productionCommand(token, productionRoute[1], await readBody(req)));
+      }
       if (exchangeRequest) {
         if (method === 'GET') return send(200, await runtime.exchange(token, exchangeRoute[1]));
         return send(200, await runtime.exchangeCommand(token, exchangeRoute[1], await readBody(req)));

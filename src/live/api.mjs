@@ -69,6 +69,12 @@ export function createApi(config, fetchImpl = fetch) {
     proposalCommand: (id, body) => simulation(id, '/proposals', { method: 'POST', body }),
     supply: id => simulation(id, '/supply'),
     supplyCommand: (id, body) => simulation(id, '/supply', { method: 'POST', body }),
-    economy: id => simulation(id, '/economy')
+    economy: id => simulation(id, '/economy'),
+    warehouses: id => simulation(id, '/warehouses'),
+    warehouseCommand: (id, body) => simulation(id, '/warehouses', { method: 'POST', body }),
+    freightServices: id => simulation(id, '/freight'),
+    freightCommand: (id, body) => simulation(id, '/freight', { method: 'POST', body }),
+    production: id => simulation(id, '/production'),
+    productionCommand: (id, body) => simulation(id, '/production', { method: 'POST', body })
   };
 }

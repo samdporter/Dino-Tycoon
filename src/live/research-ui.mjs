@@ -34,11 +34,22 @@ export function createResearchPanel(sendCommand) {
   function refresh() {
     const research = snapshot?.research, state = snapshot?.ownPark?.s?.research;
     $('research-panel').hidden = !research || !state;
-    if (!research || !state) return;
+    if (!research || !state) {
+      if ($('research-reagent-label')) $('research-reagent-label').hidden = true;
+      if ($('research-use-reagent')) $('research-use-reagent').checked = false;
+      return;
+    }
     const sum = research.summary;
+    const reagentStock = Number(
+      snapshot?.commodities?.lab_reagents ??
+      research.commodities?.lab_reagents ??
+      snapshot?.ownPark?.s?.liveCommodities?.lab_reagents ??
+      0
+    );
     $('research-summary').textContent = (sum.labOnline ? 'Lab online' : 'Lab offline') +
       ' · Scientists: ' + sum.freeScientists + '/' + sum.scientists + ' free' +
-      ' · Amber: ' + sum.samples + '/' + sum.sampleCap + ' · Funding: ' + money(sum.funding);
+      ' · Amber: ' + sum.samples + '/' + sum.sampleCap + ' · Funding: ' + money(sum.funding) +
+      (reagentStock > 0 ? ' · Lab reagents: ' + reagentStock : '');
     const type = $('research-action').value;
     let items = [];
     switch (type) {
@@ -54,6 +65,9 @@ export function createResearchPanel(sendCommand) {
     options($('research-item'),items);
     $('research-trait-label').hidden = type !== 'researchSplice';
     options($('research-trait'),research.traits);
+    const showReagent = type === 'researchExtract' && reagentStock > 0;
+    if ($('research-reagent-label')) $('research-reagent-label').hidden = !showReagent;
+    if (!showReagent && $('research-use-reagent')) $('research-use-reagent').checked = false;
     list('research-genomes',research.species.map(s => s.name+' · '+Number(state.genomes?.[s.id] || 0).toFixed(1)+'%'), 'No genomes');
     list('research-jobs',(state.jobs || []).map(j => (j.kind === 'expedition' ? 'Expedition: '+siteName(j.site) : j.kind+' · '+(j.species ? speciesName(j.species) : siteName(j.site) || ''))+' · '+Math.ceil(j.t)+'h remaining'), 'No active research');
   }
@@ -66,7 +80,10 @@ export function createResearchPanel(sendCommand) {
     const action = {type};
     switch(type) {
       case 'researchBuyLot': action.lotId=Number(value); break;
-      case 'researchExtract': action.sampleId=Number(value); break;
+      case 'researchExtract':
+        action.sampleId=Number(value);
+        if ($('research-use-reagent')?.checked && !$('research-reagent-label')?.hidden) action.useReagent=true;
+        break;
       case 'researchExpedition': action.site=value; break;
       case 'researchEquipment': action.equipment=value; break;
       case 'researchHire': action.candidateId=Number(value); break;

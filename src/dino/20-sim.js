@@ -5132,13 +5132,16 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
   function pityBonus() { var R = S.research; return R && R.pity > 0 ? Math.min(RC.pityCap, R.pity * RC.pityStep) : 0; }
   function sampleById(id) { var R = S.research; for (var k = 0; k < R.samples.length; k++) if (R.samples[k].id === id) return R.samples[k]; return null; }
-  function extractionOdds(sampleId, staffId) {
+  function extractionOdds(sampleId, staffId, opts) {
+    if (typeof staffId === 'object' && staffId !== null) { opts = staffId; staffId = undefined; }
     var smp = sampleById(sampleId); if (!smp) return { success: 0, critical: 0, salvage: 0, contaminated: 0, fail: 1, hours: 0, cost: 0, canStart: false, why: 'No such sample', breakdown: [], scientist: null };
     var sci = sciPick(staffId), skill = sci ? sci.skill : 1, g = smp.grade, bd = [], why = null;
     var seqL = eqLevel('sequencer'), cleanL = eqLevel('clean_room'), cryoL = eqLevel('cryo_store');
     var pity = pityBonus();
-    var pS = RC.baseChance + RC.gradeAdj[g - 1] + RC.skillPerPoint * (skill - 1) + RC.seqBonus[seqL] + pity;
-    pS = clamp(pS, 0.05, 0.95);
+    var useLiveReagent = !!(S.liveIdentity && opts && opts.useReagent && S.liveCommodities && S.liveCommodities.lab_reagents >= 1);
+    var reagentBonus = useLiveReagent ? 0.05 : 0;
+    var sumRaw = RC.baseChance + RC.gradeAdj[g - 1] + RC.skillPerPoint * (skill - 1) + RC.seqBonus[seqL] + pity + reagentBonus;
+    var pS = clamp(sumRaw, 0.05, 0.95);
     var first = !R_().firstDone, cont = pS * RC.contamination, ok = pS - cont;
     if (first) { pS = 1; cont = 0; ok = 1; }
     bd.push({ label: 'Base chance', value: RC.baseChance });
@@ -5146,7 +5149,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     bd.push({ label: 'Scientist skill ' + skill.toFixed(1), value: round3(RC.skillPerPoint * (skill - 1)) });
     if (seqL) bd.push({ label: 'Genome sequencer ' + roman(seqL), value: RC.seqBonus[seqL] });
     if (pity > 0) bd.push({ label: 'Lessons learned (' + R_().pity + ' miss' + (R_().pity === 1 ? '' : 'es') + ' in a row)', value: round3(pity) });
-    var sumRaw = RC.baseChance + RC.gradeAdj[g - 1] + RC.skillPerPoint * (skill - 1) + RC.seqBonus[seqL] + pity;
+    if (useLiveReagent) bd.push({ label: 'Player lab reagents', value: 0.05 });
     if (pS !== sumRaw) bd.push({ label: 'Limits', value: round3(pS - sumRaw) });
     bd.push({ label: 'Insect-DNA contamination', value: -round3(cont) });
     var critRaw = RC.critBase * RC.cleanMul[cleanL] * (1.15 - 0.15 * (skill - 1)), crit = Math.min(critRaw, 1 - pS);
@@ -5155,7 +5158,9 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (cleanL) cbd.push({ label: 'Clean room ' + roman(cleanL), value: round3(critRaw - RC.critBase * (1.15 - 0.15 * (skill - 1))) });
     var salvRate = cryoL * RC.salvagePerLevel * (g === 1 ? 0.5 : 1), salv = (1 - pS - crit) * salvRate;
     if (first) { crit = 0; salv = 0; }
-    var cost = reagentCost(smp.site, g), fundingUsed = Math.min(S.research.funding, cost), cashCost = cost - fundingUsed;
+    var cost = reagentCost(smp.site, g);
+    if (useLiveReagent) cost = Math.floor(cost / 2);
+    var fundingUsed = Math.min(S.research.funding, cost), cashCost = cost - fundingUsed;
     var lw = labWhy();
     if (lw) why = lw;
     else if (!sci) why = freeScientists().length ? 'That scientist is busy' : (scientists().length ? 'All scientists are busy' : 'Hire a scientist first');
@@ -5165,19 +5170,21 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     return { success: round3(ok), contaminated: round3(cont), critical: round3(crit), salvage: round3(salv), fail: round3(1 - ok - cont - crit - salv), hours: hours, cost: cost, fundingUsed: fundingUsed, cashCost: cashCost,
       canStart: !why, why: why || '', breakdown: bd, criticalBreakdown: cbd, workChance: round3(pS), gainTypical: RC.gain[g - 1], pity: round3(pity), site: smp.site, grade: g,
       scientist: sci ? { id: sci.id, name: sci.name, skill: sci.skill } : null, pool: siteOdds(smp.site, g), guaranteed: first,
-      _raw: { ok: ok, cont: cont, crit: crit, salv: salv } };
+      _raw: { ok: ok, cont: cont, crit: crit, salv: salv, usedReagent: useLiveReagent } };
   }
   function pubOdds(o) { var c = {}; for (var k in o) if (k.charAt(0) !== '_') c[k] = o[k]; return c; }
   function startExtraction(sampleId, staffId, opts) {
-    var dry = dryOf(arguments); if (typeof staffId === 'object') staffId = undefined;
-    var R = S.research, od = extractionOdds(sampleId, staffId);
+    var dry = dryOf(arguments);
+    if (typeof staffId === 'object' && staffId !== null) { opts = staffId; staffId = undefined; }
+    var R = S.research, od = extractionOdds(sampleId, staffId, opts);
     if (!od.canStart) return fail(od.why);
     if (dry) return okr(od.cost);
     var smp = sampleById(sampleId), sci = RT.sById.get(od.scientist.id);
     R.samples.splice(R.samples.indexOf(smp), 1);
     payScience(od.cost);
+    if (od._raw.usedReagent) S.liveCommodities.lab_reagents -= 1;
     var job = { id: newId(), kind: 'extract', sampleId: smp.id, site: smp.site, grade: smp.grade, degraded: !!smp.degraded, staffId: sci.id, t: od.hours, total: od.hours, chance: od.success, cost: od.cost,
-      odds: { ok: od._raw.ok, cont: od._raw.cont, crit: od._raw.crit, salv: od._raw.salv }, skill: sci.skill };
+      odds: { ok: od._raw.ok, cont: od._raw.cont, crit: od._raw.crit, salv: od._raw.salv }, skill: sci.skill, usedReagent: !!od._raw.usedReagent };
     R.jobs.push(job); R.stats.experiments++;
     bus.emit('research');
     return okr(od.cost, { jobId: job.id, hours: od.hours });
@@ -5642,7 +5649,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
   var researchAPI = {
     buyLot: buyLot, setFocus: setFocus,
-    extractionOdds: function (sampleId, staffId) { return pubOdds(extractionOdds(sampleId, staffId)); },
+    extractionOdds: function (sampleId, staffId, opts) { return pubOdds(extractionOdds(sampleId, staffId, opts)); },
     startExtraction: startExtraction,
     spliceOdds: spliceOdds, startSplice: startSplice,
     expeditionInfo: expeditionInfo, startExpedition: startExpedition,
@@ -6571,6 +6578,29 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       earn(price, 'research');
       bus.emit('research');
       return { ok: true, sample: asset };
+    },
+    releaseAmberForCustody: function (id) {
+      if (!S.liveIdentity) return fail('Live mode required');
+      var sample = sampleById(id);
+      if (!sample) return fail('Amber sample is no longer available');
+      var asset = { site: sample.site, grade: sample.grade, day: sample.day, degraded: !!sample.degraded };
+      S.research.samples.splice(S.research.samples.indexOf(sample), 1);
+      bus.emit('research');
+      return { ok: true, sample: asset };
+    },
+    adjustCommodity: function (commodity, delta) {
+      if (!S.liveIdentity) return fail('Live mode required');
+      var allowed = { lab_reagents: 1 };
+      if (typeof commodity !== 'string' || !Object.prototype.hasOwnProperty.call(allowed, commodity)) {
+        return fail('Invalid commodity');
+      }
+      if (!Number.isSafeInteger(delta)) return fail('Invalid commodity quantity');
+      if (!S.liveCommodities || typeof S.liveCommodities !== 'object') S.liveCommodities = {};
+      var cur = Number.isSafeInteger(S.liveCommodities[commodity]) ? S.liveCommodities[commodity] : 0;
+      var next = cur + delta;
+      if (next < 0) return fail('Insufficient ' + commodity + ' stock');
+      S.liveCommodities[commodity] = next;
+      return { ok: true, commodity: commodity, stock: next };
     },
     receiveAmber: function (sample, price, prepaid) {
       if ((!tradePrice(price) && !(prepaid === true && price === 0 && S.liveIdentity)) || !sample || !SITE[sample.site] || !Number.isInteger(sample.grade) ||

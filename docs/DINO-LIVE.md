@@ -336,3 +336,28 @@ Currency-moving market, exchange, proposal, supply, and reconciliation actions a
 Physical deliveries from purchase-order fills, accepted proposals, and supply-agreement deliveries write to `live_shipments` with `source_kind` (`sale_offer`, `order_fill`, `proposal`, `supply_obligation`) and `source_id`, routing directly into the existing third-party industrial carriage board and buyer shipment collection flow.
 
 Migration: `supabase/migrations/20261206223000_live_player_economy.sql`. Rollback SQL fixture: `supabase/tests/live_player_economy.sql`. Focused tests: `node --test tests/live-exchange.test.cjs tests/live-proposals.test.cjs tests/live-supply-agreements.test.cjs tests/live-economy-ledger.test.cjs tests/live-economy-runtime.test.cjs tests/live-economic-scenarios.test.cjs`.
+
+
+## Custody, logistics and industrial production (Batches D–F)
+
+Physical custody, competitive third-party freight, and laboratory reagent manufacturing extend the player-driven economy on top of the existing world revision lock, atomic checkpoint commits, authoritative UTC deadlines, and `live_shipments` pipeline, leaving offline Dino Tycoon and Zoo Tycoon unaffected.
+
+### Warehousing and custody (Batch D)
+
+Worlds support a shared Exchange custody warehouse alongside player-operated regional warehouses (`GET/POST /worlds/:id/warehouses`, `server/live/warehouses.cjs`, `src/live/warehouses-ui.mjs`). Operators with connected cold stores or freight depots can register regional `amber_repo`, `general`, or `cold_chain` facilities in `live_warehouses` with bounded capacity and handling fees. Lots stored in `live_inventory_lots` explicitly separate `owner` (title holder), `custodian` (warehouse operator or `Exchange`), and `location` (warehouse and region).
+
+Depositing amber or `lab_reagents` moves stock from the depositor's park into custody and pays any handling fee to the custodian. Owners can list stored lots for in-custody wholesale purchase: buyers pay the subtotal plus a 2% commercial fee (half-up), transferring ownership in `live_inventory_lots` with zero physical shipment. When an owner withdraws a lot (paying handling and selected freight), the lot releases into `live_shipments` with `source_kind = 'warehouse_withdrawal'`, routing through standard shipment transit and destination park collection.
+
+### Competitive player-operated logistics (Batch E)
+
+Carriers publish per-asset tariffs (`GET/POST /worlds/:id/freight`, `server/live/freight-services.cjs`, `src/live/freight-services-ui.mjs`, `live_carrier_services`) for `amber`, `egg`, `dinosaur`, and `commodity` cargo across `standard` (`2 + ceil(km / 100)` min) and `express` (`1 + ceil(km / 180)` min) speed tiers, gated by operational fleet and cold-chain/livestock facilities.
+
+Carrier operating costs use `independentOperatingCost` based on asset kind, distance, and speed tier rather than a fraction of quoted fees, so carrier pricing and margin are decoupled. Shippers compare live quotes against the NPC fallback and book a carrier directly; booked shipments record `carrier_payout` equal to the full quoted fee, while unassigned legacy carriage retains the half-fee payout. Completed, arrived, and failed carrier deliveries feed a dedicated Laplace-smoothed freight reliability score (`carrierReliability`), tracked separately from commercial trade reliability.
+
+### Industrial production — laboratory reagents (Batch F)
+
+Parks with connected, powered research laboratories or cold stores run persistent, server-authoritative production jobs (`GET/POST /worlds/:id/production`, `server/live/production.cjs`, `src/live/production-ui.mjs`, `live_production_jobs`) for `lab_reagents`, respecting world-level `collaboration_preset` (`independent`, `cooperative`, `industrial`) modifiers on specialized facility cost discounts and bonus output. Completed jobs collect into `liveCommodities.lab_reagents` on the owner's park checkpoint.
+
+In live research only, starting DNA extraction with `useReagent: true` consumes one `lab_reagents` unit from park stock, halves the extraction reagent cash cost (paid via normal research funding/cash without double-charging), and adds a `+5%` extraction success bonus. Offline Dino Tycoon ignores player reagent stock and keeps its existing research and save behaviour unchanged.
+
+Migration: `supabase/migrations/20261207083000_live_custody_logistics_production.sql`. Rollback SQL fixture: `supabase/tests/live_custody_logistics_production.sql`. Focused tests: `node --test tests/live-warehouses.test.cjs tests/live-freight-services.test.cjs tests/live-production.test.cjs tests/live-custody-logistics-production-runtime.test.cjs`.
