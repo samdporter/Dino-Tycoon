@@ -13,7 +13,10 @@ h2{font-size:1.2rem;margin:0 0 16px}
 section{border:1px solid var(--line);border-radius:14px;background:var(--surface);padding:20px;margin:16px 0}
 .notice{border-left:3px solid var(--amber);padding-left:12px;color:var(--muted)}
 #status:empty{display:none}
-#status{padding:10px 12px;border:1px solid var(--line);border-radius:8px}
+#status{position:sticky;top:8px;z-index:20;background:var(--surface);padding:10px 12px;border:1px solid var(--line);border-radius:8px;box-shadow:0 3px 12px #0005}
+#build-preview:empty{display:none}
+#action-confirmation{max-width:min(90vw,420px);background:var(--surface);color:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px}
+#action-confirmation::backdrop{background:#0009}
 #status.error{border-color:#d58b79;color:#ffd3c5}
 form{display:grid;gap:14px}
 label{display:grid;gap:5px;font-weight:600;font-size:.92rem}

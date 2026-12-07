@@ -47,7 +47,7 @@ function createPark({ seed, save, identity, region } = {}) {
     (e.axis === 'x' ? e.i < z.N && e.j <= z.N : e.i <= z.N && e.j < z.N);
   const id = n => Number.isSafeInteger(n) && n > 0;
   const known = (list, value) => typeof value === 'string' && list.some(item => item.id === value);
-  const publicItems = list => list.map(({ id, name, cost }) => ({ id, name, cost }));
+  const publicItems = list => list.map(({ id, name, cost }) => ({ id, name: name || String(id).replace(/^live_/, '').replaceAll('_', ' '), cost }));
   return Object.freeze({
     catalog: () => copy({
       paths: publicItems(z.DATA.paths),

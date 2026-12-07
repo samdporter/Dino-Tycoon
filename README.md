@@ -38,7 +38,7 @@ Open **http://localhost:8000/**. Use `--port 8080` for another port, or `--lan` 
 
 ## Development
 
-Pushes to `main` deploy the game through [GitHub Actions](https://github.com/samdporter/Dino-Tycoon/actions/workflows/pages.yml). Only `index.html`, `zoo.html`, `styles/`, `src/` and `vendor/` are published.
+Pushes to `main` deploy the game through [GitHub Actions](https://github.com/samdporter/Dino-Tycoon/actions/workflows/pages.yml). Only `index.html`, `zoo.html`, `styles/`, `src/`, `vendor/` and `assets/` are published.
 
 Run the logic and HTTP tests (Node.js 20+ and Python):
 

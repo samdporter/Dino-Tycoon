@@ -4,6 +4,8 @@
 !zoo.html
 !live.html
 !live-park.html
+!assets/
+!assets/**
 !src/
 !src/**
 !styles/

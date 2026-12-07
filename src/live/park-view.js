@@ -5,6 +5,18 @@
   const world = document.getElementById('world');
   const status = document.getElementById('viewer-status');
   let started = false, last = 0, drag = null, failed = false;
+  function showBuildPreview(data) {
+    if (!started || failed) return;
+    const {object, tile, rotation} = data;
+    if (!object || !tile || !Z.inb(tile.i, tile.j)) { Z.World.setPreview(null); send('viewer-build-preview',{message:''}); return; }
+    const fp = Z.Sim.footprint(object, tile.i, tile.j, rotation);
+    if (!fp) { Z.World.setPreview(null); send('viewer-build-preview',{message:''}); return; }
+    const check = Z.Sim.placeObject(object, tile.i, tile.j, rotation, {dry:true});
+    const kind = Z.DATA.buildings.some(b => b.id === object) ? 'building' : 'scenery';
+    Z.World.setPreview({type:'object',kind,id:object,i:tile.i,j:tile.j,rot:rotation,ok:check.ok});
+    const message = fp.w + ' × ' + fp.h + ' tiles · ' + (check.ok ? (check.warn || 'Placement available') : check.msg);
+    send('viewer-build-preview',{message});
+  }
   function send(type, data = {}) {
     if (parent !== window) parent.postMessage({ type, ...data }, location.origin);
   }
@@ -21,7 +33,12 @@
     }
   }
   window.addEventListener('message', event => {
-    if (event.origin !== location.origin || event.source !== parent || event.data?.type !== 'park-snapshot') return;
+    if (event.origin !== location.origin || event.source !== parent) return;
+    if (event.data?.type === 'build-preview') {
+      try { showBuildPreview(event.data); } catch { Z.World.setPreview(null); send('viewer-build-preview',{message:'Preview unavailable.'}); }
+      return;
+    }
+    if (event.data?.type !== 'park-snapshot') return;
     try {
       if (!Z.Sim.load(JSON.stringify(event.data.checkpoint))) throw new Error('Invalid checkpoint');
       // Use server snapshots for position and time, not local simulation.

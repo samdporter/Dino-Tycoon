@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 
 
 ROOT = Path(__file__).resolve().parent
-PUBLIC_DIRS = {"src", "styles", "vendor"}
+PUBLIC_DIRS = {"src", "styles", "vendor", "assets"}
 
 
 class PublicHandler(SimpleHTTPRequestHandler):

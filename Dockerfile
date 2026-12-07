@@ -17,6 +17,7 @@ FROM nginx:alpine AS frontend
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY index.html zoo.html live.html live-park.html /usr/share/nginx/html/
 COPY src /usr/share/nginx/html/src
+COPY assets /usr/share/nginx/html/assets
 COPY styles /usr/share/nginx/html/styles
 COPY vendor /usr/share/nginx/html/vendor
 RUN mv /usr/share/nginx/html/src/live/config.mjs /usr/share/nginx/html/src/live/default-config.mjs

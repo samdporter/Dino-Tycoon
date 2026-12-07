@@ -117,8 +117,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     titleEl.appendChild(h('nav.tycoon-choice', { 'aria-label': 'Choose your tycoon' },
       h('a', { href: 'index.html', text: 'Dino Tycoon' }),
       h('a', { href: 'zoo.html', text: 'Zoo Tycoon', 'aria-current': 'page' })));
-    titleEl.appendChild(h('div.emblem', { html: ic('paw') }));
-    titleEl.appendChild(h('div.logo', h('small', { text: 'a zoo-keeping adventure' }), 'Wild Acres', h('br'), 'Zoo'));
+    titleEl.appendChild(h('div.logo', { html: '<img src="assets/wild-acres-logo.svg" alt="Wild Acres Zoo" width="420" height="224" style="display:block;width:min(86vw,400px);max-width:100%;height:auto;filter:drop-shadow(0 5px 9px rgba(0,0,0,.45))">' }));
     titleEl.appendChild(h('div.tag', { text: 'Fence it, plant it, fill it with wonderful animals, and open the gates.' }));
     var tb = h('div.tb');
     if (has) tb.appendChild(h('button.btn.gold', { html: ic('play') + 'Continue', on: { click: function () { UI.snd('unlock'); UI.snd('click'); Main.continueGame(); } } }));

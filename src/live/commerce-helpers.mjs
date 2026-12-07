@@ -56,6 +56,7 @@ export function formatSampleLabel(sample, snapshot) {
 }
 
 export function renderSamplePicker(container, samples, spec, snapshot) {
+  const selected = new Set([...container.querySelectorAll('input:checked')].map(input => input.value));
   container.replaceChildren();
   const matching = (samples || []).filter(s => sampleMatchesSpec(s, spec));
   if (!matching.length) {
@@ -69,6 +70,7 @@ export function renderSamplePicker(container, samples, spec, snapshot) {
     const input = document.createElement('input');
     input.type = 'checkbox';
     input.value = String(sample.id);
+    input.checked = selected.has(input.value);
     label.append(input, document.createTextNode(formatSampleLabel(sample, snapshot)));
     container.append(label);
     boxes.push(input);

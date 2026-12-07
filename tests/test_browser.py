@@ -1711,6 +1711,10 @@ def test_dino_live_specialist_market(browser, kind):
             page.get_by_label("Your female").select_option("8")
             expected_buy["femaleId"] = 8
         page.get_by_role("button", name=buy_label).click()
+        page.locator("#action-confirmation").get_by_role("button", name="Cancel").click()
+        assert len(commands) == 1
+        page.get_by_role("button", name=buy_label).click()
+        page.locator("#action-confirmation").get_by_role("button", name="Confirm").click()
         if shipping:
             page.get_by_text("Cargo dispatched. Track it on the freight board.", exact=True).wait_for()
             page.get_by_role("button", name="Collect cargo").click()

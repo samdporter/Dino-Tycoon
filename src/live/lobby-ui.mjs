@@ -17,7 +17,8 @@ import { createWarehousesPanel } from './warehouses-ui.mjs';
 import { createFreightServicesPanel } from './freight-services-ui.mjs';
 import { createProductionPanel } from './production-ui.mjs';
 
-const api = createApi(config);
+let economyDirty = false;
+const api = createApi(config, fetch, () => { economyDirty = true; });
 const geographyPanel=createGeographyPanel();
 const shipmentPanel=createShipmentPanel({run,getWorld:()=>activeWorld,getTile:()=>tile,api,applySnapshot,status});
 const $ = id => document.getElementById(id);
@@ -63,6 +64,7 @@ const consortiumPanel = createConsortiumPanel({run,getWorld:()=>activeWorld,api,
 const patentPanel = createPatentPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 const loanPanel = createLoanPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 const companyPanel = createCompanyPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
+let pendingPoll = null;
 let busy = false, catalogSignature = '', saleSignature = '', activeWorld = null, latest = null, tile = null, viewerReady = false, poll = null;
 function status(message, error = false) {
   $('status').textContent = message;
@@ -83,18 +85,46 @@ function signedOut() {
 async function run(work) {
   if (busy) return;
   busy = true;
-  const buttons = [...document.querySelectorAll('button')];
+  const buttons = [...document.querySelectorAll('button:not(:disabled)')].filter(b => !b.closest('dialog'));
   buttons.forEach(b => b.disabled = true);
-  try { await work(); }
+  try {
+    if (pendingPoll) await pendingPoll;
+    await work();
+    if (economyDirty && activeWorld && $('economy-panel')?.open) {
+      try { await economyPanel.refresh(); economyDirty = false; }
+      catch (error) { status('Action completed, but the economic report could not refresh: ' + error.message, true); }
+    }
+  }
   catch (error) {
     if (error.status === 401 && $('account').hidden) signedOut();
     status(error.message || 'Something went wrong.', true);
   } finally {
     busy = false;
-    buttons.forEach(b => b.disabled = false);
+    buttons.forEach(b => { if (b.isConnected) b.disabled = false; });
     $('build-path').disabled = !tile;
   }
 }
+function isEditing() {
+  return document.activeElement?.matches('input:not([readonly]), select, textarea');
+}
+function pollPark() {
+  if (busy || pendingPoll || !activeWorld || document.hidden) return;
+  pendingPoll = refreshPark(true).catch(error => {
+    if (error.status === 401 && $('account').hidden) signedOut();
+    status(error.message || 'Refresh failed.', true);
+  }).finally(() => { pendingPoll = null; });
+}
+function confirmAction(message) {
+  const dialog = $('action-confirmation');
+  $('confirmation-message').textContent = message;
+  dialog.returnValue = '';
+  return new Promise(resolve => {
+    dialog.addEventListener('close', () => resolve(dialog.returnValue === 'confirm'), {once:true});
+    dialog.showModal();
+  });
+}
+$('confirmation-cancel').addEventListener('click', () => $('action-confirmation').close('cancel'));
+$('confirmation-accept').addEventListener('click', () => $('action-confirmation').close('confirm'));
 async function refresh() {
   const worlds = await api.list();
   const list = $('world-list');
@@ -121,9 +151,10 @@ async function refresh() {
 }
 // Only authenticated server snapshots enter the renderer. No local save is read or written.
 function sendSnapshot() {
-  if (viewerReady && latest) $('park-view').contentWindow.postMessage({
-    type: 'park-snapshot', checkpoint: latest.ownPark
-  }, location.origin);
+  if (viewerReady && latest) {
+    $('park-view').contentWindow.postMessage({type:'park-snapshot', checkpoint:latest.ownPark}, location.origin);
+    sendBuildPreview();
+  }
 }
 function applySnapshot(snapshot) {
   latest = snapshot;
@@ -158,6 +189,7 @@ function leavePark() {
   clearInterval(poll);
   poll = null;
   activeWorld = latest = tile = null;
+  economyDirty = false;
   researchPanel.update(null);
   contractPanel.update(null);
   consortiumPanel.update(null);
@@ -202,23 +234,28 @@ async function enterPark(id) {
   $('park-view').src = 'live-park.html';
   status('Connected to world.');
   await refreshMarket();
-  poll = setInterval(() => {
-    if (!busy && activeWorld && !document.hidden) run(refreshPark);
-  }, 10000);
+  poll = setInterval(pollPark, 10000);
 }
-async function refreshPark() {
+async function refreshPark(background = false) {
   if (visitPanel.isVisiting()) return visitPanel.refreshVisit();
-  if (!activeWorld) return;
-  applySnapshot(await api.snapshot(activeWorld));
+  const world = activeWorld;
+  if (!world) return;
+  const snapshot = await api.snapshot(world);
+  if (activeWorld !== world || (background && (busy || isEditing()))) return;
+  applySnapshot(snapshot);
   const refreshes = [];
   if ($('shipments-panel')?.open) refreshes.push(shipmentPanel.refresh());
   if ($('exchange-panel')?.open) refreshes.push(exchangePanel.refresh());
   if ($('commerce-panel')?.open) refreshes.push(commercePanel.refresh());
-  if ($('economy-panel')?.open) refreshes.push(economyPanel.refresh());
+  if ($('economy-panel')?.open) refreshes.push(economyPanel.refresh().then(() => { economyDirty = false; }));
   if ($('warehouses-panel')?.open) refreshes.push(warehousesPanel.refresh());
   if ($('freight-panel')?.open) refreshes.push(freightPanel.refresh());
   if ($('production-panel')?.open) refreshes.push(productionPanel.refresh());
-  if (refreshes.length) await Promise.all(refreshes);
+  if (refreshes.length) {
+    const results = await Promise.allSettled(refreshes);
+    const failed = results.find(r => r.status === 'rejected');
+    if (failed) throw failed.reason;
+  }
 }
 for (const [id, loader] of [
   ['shipments-panel', () => shipmentPanel.refresh()],
@@ -248,7 +285,9 @@ window.addEventListener('message', event => {
     tile = { i: event.data.i, j: event.data.j, edge: event.data.edge };
     $('tile').value = tile.i + ', ' + tile.j;
     $('build-path').disabled = busy;
+    sendBuildPreview();
   }
+  if (event.data?.type === 'viewer-build-preview') $('build-preview').textContent = event.data.message || '';
 });
 $('leave-park').addEventListener('click', () => run(async () => {
   leavePark();
@@ -275,12 +314,20 @@ function updateBuildItems() {
   for (const item of items) {
     const option = document.createElement('option');
     option.value = String(item.id);
-    option.textContent = item.name;
+    option.textContent = item.name || String(item.id).replace(/^live_/, '').replaceAll('_', ' ');
     select.append(option);
   }
   if ([...select.options].some(o => o.value === old)) select.value = old;
+  sendBuildPreview();
+}
+function sendBuildPreview() {
+  const object = $('build-action').value === 'placeObject' && tile ? $('build-item').value : null;
+  if (!object) $('build-preview').textContent = '';
+  if (viewerReady) $('park-view').contentWindow.postMessage({type:'build-preview', object, tile, rotation:Number($('rotation').value)}, location.origin);
 }
 $('build-action').addEventListener('change', updateBuildItems);
+$('build-item').addEventListener('change', sendBuildPreview);
+$('rotation').addEventListener('change', sendBuildPreview);
 $('path-form').addEventListener('submit', event => {
   event.preventDefault();
   if (!tile) return;
@@ -299,8 +346,10 @@ $('path-form').addEventListener('submit', event => {
   if (type === 'paintTerrain') { action.terrain = item; action.radius = Number($('radius').value); }
   if (type === 'addAnimal') action.species = item;
   if (type === 'moveAnimal') action.animalId = Number(item);
-  if (type === 'bulldoze' && !confirm('Bulldoze the selected tile?')) return;
-  run(() => sendCommand(action));
+  run(async () => {
+    if (type === 'bulldoze' && !await confirmAction('Bulldoze the selected tile?')) return;
+    await sendCommand(action);
+  });
 });
 $('management-form').elements.price.addEventListener('input', event => { event.target.dataset.edited = 'true'; });
 $('management-form').addEventListener('submit', event => {
@@ -358,7 +407,7 @@ function updateSaleAnimals() {
   for (const item of items) {
     const option = document.createElement('option');
     option.value = String(item.id);
-    option.textContent = item.name;
+    option.textContent = item.name || String(item.id).replace(/^live_/, '').replaceAll('_', ' ');
     select.append(option);
   }
   if ([...select.options].some(o => o.value === old)) select.value = old;
@@ -404,7 +453,7 @@ async function refreshMarket() {
     button.addEventListener('click', () => run(async () => {
       if (!offer.mine && offer.kind==='stud' && !femaleSelect?.value) { status('No eligible female selected. Refresh the market after preparing one.',true);return; }
       if (!offer.mine && !offer.freight?.deliveryMinutes && !['amber','genome','stud'].includes(offer.kind) && !tile) { status('Select a destination enclosure tile first.', true); return; }
-      if (!offer.mine && !confirm('Buy ' + offer.name + ' for £' + (offer.price+(offer.freight?.fee||0)) + ' in game currency'+(offer.freight?' (including £'+offer.freight.fee+' freight)':'')+'?')) return;
+      if (!offer.mine && !await confirmAction('Buy ' + offer.name + ' for £' + (offer.price+(offer.freight?.fee||0)) + ' in game currency'+(offer.freight?' (including £'+offer.freight.fee+' freight)':'')+'?')) return;
       const result = await api.marketCommand(activeWorld, offer.mine
         ? {type:'cancel', offerId:offer.id}
         : {type:'buy', offerId:offer.id, ...(offer.freight?{freightFee:offer.freight.fee}:{}), ...(offer.kind==='stud' ? {femaleId:Number(femaleSelect.value)} : (offer.freight?.deliveryMinutes||['amber','genome'].includes(offer.kind)) ? {} : {i:tile.i, j:tile.j})});
@@ -461,7 +510,7 @@ $('create-form').addEventListener('submit', event => {
   const form = event.currentTarget;
   const values = Object.fromEntries(new FormData(form));
   run(async () => {
-    if (!$('invitation').hidden && !confirm('Create another world? Copy the previous invitation before replacing it.')) return;
+    if (!$('invitation').hidden && !await confirmAction('Create another world? Copy the previous invitation before replacing it.')) return;
     const result = await api.create({ name: values.name, parkName: values.parkName, maxPlayers: Number(values.maxPlayers) });
     $('invite-code').value = result.invite;
     $('invitation').hidden = false;

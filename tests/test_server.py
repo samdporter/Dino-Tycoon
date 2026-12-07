@@ -27,7 +27,7 @@ class PublicServerTests(unittest.TestCase):
         cls.thread.join(timeout=2)
 
     def test_entrypoint_and_script(self):
-        for path in ['/', '/index.html', '/zoo.html', '/live.html', '/live-park.html', '/src/live/park-view.js', '/src/live/lobby-ui.mjs', '/src/shared/15-storage.js', '/styles/tycoon.css']:
+        for path in ['/', '/index.html', '/zoo.html', '/live.html', '/live-park.html', '/src/live/park-view.js', '/src/live/lobby-ui.mjs', '/src/shared/15-storage.js', '/styles/tycoon.css', '/assets/wild-acres-logo.svg']:
             with self.subTest(path=path), urlopen(self.base + path) as response:
                 self.assertEqual(response.status, 200)
                 self.assertIn('no-cache', response.headers['Cache-Control'])
@@ -37,7 +37,7 @@ class PublicServerTests(unittest.TestCase):
         for entry in ['/index.html', '/zoo.html', '/live.html', '/live-park.html']:
             with urlopen(self.base + entry) as response:
                 html = response.read().decode('utf-8')
-            for asset in re.findall(r'(?:src|href)="((?:src|styles|vendor)/[^" ]+)"', html):
+            for asset in re.findall(r'(?:src|href)="((?:src|styles|vendor|assets)/[^" ]+)"', html):
                 with self.subTest(entry=entry, asset=asset), urlopen(self.base + '/' + asset) as response:
                     self.assertEqual(response.status, 200)
                     self.assertTrue(response.read())

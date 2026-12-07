@@ -52,6 +52,7 @@ jobs:
         run: |
           curl -fsS http://127.0.0.1:8000/live.html | grep -q 'Dino Live'
           curl -fsS http://127.0.0.1:8000/live-park.html | grep -q 'park-view.js'
+          curl -fsS http://127.0.0.1:8000/assets/wild-acres-logo.svg | grep -q '<svg'
           curl -fsSI http://127.0.0.1:8000/src/live/config.mjs | grep -i 'content-type: application/javascript'
           curl -fsS http://127.0.0.1:8000/live-api/health | grep -q '"ok":true'
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/live-api/worlds)" = 401

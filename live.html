@@ -15,6 +15,10 @@
     <header><p class="eyebrow">AMBER ACRES</p><h1>Dino Live</h1><p>A shared prehistoric world.</p></header>
     <p class="notice">Development preview: Create and join worlds. Basic 3D park controls are available when a development simulation server is connected.</p>
     <p id="status" role="status" aria-live="polite"></p>
+    <dialog id="action-confirmation" aria-labelledby="confirmation-message">
+      <p id="confirmation-message"></p>
+      <div class="actions"><button type="button" class="secondary" id="confirmation-cancel">Cancel</button><button type="button" id="confirmation-accept">Confirm</button></div>
+    </dialog>
     <section id="account">
       <h2>Your account</h2>
       <form id="auth-form">
@@ -92,6 +96,7 @@
         <label id="build-item-label">Item <select id="build-item"></select></label>
         <label id="rotation-label" hidden>Rotation <select id="rotation"><option value="0">0°</option><option value="1">90°</option><option value="2">180°</option><option value="3">270°</option></select></label>
         <label id="radius-label" hidden>Brush radius <select id="radius"><option value="0">Single tile</option><option value="1">1 tile</option><option value="2">2 tiles</option><option value="3">3 tiles</option></select></label>
+        <p id="build-preview" class="notice" aria-live="polite"></p>
         <button id="build-path" disabled>Apply action</button>
       </form>
       <form id="staff-form">

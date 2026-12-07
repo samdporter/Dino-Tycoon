@@ -87,8 +87,9 @@ test('Regional expedition quotes are deterministic, preserve region on reload an
 test('Real live engine builds and reloads industrial premises without adding them to offline data',()=>{
   const park=createPark({seed:17});
   const catalog=park.catalog();
-  assert.ok(catalog.objects.some(o=>o.id==='live_freight_depot'));
-  assert.ok(catalog.objects.some(o=>o.id==='live_cold_store'));
+  for (const [id, name] of Object.entries({live_freight_depot:'Freight depot',live_cold_store:'Cold-chain warehouse',live_livestock_terminal:'Livestock terminal',live_trade_office:'Trade office'})) {
+    assert.equal(catalog.objects.find(o=>o.id===id)?.name,name);
+  }
   assert.equal(park.industry().fleet,0);
   assert.equal(park.command({type:'buyFreightVehicle'}).ok,false);
   // Search around the existing main path for an unobstructed, level footprint.
