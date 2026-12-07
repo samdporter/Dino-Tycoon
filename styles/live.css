@@ -15,6 +15,7 @@ section{border:1px solid var(--line);border-radius:14px;background:var(--surface
 #status:empty{display:none}
 #status{position:sticky;top:8px;z-index:20;background:var(--surface);padding:10px 12px;border:1px solid var(--line);border-radius:8px;box-shadow:0 3px 12px #0005}
 #build-preview:empty{display:none}
+.inline-error{color:#ffd3c5;margin:4px 0;font-size:.9rem;width:100%}
 #action-confirmation{max-width:min(90vw,420px);background:var(--surface);color:var(--paper);border:1px solid var(--line);border-radius:12px;padding:20px}
 #action-confirmation::backdrop{background:#0009}
 #status.error{border-color:#d58b79;color:#ffd3c5}

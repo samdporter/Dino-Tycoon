@@ -1,6 +1,6 @@
 import {
   money, el, badge, siteName, populateSiteSelect,
-  renderSamplePicker, jumpToPanel
+  renderSamplePicker, jumpToPanel, captureDraftControls
 } from './commerce-helpers.mjs';
 
 const OBLIGATION_BADGES = {
@@ -132,6 +132,7 @@ export function createSupplyAgreementsPanel({
 
   function renderProposals() {
     const list = $('proposal-list');
+    const restoreDrafts = captureDraftControls(list);
     list.replaceChildren();
     const rows = proposalsData?.proposals || [];
     if (!rows.length) {
@@ -142,6 +143,7 @@ export function createSupplyAgreementsPanel({
 
     for (const p of rows) {
       const li = document.createElement('li');
+      li.dataset.draftKey = 'proposal:' + p.id + ':' + p.version + ':' + p.status;
       const header = el('div', null, 'badge-row');
       header.append(
         el('strong', (p.direction === 'buy' ? 'Buy' : 'Sell') + ' · ' + p.buyer + ' ← ' + p.seller),
@@ -226,6 +228,9 @@ export function createSupplyAgreementsPanel({
               const sampleIds = actionBoxes.filter(b => b.checked).map(b => Number(b.value));
               if (sampleIds.length !== quantity) {
                 status('Select ' + quantity + ' sample(s) matching your counteroffer quantity.', true);
+                let error = controls.querySelector('.inline-error');
+                if (!error) { error = el('p', '', 'inline-error'); error.setAttribute('role','alert'); controls.append(error); }
+                error.textContent = 'Select ' + quantity + ' matching sample(s) above.';
                 return;
               }
               payload.sampleIds = sampleIds;
@@ -271,6 +276,7 @@ export function createSupplyAgreementsPanel({
 
       list.append(li);
     }
+    restoreDrafts();
   }
 
   function renderObligationCard(ob, ag) {
@@ -278,6 +284,7 @@ export function createSupplyAgreementsPanel({
     const delivered = ob.quantity_delivered ?? ob.delivered_quantity ?? 0;
     const card = el('div', null, 'obligation-card' +
       (ob.status === 'funding_required' ? ' needs-funding' : ob.status === 'funded' ? ' ready-delivery' : ''));
+    card.dataset.draftKey = 'obligation:' + ob.id + ':' + ob.status + ':' + delivered;
     const [badgeText, variant] = OBLIGATION_BADGES[ob.status] || [ob.status, 'empty'];
     const row = el('div', null, 'badge-row');
     row.append(el('strong', 'Delivery #' + ob.period_number), badge(badgeText, variant));
@@ -357,6 +364,7 @@ export function createSupplyAgreementsPanel({
     }
 
     const list = $('supply-list');
+    const restoreDrafts = captureDraftControls(list);
     list.replaceChildren();
     const agreements = supplyData?.agreements || [];
     const obligations = supplyData?.obligations || [];
@@ -436,6 +444,7 @@ export function createSupplyAgreementsPanel({
         list.append(li);
       }
     }
+    restoreDrafts();
   }
 
   function render() {

@@ -78,6 +78,41 @@ export function renderSamplePicker(container, samples, spec, snapshot) {
   return boxes;
 }
 
+// Retain editable values only for the same record and lifecycle state.
+export function captureDraftControls(root) {
+  const drafts = new Map();
+  const fields = row => [...row.querySelectorAll('input,select,textarea')].filter(node =>
+    node.closest('[data-draft-key]') === row && !node.readOnly && !node.disabled);
+  const keys = row => {
+    let index = 0;
+    return fields(row).map(node => [
+      node.type === 'checkbox' ? 'check:' + node.value : node.tagName + ':' + index++, node
+    ]);
+  };
+  for (const row of root.querySelectorAll('[data-draft-key]')) {
+    drafts.set(row.dataset.draftKey, new Map(keys(row).map(([key,node]) =>
+      [key, node.type === 'checkbox' ? node.checked : node.value])));
+  }
+  return () => {
+    for (const row of root.querySelectorAll('[data-draft-key]')) {
+      const values = drafts.get(row.dataset.draftKey);
+      if (!values) continue;
+      for (const [key,node] of keys(row)) {
+        if (!values.has(key)) continue;
+        const value = values.get(key);
+        if (node.type === 'checkbox') node.checked = value;
+        else if (node.tagName !== 'SELECT' || [...node.options].some(o => o.value === value)) {
+          node.value = value;
+          if (node.type === 'number' && value !== '' && !node.checkValidity()) {
+            node.value = node.defaultValue || (node.min || '1');
+          }
+          node.dispatchEvent(new Event('input', {bubbles:true}));
+        }
+      }
+    }
+  };
+}
+
 export function jumpToPanel(panelId) {
   const panel = document.getElementById(panelId);
   if (!panel) return null;

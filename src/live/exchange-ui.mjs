@@ -1,6 +1,6 @@
 import {
   money, el, badge, siteName, populateSiteSelect,
-  renderSamplePicker, jumpToPanel
+  renderSamplePicker, jumpToPanel, captureDraftControls
 } from './commerce-helpers.mjs';
 
 export function createExchangePanel({ run, getWorld, api, applySnapshot, status, openShipments, refreshShipments }) {
@@ -66,6 +66,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
 
   function renderBids() {
     const list = $('exchange-bids');
+    const restoreDrafts = captureDraftControls(list);
     list.replaceChildren();
     const bids = book?.bids || [];
     if (!bids.length) {
@@ -76,6 +77,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
 
     for (const bid of bids) {
       const li = document.createElement('li');
+      li.dataset.draftKey = 'bid:' + bid.id + ':' + bid.remainingQuantity + ':' + bid.expired;
       const header = el('div', null, 'badge-row');
       header.append(el('strong', bid.buyer + ' · ' + siteName(bid.site, snapshot) + ' · Grade ' + bid.minGrade + '+'));
       if (bid.expired) header.append(badge('Expired', 'danger'));
@@ -177,6 +179,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
       }
       list.append(li);
     }
+    restoreDrafts();
   }
 
   function renderAsks() {

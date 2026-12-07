@@ -47,6 +47,7 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
   }
   function render() {
     const root=$('consortium-content');
+    const ledgerOpen = root.querySelector('details[data-treasury-ledger]')?.open || false;
     root.replaceChildren();
     if(!data) {root.append(text('p','Refresh to view your organisation and invitations.'));return;}
     const group=data.organisations[0];
@@ -157,6 +158,8 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
       root.append(row);
     }
     const history=document.createElement('details');
+    history.dataset.treasuryLedger = '';
+    history.open = ledgerOpen;
     history.append(text('summary','Treasury ledger'));
     for(const e of group.ledger) history.append(text('p',e.actor+' · '+e.kind+' · '+money(e.amount)+(e.recipient?' → '+e.recipient:'')));
     root.append(history);

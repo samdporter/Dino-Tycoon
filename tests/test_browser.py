@@ -2214,6 +2214,10 @@ def test_dino_live_exchange_panel(browser):
         bid_row = panel.locator("#exchange-bids li").first
         bid_row.locator("input[type='checkbox'][value='101']").check()
         bid_row.get_by_label("Fill unit price (£)").fill("120")
+        panel.locator("#refresh-exchange").click()
+        assert panel.evaluate("el => el.open")
+        assert bid_row.locator("input[type=checkbox][value='101']").is_checked()
+        assert bid_row.get_by_label("Fill unit price (£)").input_value() == "120"
         bid_row.get_by_role("button", name="Fulfil").click()
         page.wait_for_function("window.exchangeActions.length === 2")
 
@@ -2402,6 +2406,9 @@ def test_dino_live_commerce_and_economy_panels(browser):
         # 2. Counteroffer and accept incoming proposal
         incoming = commerce.locator("#proposal-list li").filter(has_text="Fresh Morrison amber")
         incoming.get_by_label("Counter price (£)").fill("190")
+        commerce.locator("#refresh-commerce").click()
+        assert commerce.evaluate("el => el.open")
+        assert incoming.get_by_label("Counter price (£)").input_value() == "190"
         incoming.get_by_role("button", name="Counteroffer").click()
         page.wait_for_function("window.proposalActions.length === 2")
 
