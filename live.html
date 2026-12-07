@@ -10,6 +10,7 @@
   <link rel="stylesheet" href="styles/game.css">
   <link rel="stylesheet" href="styles/live-game.css">
   <link rel="stylesheet" href="styles/live.css">
+  <link rel="stylesheet" href="styles/live-objectives.css">
 </head>
 <body>
   <div id="live-shell">
@@ -82,6 +83,14 @@
       </div>
     </div>
     <section id="park" data-hq-tab="world" hidden>
+      <section id="hq-invitation" class="hq-invitation" aria-label="World invitation" hidden>
+        <div>
+          <span class="card-stamp">ONE-TIME WORLD INVITATION</span>
+          <p>Share this code only with people you want to invite to this world.</p>
+        </div>
+        <label>Invitation code <input id="hq-invite-code" readonly></label>
+        <button type="button" class="secondary" id="copy-hq-invite">Copy invitation</button>
+      </section>
       <header class="hq-cmd-bar">
         <div class="hq-cmd-left">
           <div class="hq-crest" aria-hidden="true">
@@ -620,6 +629,7 @@
   <script defer src="src/shared/main-lifecycle.js"></script>
   <script defer src="src/live/live-fx.js"></script>
   <script defer src="src/live/live-bridge.js"></script>
+  <script defer src="src/live/park-objectives.js"></script>
   <script type="module" src="src/live/lobby-ui.mjs"></script>
 </body>
 </html>

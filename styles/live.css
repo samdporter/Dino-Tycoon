@@ -349,7 +349,9 @@ body:not(.in-park) #sfRide { display: none !important; }
 
 #world-list li strong { font-size: 1.05rem; color: #1f170d; }
 #world-list li span { font-size: .88rem; color: #5d4a30; }
-#world-list button { align-self: flex-start; margin-top: 4px; }
+#world-list .world-list-empty { color: #5d4a30; line-height: 1.45; }
+.world-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+#world-list .world-actions button { flex: 1 1 140px; margin: 0; }
 
 #invitation {
   margin-top: 16px;
@@ -360,6 +362,21 @@ body:not(.in-park) #sfRide { display: none !important; }
   display: grid;
   gap: 10px;
 }
+
+#live-shell .hq-invitation {
+  display: grid;
+  grid-template-columns: minmax(200px, 1fr) minmax(220px, 1.2fr) auto;
+  align-items: end;
+  gap: 12px;
+  margin: 12px 20px;
+  padding: 14px 18px;
+  border: 2px dashed var(--hq-brass-dark);
+  border-radius: 12px;
+  background: #fff4d6;
+  color: var(--hq-ink);
+}
+#live-shell .hq-invitation p { margin: 4px 0 0; color: var(--hq-ink-muted); font-size: .9rem; }
+#live-shell .hq-invitation label { margin: 0; }
 
 /* Shared Tactile Controls inside #live-shell */
 #live-shell form {
@@ -1603,6 +1620,7 @@ body:not(.in-park) #sfRide { display: none !important; }
 
 @media (max-width: 640px) {
   .hq-cmd-bar { padding: 10px 14px; }
+  #live-shell .hq-invitation { grid-template-columns: 1fr; margin: 10px; }
   .hq-cmd-actions { width: 100%; justify-content: space-between; }
   #live-shell .enter-park-btn { flex: 1 1 100%; }
   .hq-tabs {
@@ -1613,6 +1631,7 @@ body:not(.in-park) #sfRide { display: none !important; }
   }
   .hq-tabs::-webkit-scrollbar { display: none; }
   #live-shell .hq-tab { flex: 0 0 auto; min-width: 145px; }
+  #world-list .world-actions button { flex-basis: 100%; }
   .hq-stage { width: calc(100% - 20px); }
   .hq-card, .expedition-card { padding: 16px; }
 }

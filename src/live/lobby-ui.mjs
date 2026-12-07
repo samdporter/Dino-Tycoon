@@ -1,5 +1,6 @@
 import { config } from './config.mjs';
 import { createApi } from './api.mjs';
+import { createWorldActions, enterWorldAfterMembership, updateWorldInvitation } from './lobby-navigation.mjs';
 import { createHqTabs } from './hq-tabs.mjs';
 import { createResearchPanel } from './research-ui.mjs';
 import { createContractPanel } from './contracts-ui.mjs';
@@ -25,6 +26,7 @@ let panelLoadQueued = false;
 let shipmentAttention = { collect: 0, pay: 0 };
 let hqWorkFinished = null, parkCommandFinished = null;
 let busy = false, saleSignature = '', activeWorld = null, latest = null, tile = null, poll = null, commandEpoch = 0;
+let issuedInvitation = null;
 const api = createApi(config, fetch, () => { economyDirty = true; });
 const geographyPanel=createGeographyPanel();
 const getTile = () => window.Z?.LiveBridge?.getSelectedTile?.() || tile;
@@ -251,6 +253,8 @@ function signedOut() {
   $('user').textContent = '';
   $('invite-code').value = '';
   $('invitation').hidden = true;
+  issuedInvitation = null;
+  updateWorldInvitation($('hq-invitation'), $('hq-invite-code'), issuedInvitation, null);
   $('create-form').reset();
   $('join-form').reset();
 }
@@ -342,7 +346,8 @@ async function refresh() {
   list.replaceChildren();
   if (!worlds.length) {
     const li = document.createElement('li');
-    li.textContent = 'No worlds yet. Create one or join a friend.';
+    li.className = 'world-list-empty';
+    li.textContent = 'Create a world for your own park and invite code, or join a friend with theirs. You’ll build and trade together.';
     list.append(li);
     return;
   }
@@ -352,11 +357,12 @@ async function refresh() {
     title.textContent = world.name;
     const detail = document.createElement('span');
     detail.textContent = world.parkName + ' · ' + (world.isHost ? 'Host' : 'Member') + ' · Up to ' + world.maxPlayers + ' players';
-    const play = document.createElement('button');
-    play.type = 'button';
-    play.textContent = 'Open park';
-    play.addEventListener('click',event => run(() => enterPark(world.id), event));
-    li.append(title, detail, play);
+    const actions = createWorldActions(document, world, {
+      run,
+      enterPark: id => enterPark(id, { launch: true }),
+      openHq: id => enterPark(id)
+    });
+    li.append(title, detail, actions);
     list.append(li);
   }
 }
@@ -449,21 +455,28 @@ function leavePark() {
   $('live-shell')?.classList.remove('in-hq');
   $('park').hidden = true;
 }
-async function enterPark(id) {
+async function enterPark(id, { launch = false } = {}) {
   const snapshot = await api.snapshot(id);
   activeWorld = id;
+  updateWorldInvitation($('hq-invitation'), $('hq-invite-code'), issuedInvitation, activeWorld);
   $('lobby').hidden = true;
   $('park').hidden = false;
   $('live-shell')?.classList.add('in-hq');
   hqTabs.selectTab('world', { silent: true });
   applySnapshot(snapshot);
   status('Connected to world.');
+  if (launch && typeof window.Z?.LiveBridge?.enterPark === 'function') {
+    window.Z.LiveBridge.enterPark();
+    poll = setInterval(pollPark, 10000);
+    return true;
+  }
   await Promise.all([
     refreshMarket(),
     shipmentPanel.refresh({ render: false }).catch(() => {}),
     hqTabs.isPanelVisible('visits-panel') ? visitPanel.refreshDirectory() : Promise.resolve()
   ]);
   poll = setInterval(pollPark, 10000);
+  return false;
 }
 async function refreshPark(background = false) {
   if (visitPanel.isVisiting()) return visitPanel.refreshVisit();
@@ -694,12 +707,26 @@ $('create-form').addEventListener('submit', event => {
   const values = Object.fromEntries(new FormData(form));
   run(async () => {
     if (!$('invitation').hidden && !await confirmAction('Create another world? Copy the previous invitation before replacing it.')) return;
-    const result = await api.create({ name: values.name, parkName: values.parkName, maxPlayers: Number(values.maxPlayers) });
-    $('invite-code').value = result.invite;
-    $('invitation').hidden = false;
-    form.reset();
-    status('World created. Save your invitation.');
-    await refresh();
+    const entered = await enterWorldAfterMembership(
+      () => api.create({ name: values.name, parkName: values.parkName, maxPlayers: Number(values.maxPlayers) }),
+      {
+        beforeEnter(result) {
+          $('invite-code').value = result?.invite || '';
+          $('invitation').hidden = false;
+          issuedInvitation = result?.id && result?.invite
+            ? { worldId: result.id, code: result.invite }
+            : null;
+          form.reset();
+        },
+        enterWorld: id => enterPark(id, { launch: true }),
+        refresh
+      }
+    );
+    status(entered.location === 'park'
+      ? 'World created. Your invitation is saved at Company HQ.'
+      : entered.location === 'hq'
+        ? 'World created. Your invitation is saved. Use Enter My Park at Company HQ when you’re ready.'
+        : 'World created. Open your park from Your worlds.');
   }, event);
 });
 $('join-form').addEventListener('submit', event => {
@@ -707,10 +734,16 @@ $('join-form').addEventListener('submit', event => {
   const form = event.currentTarget;
   const values = Object.fromEntries(new FormData(form));
   run(async () => {
-    await api.join(values);
-    form.reset();
-    status('World joined.');
-    await refresh();
+    const entered = await enterWorldAfterMembership(() => api.join(values), {
+      beforeEnter: () => form.reset(),
+      enterWorld: id => enterPark(id, { launch: true }),
+      refresh
+    });
+    status(entered.location === 'park'
+      ? 'World joined. Your park is ready.'
+      : entered.location === 'hq'
+        ? 'World joined. Use Enter My Park at Company HQ when you’re ready.'
+        : 'World joined. Open your park from Your worlds.');
   }, event);
 });
 $('refresh').addEventListener('click',event => run(async () => { await refresh(); status('Worlds refreshed.'); }, event));
@@ -719,10 +752,12 @@ $('sign-out').addEventListener('click',event => run(async () => {
   finally { signedOut(); }
   status('Signed out.');
 }, event));
-$('copy-invite').addEventListener('click',event => run(async () => {
-  try { await navigator.clipboard.writeText($('invite-code').value); status('Invitation copied.'); }
-  catch { $('invite-code').select(); status('Select and copy the invitation manually.'); }
-}, event));
+async function copyInvitation(input) {
+  try { await navigator.clipboard.writeText(input.value); status('Invitation copied.'); }
+  catch { input.select(); status('Select and copy the invitation manually.'); }
+}
+$('copy-invite').addEventListener('click',event => run(() => copyInvitation($('invite-code')), event));
+$('copy-hq-invite').addEventListener('click',event => run(() => copyInvitation($('hq-invite-code')), event));
 // Confirmation links may include a session fragment. This preview uses an
 // explicit sign-in rather than storing credentials or tokens in browser storage.
 if (location.hash) {

@@ -1406,6 +1406,15 @@ def test_dino_live_lobby(browser):
     worlds = []
     calls = []
     origin = BASE.rstrip("/")
+    snapshot_holder = {}
+    def reply(route, data):
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        return route.fulfill(status=200, headers=headers, json=data)
+
     def mock_backend(route):
         req = route.request
         headers = {"Access-Control-Allow-Origin": origin,
@@ -1434,27 +1443,59 @@ def test_dino_live_lobby(browser):
                 data = worlds
         route.fulfill(status=200, headers=headers, json=data)
 
+    def mock_simulation(route):
+        req = route.request
+        if req.method == "OPTIONS":
+            return reply(route, {})
+        world_id = req.url.split("/worlds/")[-1].split("/")[0]
+        return reply(route, {
+            "worldId": world_id,
+            "name": "Test world",
+            "parkName": "First park" if world_id == "1" else "Second park",
+            "ticks": 0,
+            "members": ["First park" if world_id == "1" else "Second park"],
+            "ownPark": json.loads(json.dumps(snapshot_holder["own_park"])),
+            "catalog": {},
+            "industry": {"fleet": 0, "facilities": [], "counts": {
+                "labs": {"online": 0}, "hatcheries": {"online": 0}, "coldStores": {"online": 0}
+            }},
+            "espionageSummary": {"unresolvedIncidents": 0},
+            "visitSettings": {"enabled": False, "gridN": 56, "restricted": []},
+        })
+
     page.route("https://ewpczljprkpgflasqlff.supabase.co/**", mock_backend)
+    page.route("http://127.0.0.1:8787/**", mock_simulation)
     try:
         page.goto(BASE + "live.html")
+        page.wait_for_function("window.Z && Z.Sim && Z.LiveBridge")
+        snapshot_holder["own_park"] = page.evaluate("() => { Z.Sim.newGame({seed: 17}); return JSON.parse(Z.Sim.save()); }")
         page.get_by_label("Email").fill("player@example.com")
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Create account").click()
         page.get_by_role("status").get_by_text("Check your email", exact=False).wait_for()
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_text("No worlds yet", exact=False).wait_for()
+        page.get_by_text("Create a world for your own park", exact=False).wait_for()
         create = page.locator("#create-form")
         create.get_by_label("World name").fill("Test world")
         create.get_by_label("Your park name").fill("First park")
         create.get_by_role("button", name="Create world").click()
-        page.get_by_text("First park", exact=False).wait_for()
+        page.locator("body.in-park").wait_for()
         assert page.locator("#invite-code").input_value() == "a" * 43
+        page.locator("#live-hq-btn").click()
+        page.locator("#hq-invitation").wait_for()
+        assert page.locator("#hq-invite-code").input_value() == "a" * 43
+        page.get_by_role("button", name="Copy invitation").last.click()
+        page.get_by_role("button", name="Worlds").click()
         join = page.locator("#join-form")
         join.get_by_label("Invitation code").fill("b" * 43)
         join.get_by_label("Your park name").fill("Second park")
         join.get_by_role("button", name="Join world").click()
-        page.get_by_text("Second park", exact=False).wait_for()
+        page.locator("body.in-park").wait_for()
+        page.locator("#live-hq-btn").click()
+        page.locator("#park-members").get_by_text("Second park", exact=False).wait_for()
+        assert page.locator("#hq-invitation").is_hidden()
+        page.get_by_role("button", name="Worlds").click()
         page.get_by_role("button", name="Sign out").click()
         page.get_by_role("button", name="Sign in", exact=True).wait_for()
         assert page.locator("#lobby").is_hidden()
@@ -1558,7 +1599,7 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
         page.get_by_label("Email").fill("player@example.com")
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("button", name="Open park").click()
+        page.get_by_role("button", name="Company HQ").click()
         page.locator("#park").wait_for()
         assert page.evaluate("document.querySelector('#park')?.dataset.hqTab") == "world"
 
@@ -1695,7 +1736,7 @@ def test_dino_live_covert_ops_tab(browser):
         page.get_by_label("Email").fill("player@example.com")
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("button", name="Open park").click()
+        page.get_by_role("button", name="Company HQ").click()
         page.locator("#park").wait_for()
 
         _live_open_hq_tab(page, "covert")
@@ -1842,7 +1883,7 @@ def test_dino_live_visit_directory_and_owner_consent(browser):
         page.get_by_label("Email").fill("player@example.com")
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("button", name="Open park").click()
+        page.get_by_role("button", name="Company HQ").click()
         _live_open_hq_tab(page, "world")
         page.get_by_label("Allow world members to visit my park").check()
         page.get_by_text("Park updated and saved.", exact=True).wait_for()
@@ -2016,7 +2057,7 @@ def test_dino_live_specialist_market(browser, kind):
         page.get_by_label("Email").fill("player@example.com")
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Sign in", exact=True).click()
-        page.get_by_role("button", name="Open park").click()
+        page.get_by_role("button", name="Company HQ").click()
         _live_open_hq_tab(page, "world")
         assert "Excavator — Fern Coast · 280 km" in page.locator("#world-locations").inner_text()
         assert page.locator("#world-map circle").count() == 2
