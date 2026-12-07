@@ -57,7 +57,6 @@ declare
 
   -- Conservation tracking
   v_initial_money constant numeric := 8000;
-  v_carriage_net integer := 0;
 
   v_tbl text;
   v_fn text;
@@ -247,7 +246,9 @@ begin
   assert not public.live_take_industrial_carriage(w, outsider, v_sh1, rev, 0, 1, v_cost, parks);
   assert public.live_take_industrial_carriage(w, carrier, v_sh1, rev, 0, 1, v_cost, parks);
   rev := rev + 1;
-  v_carriage_net := v_carriage_net + v_cost;
+  assert (select count(*) from public.live_economic_events
+    where world_id = w and source_kind = 'shipment' and source_id = v_sh1
+      and event_type = 'carrier_operating_cost' and flow_type = 'sink' and amount = v_cost) = 1;
   assert (select carrier_id from public.live_shipments where id = v_sh1) = carrier;
 
   update public.live_shipments
@@ -257,7 +258,9 @@ begin
   select jsonb_object_agg(user_id::text, checkpoint) into parks from public.live_checkpoints where world_id = w;
   assert public.live_pay_carriage(w, carrier, v_sh1, rev, 0, parks);
   rev := rev + 1;
-  v_carriage_net := v_carriage_net - (v_f1 / 2);
+  assert (select count(*) from public.live_economic_events
+    where world_id = w and source_kind = 'shipment' and source_id = v_sh1
+      and event_type = 'carrier_payout' and flow_type = 'faucet' and amount = v_f1 / 2) = 1;
 
   select jsonb_object_agg(user_id::text, checkpoint) into parks from public.live_checkpoints where world_id = w;
   parks := jsonb_set(parks, array[buyer::text, 's', 'research', 'samples'],
@@ -459,7 +462,8 @@ begin
   assert (select (checkpoint->'s'->>'money')::numeric from public.live_checkpoints where world_id = w and user_id = buyer) = v_buyer_money_before;
 
   -- 11. Exact currency conservation across all operations:
-  -- sum(balances) + sum(open escrow) + sum(sinks) - sum(faucets) + net_carriage = initial_money.
+  -- The Batch D-F ledger includes carriage operating costs and payouts.
+  -- sum(balances) + sum(open escrow) + sum(sinks) - sum(faucets) = initial_money.
   assert (
     (select coalesce(sum((checkpoint->'s'->>'money')::numeric), 0) from public.live_checkpoints where world_id = w)
     + (select coalesce(sum(escrow_remaining), 0) from public.live_purchase_orders where world_id = w and status = 'open')
@@ -467,7 +471,6 @@ begin
     + (select coalesce(sum(escrow_funded), 0) from public.live_supply_obligations where world_id = w and status = 'funded')
     + (select coalesce(sum(case when flow_type = 'sink' then amount when flow_type = 'faucet' then -amount else 0 end), 0)
        from public.live_economic_events where world_id = w)
-    + v_carriage_net
   ) = v_initial_money;
 
   assert not exists (
