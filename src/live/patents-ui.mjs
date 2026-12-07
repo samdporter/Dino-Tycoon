@@ -4,13 +4,13 @@ export function createPatentPanel({run,getWorld,api,applySnapshot,status}) {
   let snapshot=null, records=null;
   const money=n=>'£'+Number(n).toLocaleString('en-GB');
   function node(tag,text) {const el=document.createElement(tag);el.textContent=text;return el;}
-  function act(action) {
+  function act(action, event) {
     const world=getWorld();
     if(!world)return;
     run(async()=>{
       const result=await api.patentCommand(world,action);
       applySnapshot(result);status('Patent register updated.');await refresh();
-    });
+    }, event);
   }
   function priceField() {
     const label=node('label','Licence price (£ game currency)');
@@ -48,7 +48,7 @@ export function createPatentPanel({run,getWorld,api,applySnapshot,status}) {
       form.addEventListener('submit',e=>{
         e.preventDefault();const a=available[Number(select.value)];
         if(a&&confirm('Publish ownership of this species-specific trait permanently?'))
-          act({type:'register',species:a.species,trait:a.trait,price:Number(price.input.value),...fields.values()});
+          act({type:'register',species:a.species,trait:a.trait,price:Number(price.input.value),...fields.values()}, e);
       });
       root.append(form);
     }
@@ -61,7 +61,7 @@ export function createPatentPanel({run,getWorld,api,applySnapshot,status}) {
         row.append(node('p','Licences sold: '+patent.sales),node('p','Royalties received: '+money(patent.royaltiesReceived||0)));
         const form=document.createElement('form'),price=priceField(),fields=licenceFields(patent),submit=node('button','Update licence terms');
         price.input.value=patent.price;form.append(price.label,fields.royalty,fields.exclusive,submit);
-        form.addEventListener('submit',e=>{e.preventDefault();act({type:'terms',patentId:patent.id,price:Number(price.input.value),...fields.values()});});
+        form.addEventListener('submit',e=>{e.preventDefault();act({type:'terms',patentId:patent.id,price:Number(price.input.value),...fields.values()}, e);});
         row.append(form);
       } else if(patent.licensed||(research?.traits?.[patent.species]||[]).includes(patent.trait)) {
         row.append(node('p',patent.licensed?'Licence owned':'Trait already researched'));
@@ -72,8 +72,8 @@ export function createPatentPanel({run,getWorld,api,applySnapshot,status}) {
         row.append(node('p','Requires an 80% genome.'));
       } else {
         const buy=node('button','Buy trait licence');buy.type='button';
-        buy.addEventListener('click',()=>{if(confirm('Acquire this trait for '+money(patent.price)+' plus '+money(patent.royalty||0)+' per incubation?'))
-          act({type:'buy',patentId:patent.id,price:patent.price,royalty:patent.royalty||0,exclusive:!!patent.exclusive});});
+        buy.addEventListener('click',event=>{if(confirm('Acquire this trait for '+money(patent.price)+' plus '+money(patent.royalty||0)+' per incubation?'))
+          act({type:'buy',patentId:patent.id,price:patent.price,royalty:patent.royalty||0,exclusive:!!patent.exclusive}, event);});
         row.append(buy);
       }
       root.append(row);
@@ -86,6 +86,6 @@ export function createPatentPanel({run,getWorld,api,applySnapshot,status}) {
     if(world!==getWorld())return;
     records=next;render();
   }
-  $('refresh-patents').addEventListener('click',()=>run(refresh));
+  $('refresh-patents').addEventListener('click',event=>run(refresh, event));
   return {update(value){snapshot=value;if(!value){records=null;render();}},refresh};
 }

@@ -107,24 +107,24 @@ window.Z = window.Z || {}; var Z = window.Z;
     root = $('#ui'); root.innerHTML = '';
     el.cash = h('button#cash.pill.hud-cell.num', { 'aria-label': 'Finances', on: { click: function () { UI.openModal('fin'); UI.snd('click'); } } });
     el.cashTxt = h('span'); el.cash.appendChild(el.cashTxt);
-    el.guests = h('div#gstat.pill.hud-cell', { html: ic('guests') + '<span class="num">0</span>', title: 'Guests in the park' });
+    el.guests = h('div#gstat.pill.hud-cell', { html: ic('guests') + '<span class="num">0</span>', role: 'group', 'aria-label': 'Guests in the park: 0' });
     el.guestsN = $('span', el.guests);
-    el.stars = h('button#stars.pill.hud-cell', { 'aria-label': 'Park rating', on: { click: function () { UI.openModal('ov'); UI.snd('click'); } } });
+    el.stars = h('button#stars.pill.hud-cell', { 'aria-label': 'Park rating: 0 out of 5 stars', on: { click: function () { UI.openModal('ov'); UI.snd('click'); } } });
     el.starEls = []; for (var i = 0; i < 5; i++) { var s = h('span.star', { text: '★' }); el.starEls.push(s); el.stars.appendChild(s); }
     el.menu = h('button#menuBtn.pill.hud-cell', { html: ic('menu') + '<i id="menudot"></i>', 'aria-label': 'Menu', on: { click: function () { UI.openModal('ov'); UI.snd('click'); } } });
     el.menuDot = $('#menudot', el.menu);
-    el.clock = h('div#clock.pill.hud-cell', { html: '<span class="sunmoon">' + ic('sun') + '</span><span>Day <b class="num">1</b></span><b class="num tm">08:00</b><span class="open">Open</span>' });
+    el.clock = h('div#clock.pill.hud-cell', { html: '<span class="sunmoon">' + ic('sun') + '</span><span>Day <b class="num">1</b></span><b class="num tm">08:00</b><span class="open">Open</span>', role: 'group', 'aria-label': 'Day 1, 08:00, park open' });
     el.sunmoon = $('.sunmoon', el.clock); el.dayN = $('b', el.clock); el.tm = $('.tm', el.clock); el.open = $('.open', el.clock);
-    el.speed = h('div#speed.pill');
+    el.speed = h('div#speed.pill', { role: 'group', 'aria-label': 'Simulation speed' });
     [[0, 'pause', 'Pause'], [1, 'play', 'Normal speed'], [2, 'play2', 'Fast'], [4, 'play3', 'Fastest']].forEach(function (s) {
-      var b = h('button', { html: ic(s[1]), 'aria-label': s[2], 'data-s': s[0], on: { click: function () { UI.setSpeed(s[0]); } } }); el.speed.appendChild(b);
+      var b = h('button', { html: ic(s[1]), 'aria-label': s[2], 'aria-pressed': 'false', 'data-s': s[0], on: { click: function () { UI.setSpeed(s[0]); } } }); el.speed.appendChild(b);
     });
     el.hide = h('button.hbtn.pill', { html: ic('eyeoff'), 'aria-label': 'Hide interface', on: { click: function () { UI.hideUI(true); } } });
     var r1 = h('div.hud-row.r1', el.cash, el.guests, el.stars, el.menu), r2 = h('div.hud-row.r2', el.clock, el.speed, el.hide);
     el.hud = h('div#hud', r1, r2);
     el.goal = h('button#goalchip.pill', { on: { click: function () { UI.openModal('goals'); UI.snd('click'); } } });
     el.pause = h('div#pausebadge', { text: 'PAUSED' });
-    el.lock = h('div#lockbar', { html: ic('bell') + '<b>LOCKDOWN</b><span>A dangerous dinosaur is loose. Guests are sheltering.</span>' });
+    el.lock = h('div#lockbar', { html: ic('bell') + '<b>LOCKDOWN</b><span>A dangerous dinosaur is loose. Guests are sheltering.</span>', role: 'alert', 'aria-live': 'assertive' });
     el.side = h('div#side');
     function cb(icon, label, cls) { return h('button.cbtn.pill' + (cls ? '.' + cls : ''), { html: ic(icon), 'aria-label': label }); }
     el.bRotL = cb('rotl', 'Rotate view left'); el.bRotR = cb('rotr', 'Rotate view right');
@@ -148,7 +148,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     });
     el.bMove.addEventListener('click', function () { UI.Tools && UI.Tools.toggleMove(); UI.snd('click'); });
     el.bRotObj.addEventListener('click', function () { UI.Tools && UI.Tools.rotate(); UI.snd('click'); });
-    el.toasts = h('div#toasts'); el.banner = h('div#banner');
+    el.toasts = h('div#toasts', { role: 'status', 'aria-live': 'polite', 'aria-atomic': 'false' }); el.urgent = h('div#urgent-announcement.sr-only', { role: 'alert', 'aria-live': 'assertive', 'aria-atomic': 'true' }); el.banner = h('div#banner');
     el.follow = h('div#follow.pill', h('div.ft', h('b'), h('span')),
       h('button.btn.sm.alt', { text: 'Info', on: { click: function () { UI.followInfo(); } } }),
       h('button.btn.sm', { html: ic('close') + 'Exit follow', on: { click: function () { UI.exitFollow(); } } }));
@@ -157,16 +157,53 @@ window.Z = window.Z || {}; var Z = window.Z;
     el.undo = h('button#undoBtn.pill', { 'aria-label': 'Undo', on: { click: function () { UI.doUndo(); } } });
     el.build.appendChild(el.undo);
     el.strip = h('div#toolstrip.pill');
-    el.dock = h('div#dock'); el.tabs = h('div#tabs'); el.cards = h('div#cards.empty');
-    el.dock.appendChild(el.tabs); el.dock.appendChild(el.cards);
+    el.dock = h('div#dock'); el.tabs = h('div#tabs', { role: 'region', 'aria-label': 'Build categories', tabindex: '0' }); el.cards = h('div#cards.empty', { role: 'region', 'aria-label': 'Catalog items', tabindex: '0' });
+    el.tabPrev = makeCatalogArrow('Scroll build categories left', -1, 'tabs'); el.tabNext = makeCatalogArrow('Scroll build categories right', 1, 'tabs');
+    el.cardPrev = makeCatalogArrow('Scroll catalog left', -1, 'cards'); el.cardNext = makeCatalogArrow('Scroll catalog right', 1, 'cards');
+    el.tabNav = h('div#catalog-tabs', el.tabPrev, el.tabs, el.tabNext);
+    el.cardNav = h('div#catalog-cards', el.cardPrev, el.cards, el.cardNext);
+    el.dock.appendChild(el.tabNav); el.dock.appendChild(el.cardNav);
+    el.tabs.addEventListener('keydown', function (e) {
+      if (['ArrowRight', 'ArrowLeft', 'Home', 'End'].indexOf(e.key) < 0) return;
+      var group = UI.buildGroups && (e.target.closest('.tgrps,.tsub') || el.tabs.querySelector('.tgrps'));
+      var buttons = group ? group.querySelectorAll(group.classList.contains('tsub') ? 'button.vis' : 'button') : el.tabs.querySelectorAll('[data-cat]');
+      var current = Array.prototype.indexOf.call(buttons, document.activeElement);
+      if (!buttons.length) return;
+      if (current < 0) current = Math.max(0, Array.prototype.findIndex.call(buttons, function (b) { return b.getAttribute('data-cat') === UI.cat; }));
+      if (e.key === 'ArrowRight') current = (current + 1) % buttons.length;
+      else if (e.key === 'ArrowLeft') current = (current + buttons.length - 1) % buttons.length;
+      else if (e.key === 'Home') current = 0; else current = buttons.length - 1;
+      e.preventDefault(); e.stopPropagation();
+      if (!group) UI.openCat(buttons[current].getAttribute('data-cat'), true);
+      buttons[current].focus();
+    });
     el.build.appendChild(el.strip); el.build.appendChild(el.dock);
     el.panel = h('div#panel'); el.modal = h('div#modal'); el.cost = h('div#costtip'); el.tut = h('div#tut.pill');
     el.unhide = h('button#unhide.pill', { html: ic('eye'), 'aria-label': 'Show interface', on: { click: function () { UI.hideUI(false); } } });
-    el.stack = h('div#stack', el.pause, el.lock, el.goal, el.follow, el.tut, el.toasts, el.banner);
+    el.stack = h('div#stack', el.pause, el.lock, el.goal, el.follow, el.tut, el.toasts, el.urgent, el.banner);
     [el.hud, el.stack, el.side, el.build, el.panel, el.modal, el.unhide].forEach(function (e) { root.appendChild(e); });
+    [el.tabs, el.cards].forEach(function (scroller) { scroller.addEventListener('scroll', refreshCatalogControls, { passive: true }); });
+    window.addEventListener('resize', refreshCatalogControls);
     document.body.appendChild(el.cost);
     el.conf = h('canvas#confetti'); document.body.appendChild(el.conf);
     UI.el = el;
+  }
+
+  function catalogScrollTarget(which) { return which === 'tabs' ? (el.tabs.querySelector('.tsub.on') || el.tabs) : (el.cards.querySelector('.cards-track') || el.cards); }
+  function makeCatalogArrow(label, direction, which) {
+    return h('button.catalog-arrow', { type: 'button', text: direction < 0 ? '‹' : '›', 'aria-label': label, on: { click: function () {
+      var target = catalogScrollTarget(which); if (!target) return;
+      target.scrollLeft += direction * Math.max(120, Math.floor((target.clientWidth || 200) * 0.7)); refreshCatalogControls();
+    } } });
+  }
+  function refreshCatalogControls() {
+    if (!el.tabPrev || !el.cardPrev) return;
+    [['tabs', el.tabPrev, el.tabNext], ['cards', el.cardPrev, el.cardNext]].forEach(function (row) {
+      var target = catalogScrollTarget(row[0]), overflow = target && target.scrollWidth > target.clientWidth + 1;
+      row[1].hidden = row[2].hidden = !overflow;
+      row[1].disabled = !overflow || target.scrollLeft <= 0;
+      row[2].disabled = !overflow || target.scrollLeft + target.clientWidth >= target.scrollWidth - 1;
+    });
   }
 
   // press-and-hold buttons
@@ -219,6 +256,7 @@ window.Z = window.Z || {}; var Z = window.Z;
       setTxt(el.cashTxt, 'cash', UI.hudMoney ? UI.hudMoney(cashShown) : fmt(cashShown));
     } else setTxt(el.cashTxt, 'cash', UI.hudMoney ? UI.hudMoney(target) : fmt(target));
     el.cash.classList.toggle('neg', target < 0);
+    el.cash.setAttribute('aria-label', 'Finances: ' + el.cashTxt.textContent);
   }
   var cashFlashT = 0;
   function flashCash(delta) {
@@ -231,9 +269,9 @@ window.Z = window.Z || {}; var Z = window.Z;
 
   function updateHud(force) {
     var S = Z.state; if (!S) return;
-    setTxt(el.guestsN, 'g', String(S.guests.length));
+    setTxt(el.guestsN, 'g', String(S.guests.length)); el.guests.setAttribute('aria-label', 'Guests in the park: ' + S.guests.length);
     var r = UI.clamp(S.rating, 0, 5), key = Math.round(r * 20);
-    if (lastHud.rate !== key) { lastHud.rate = key; for (var i = 0; i < 5; i++) el.starEls[i].style.setProperty('--f', Math.round(UI.clamp(r - i, 0, 1) * 100) + '%'); el.stars.title = 'Park rating ' + r.toFixed(1); }
+    if (lastHud.rate !== key) { lastHud.rate = key; for (var i = 0; i < 5; i++) el.starEls[i].style.setProperty('--f', Math.round(UI.clamp(r - i, 0, 1) * 100) + '%'); el.stars.title = 'Park rating ' + r.toFixed(1); el.stars.setAttribute('aria-label', 'Park rating: ' + r.toFixed(1) + ' out of 5 stars'); }
     var t = S.time * 24, hh = Math.floor(t), mm = Math.floor((t - hh) * 60);
     setTxt(el.tm, 'tm', (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm);
     setTxt(el.dayN, 'day', String(S.day));
@@ -241,9 +279,10 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (lastHud.night !== night) { lastHud.night = night; el.sunmoon.innerHTML = ic(night ? 'moon' : 'sun'); el.sunmoon.classList.toggle('night', night); }
     var open = Z.Sim.isOpenNow();
     if (lastHud.open !== open) { lastHud.open = open; el.open.textContent = open ? 'Open' : 'Closed'; el.open.classList.toggle('closed', !open); }
+    el.clock.setAttribute('aria-label', 'Day ' + S.day + ', ' + el.tm.textContent + ', park ' + (open ? 'open' : 'closed'));
     if (lastHud.speed !== S.speed) {
       lastHud.speed = S.speed;
-      Array.prototype.forEach.call(el.speed.children, function (b) { b.classList.toggle('on', +b.getAttribute('data-s') === S.speed); });
+      Array.prototype.forEach.call(el.speed.children, function (b) { var selected = +b.getAttribute('data-s') === S.speed; b.classList.toggle('on', selected); b.setAttribute('aria-pressed', selected ? 'true' : 'false'); });
       el.pause.classList.toggle('on', S.speed === 0 && !S.gameOver);
     }
     // star-up celebration
@@ -261,7 +300,15 @@ window.Z = window.Z || {}; var Z = window.Z;
     var gp = g ? UI.goalProgress(g) : null, gkey = g ? g.id + ':' + Math.round(gp.frac * 50) : 'none';
     if (lastHud.goal !== gkey) {
       lastHud.goal = gkey;
-      if (g) el.goal.innerHTML = '<div class="gt">' + ic('target') + ' ' + g.text + '</div><div class="mini"><i style="width:' + Math.round(gp.frac * 100) + '%"></i></div>';
+      if (g) {
+        var goalText = g.text.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+        el.goal.innerHTML = '<div class="gt">' + ic('target') + ' ' + g.text + '</div><div class="mini" role="progressbar" aria-label="' + goalText + '" aria-valuemin="0" aria-valuemax="100" aria-valuenow="' + Math.round(gp.frac * 100) + '" aria-valuetext="' + gp.text.replace(/&/g, '&amp;').replace(/"/g, '&quot;') + '"><i style="width:' + Math.round(gp.frac * 100) + '%"></i></div>';
+      }
+    }
+    if (g) {
+      var goalProgressEl = el.goal.querySelector('.mini');
+      if (goalProgressEl) { goalProgressEl.setAttribute('aria-valuenow', String(Math.round(gp.frac * 100))); goalProgressEl.setAttribute('aria-valuetext', gp.text); }
+      el.goal.setAttribute('aria-label', 'Park goal: ' + g.text + '. Progress ' + gp.text);
     }
     var tutOn = UI.Tutorial && UI.Tutorial.active();
     el.goal.style.display = (g && !(tutOn && UI.narrow())) ? '' : 'none';
@@ -336,15 +383,16 @@ window.Z = window.Z || {}; var Z = window.Z;
   // ------------------------------------------------------------------ toasts, ticker, banners
   var recentToast = {};
   UI.toast = function (text, kind) {
-    var now = Date.now(); if (recentToast[text] && now - recentToast[text] < 2500) return; recentToast[text] = now;
-    var t = h('div.toast' + (kind ? '.' + kind : ''), { text: text });
+    var toastKey = (kind || 'info') + '|' + text, now = Date.now(); if (recentToast[toastKey] && now - recentToast[toastKey] < 2500) return; recentToast[toastKey] = now;
+    var t = h('div.toast' + (kind ? '.' + kind : ''), { text: text, 'aria-hidden': kind === 'bad' ? 'true' : undefined });
+    if (kind === 'bad') { el.urgent.textContent = ''; setTimeout(function () { el.urgent.textContent = text; }, 20); }
     el.toasts.appendChild(t);
     while (el.toasts.children.length > 3) el.toasts.removeChild(el.toasts.firstChild);
     setTimeout(function () { t.classList.add('out'); setTimeout(function () { t.remove(); }, 400); }, 3600 + Math.min(2500, text.length * 25));
     if (kind === 'bad') UI.snd('bad'); else if (kind === 'good') UI.snd('good');
   };
   UI.banner = function (o) {
-    var b = h('div.bn' + (o.kind ? '.' + o.kind : '') + (o.jump ? '.compact' : ''), h('div.bt', h('h3', { text: o.title }), o.text ? h('p', { text: o.text }) : null));
+    var b = h('div.bn' + (o.kind ? '.' + o.kind : '') + (o.jump ? '.compact' : ''), { role: o.kind === 'alert' ? 'alert' : 'status', 'aria-live': o.kind === 'alert' ? 'assertive' : 'polite', 'aria-atomic': 'true' }, h('div.bt', h('h3', { text: o.title }), o.text ? h('p', { text: o.text }) : null));
     if (o.stars) { var st = h('div', { style: 'font-size:26px;color:#f0a410;letter-spacing:3px;margin-top:2px', text: '★'.repeat(o.stars) }); b.insertBefore(st, b.firstChild); }
     if (o.jump) {
       b.appendChild(h('div.row', h('button.btn.sm.gold', { html: ic('target') + ' Go', 'aria-label': 'Jump to', on: { click: function (e) { e.stopPropagation(); o.jump(); close(); } } }), h('button.btn.sm.alt', { html: ic('close'), 'aria-label': 'Dismiss', on: { click: function (e) { e.stopPropagation(); close(); } } })));
@@ -536,23 +584,25 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
 
   function buildTabs() {
-    if (UI.buildGroups) { UI.buildGroups(CATS); return; }   // two-level build bar (75-ui-groups.js)
+    if (UI.buildGroups) { el.tabs.setAttribute('role', 'region'); UI.buildGroups(CATS); var subTabs = el.tabs.querySelector('.tsub'); if (subTabs) subTabs.addEventListener('scroll', refreshCatalogControls, { passive: true }); refreshCatalogControls(); return; }   // two-level build bar (75-ui-groups.js)
+    el.tabs.setAttribute('role', 'tablist');
     el.tabs.innerHTML = '';
     CATS.forEach(function (c) {
-      var b = h('button.tab', { html: ic(c.icon) + '<span>' + c.name + '</span>', 'data-cat': c.id, on: { click: function () { UI.snd('click'); UI.openCat(c.id); } } });
+      var b = h('button.tab', { html: ic(c.icon) + '<span>' + c.name + '</span>', role: 'tab', 'aria-selected': 'false', tabindex: '-1', 'data-cat': c.id, on: { click: function () { UI.snd('click'); UI.openCat(c.id); } } });
       el.tabs.appendChild(b);
     });
+    markTabs(); refreshCatalogControls();
   }
   UI.openCat = function (id, noToggle) {
     var c = UI.byId(CATS, id); if (!c) return;
-    if (c.tool) { UI.cat = id; markTabs(); el.cards.className = 'empty'; UI.Tools.start(c.tool); return; }
-    if (UI.cat === id && !noToggle) { UI.cat = null; markTabs(); el.cards.className = 'empty'; return; }
+    if (c.tool) { UI.cat = id; markTabs(); refreshCatalogControls(); el.cards.className = 'empty'; UI.Tools.start(c.tool); return; }
+    if (UI.cat === id && !noToggle) { UI.cat = null; markTabs(); refreshCatalogControls(); el.cards.className = 'empty'; return; }
     if (UI.cat !== id && UI.tool) UI.Tools.cancel();
     UI.cat = id; markTabs(); renderCards(c);
     if (UI.Tutorial) UI.Tutorial.onCat(id);
   };
-  function markTabs() { if (UI.groupMark) { UI.groupMark(); return; } Array.prototype.forEach.call(el.tabs.children, function (b) { b.classList.toggle('on', b.getAttribute('data-cat') === UI.cat); }); }
-  function itemPriceText(it) { return fmt(it.cost) + (it.unit ? '<small style="font:500 9.5px var(--sans);color:var(--ink2)"> ' + it.unit + '</small>' : ''); }
+  function markTabs() { if (UI.groupMark) { UI.groupMark(); return; } var first = el.tabs.children[0]; Array.prototype.forEach.call(el.tabs.children, function (b) { var selected = b.getAttribute('data-cat') === UI.cat; b.classList.toggle('on', selected); b.setAttribute('aria-selected', selected ? 'true' : 'false'); b.setAttribute('tabindex', selected || (!UI.cat && b === first) ? '0' : '-1'); }); }
+  function itemPriceText(it, cost) { return fmt(cost === undefined ? it.cost : cost) + (it.unit ? '<small style="font:500 9.5px var(--sans);color:var(--ink2)"> ' + it.unit + '</small>' : ''); }
   function fpIcon(w, hh, noDoor) {
     var u = 5, W = w * u + 2, H = hh * u + 2, r = '';
     for (var j = 0; j < hh; j++) for (var i = 0; i < w; i++) r += '<rect x="' + (1 + i * u) + '" y="' + (1 + j * u) + '" width="' + (u - 0.8) + '" height="' + (u - 0.8) + '" rx="1" fill="#6a9a52"/>';
@@ -618,7 +668,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     items.forEach(function (it) {
       var locked = it.star > S.unlocked.star || !!it.locked;
       if (it.first) cardHost.appendChild(h('div.cgrp', { html: '<span>Sculpt</span>' }));
-      var card = h('button.card' + (locked ? '.lock' : '') + (it.kind === 'animal' ? '.dino' : '') + (it.sculpt ? '.sculpt' : '') + (it.off ? '.off' : ''), { 'data-id': it.id, 'data-kind': it.kind, title: it.tip || (it.def && (it.kind === 'scenery' || it.kind === 'building') && UI.itemInfo(it.def)) || (it.def && it.def.effect) || it.name });
+      var card = h('button.card' + (locked ? '.lock' : '') + (it.kind === 'animal' ? '.dino' : '') + (it.sculpt ? '.sculpt' : '') + (it.off ? '.off' : ''), { 'data-id': it.id, 'data-kind': it.kind, 'data-price': it.cost, title: it.tip || (it.def && (it.kind === 'scenery' || it.kind === 'building') && UI.itemInfo(it.def)) || (it.def && it.def.effect) || it.name });
       var th = h('div.th'); card.appendChild(th);
       if (it.kind === 'animal') {
         card.appendChild(h('div.nm', { text: it.genome > 0 ? it.name : '???' }));
@@ -627,8 +677,10 @@ window.Z = window.Z || {}; var Z = window.Z;
         if (it.genome <= 0) th.classList.add('sil');
         if (it.realm && it.realm !== 'land') card.appendChild(h('span.rbadge.' + it.realm, { text: it.realm === 'sea' ? 'SEA' : 'AIR' }));
       } else {
-        card.appendChild(h('div.nm', { text: it.name })); card.appendChild(h('div.pr', { html: it.priceHtml || itemPriceText(it) }));
+        var cardCost = UI.costOf(it.kind, it.id);
+        card.appendChild(h('div.nm', { text: it.name })); card.appendChild(h('div.pr', { html: it.kind === 'building' && cardCost !== it.cost ? itemPriceText(it, cardCost) : (it.priceHtml || itemPriceText(it)) }));
       }
+      if (!locked && isFinite(it.cost) && cardCostForEstimate(it) >= 1000) card.appendChild(h('div.balance-est', { text: estimateBalance(cardCostForEstimate(it)) }));
       if (it.fp) card.appendChild(h('span.fpb', { html: fpIcon(it.fp[0], it.fp[1], !!(it.def && it.def.utility)) + it.fp[0] + '×' + it.fp[1] }));
       if (locked && it.kind !== 'animal') card.appendChild(h('span.lk', { html: ic('lock') + '★' + it.star }));
       else if (!locked) { var sp = cardSpec(it); if (sp) card.appendChild(h('span.spb', { text: sp })); }
@@ -641,6 +693,9 @@ window.Z = window.Z || {}; var Z = window.Z;
       cardHost.appendChild(card);
     });
     markSelected();
+    var activeTrack = cards.querySelector('.cards-track');
+    if (activeTrack) activeTrack.addEventListener('scroll', refreshCatalogControls, { passive: true });
+    refreshCatalogControls();
   }
   UI.refreshCards = function (resetScroll) {
     var c = UI.cat && UI.byId(CATS, UI.cat);
@@ -668,9 +723,19 @@ window.Z = window.Z || {}; var Z = window.Z;
     var m = Z.state.money; Array.prototype.forEach.call(el.cards.querySelectorAll('.card'), function (c) {
       var id = c.getAttribute('data-id'), k = c.getAttribute('data-kind'), cost = UI.costOf(k, id);
       c.classList.toggle('poor', cost > m);
+      var price = c.querySelector('.pr');
+      if (k === 'building' && price && !c.classList.contains('lock')) price.textContent = fmt(cost);
+      var est = c.querySelector('.balance-est');
+      if (!c.classList.contains('lock') && cost >= 1000) {
+        if (!est) { est = h('div.balance-est'); c.appendChild(est); }
+        est.textContent = estimateBalance(cost);
+      } else if (est) est.remove();
     });
   }
+  function cardCostForEstimate(it) { return UI.costOf(it.kind, it.id); }
+  function estimateBalance(cost) { return 'After one: ' + fmt(Z.state.money - cost); }
   UI.costOf = function (k, id) {
+    if (k === 'building' && Z.Sim && Z.Sim.buildingBuildPrice) return Z.Sim.buildingBuildPrice(id);
     var d = k === 'path' ? D.paths : k === 'terrain' ? D.terrain : k === 'fence' ? D.fences : k === 'animal' ? D.animals : k === 'scenery' ? D.scenery : k === 'building' ? D.buildings : D.staff;
     if (k === 'animal') return Z.Sim.research.hatchOdds(id).cost;
     if (k === 'sculpt' || k === 'moatview' || k === 'clower' || k === 'ctrackrm' || k === 'cview') return 0;

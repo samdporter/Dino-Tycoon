@@ -198,7 +198,7 @@ export function createFreightServicesPanel({
           );
           const bookBtn = el('button', 'Book carrier');
           bookBtn.type = 'button';
-          bookBtn.addEventListener('click', () => run(async () => {
+          bookBtn.addEventListener('click',event => run(async () => {
             const world = getWorld();
             if (!world) return;
             const result = await api.freightCommand(world, {
@@ -210,7 +210,7 @@ export function createFreightServicesPanel({
             status('Carrier booked for shipment.');
             await refresh(world);
             await onBooked?.(result);
-          }));
+          }, event));
           card.append(row, detail, bookBtn);
           li.append(card);
         }
@@ -235,7 +235,7 @@ export function createFreightServicesPanel({
     render();
   }
 
-  refreshBtn.addEventListener('click', () => run(() => refresh()));
+  refreshBtn.addEventListener('click',event => run(() => refresh(), event));
 
   tariffForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -254,7 +254,7 @@ export function createFreightServicesPanel({
       onUpdate?.(result);
       status('Carrier tariff published.');
       await refresh(world);
-    });
+    }, event);
   });
 
   render();

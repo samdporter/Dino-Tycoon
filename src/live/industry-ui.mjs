@@ -168,10 +168,10 @@ export function createIndustryPanel({ run, sendCommand, status, onRequestProposa
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = 'Expand · £' + facility.upgrade.cost + ' · +' + facility.upgrade.bonus + (facility.type === 'hatchery' ? ' egg slots' : ' scientist slots');
-        button.addEventListener('click', () => run(async () => {
+        button.addEventListener('click',event => run(async () => {
           if (confirm('Expand ' + facility.name + ' for £' + facility.upgrade.cost + ' and £' + facility.upgrade.upkeep + '/game day additional upkeep?'))
             await sendCommand({ type: 'upgradeCommercialFacility', objectId: facility.id });
-        }));
+        }, event));
         li.append(button);
       }
       list.append(li);
@@ -195,25 +195,25 @@ export function createIndustryPanel({ run, sendCommand, status, onRequestProposa
     renderDirectory();
   }
 
-  $('buy-freight-vehicle').addEventListener('click', () => run(async () => {
+  $('buy-freight-vehicle').addEventListener('click',event => run(async () => {
     if (!latest) return;
     await sendCommand({ type: 'buyFreightVehicle' });
-  }));
+  }, event));
 
-  $('advertise-industry').addEventListener('change', () => run(async () => {
+  $('advertise-industry').addEventListener('change',event => run(async () => {
     if (!latest) return;
     try { await sendCommand({ type: 'advertiseIndustry', enabled: $('advertise-industry').checked }); }
     finally { if (latest) $('advertise-industry').checked = latest.advertise; }
-  }));
+  }, event));
 
-  $('save-trade-profile')?.addEventListener('click', () => run(async () => {
+  $('save-trade-profile')?.addEventListener('click',event => run(async () => {
     if (!latest) return;
     const buyingTags = readCheckedTags($('industry-buying-tags'));
     const sellingTags = readCheckedTags($('industry-selling-tags'));
     const profile = ($('industry-profile-text')?.value || '').trim();
     clearEdited();
     await sendCommand({ type: 'setTradeProfile', buyingTags, sellingTags, profile });
-  }));
+  }, event));
 
   return {
     update,

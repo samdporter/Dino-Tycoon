@@ -8,7 +8,7 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
     node.textContent=value;
     return node;
   }
-  function act(action) {
+  function act(action, event) {
     const world=getWorld();
     if(!world) return;
     run(async()=>{
@@ -16,11 +16,11 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
       applySnapshot(result);
       status('Consortium updated.');
       await refresh();
-    });
+    }, event);
   }
   function button(label,action,warning) {
     const b=text('button',label); b.type='button';
-    b.addEventListener('click',()=>{if(!warning||confirm(warning)) act(action);});
+    b.addEventListener('click',event=>{if(!warning||confirm(warning)) act(action, event);});
     return b;
   }
   function select(label,items) {
@@ -35,7 +35,7 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
     for(const field of fields) f.append(field);
     const submit=text('button',label); submit.type='submit';
     f.append(submit);
-    f.addEventListener('submit',e=>{e.preventDefault();onSubmit();});
+    f.addEventListener('submit',e=>{e.preventDefault();onSubmit(e);});
     root.append(f);
   }
   function amountField() {
@@ -55,7 +55,7 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
       const label=text('label','Organisation name');
       const name=document.createElement('input'); name.required=true; name.maxLength=60;
       label.append(name);
-      form(root,'Found consortium',[label],()=>act({type:'create',name:name.value}));
+      form(root,'Found consortium',[label],(event)=>act({type:'create',name:name.value}, event));
       for(const invite of data.invitations) {
         const row=document.createElement('div');
         row.append(text('p','Invitation: '+invite.name+' · Founder: '+invite.founder),
@@ -69,27 +69,27 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
     root.append(text('h4',group.name),text('p','Leader: '+group.founder+' · Treasury: '+money(group.treasury)),
       text('p','Members: '+group.members.map(m=>m.name).join(', ')));
     const amount=amountField();
-    form(root,'Contribute to treasury',[amount.field],()=>{
+    form(root,'Contribute to treasury',[amount.field],(event)=>{
       if(confirm('Contributions are not refundable. Grants require majority approval in multi-member groups. Contribute '+money(amount.input.value)+'?'))
-        act({type:'contribute',groupId:g,amount:Number(amount.input.value)});
+        act({type:'contribute',groupId:g,amount:Number(amount.input.value)}, event);
     });
     if(group.isFounder) {
       if(data.availableMembers.length) {
         const target=select('Invite park',data.availableMembers);
-        form(root,'Send invitation',[target.field],()=>act({type:'invite',groupId:g,target:target.input.value}));
+        form(root,'Send invitation',[target.field],(event)=>act({type:'invite',groupId:g,target:target.input.value}, event));
       }
     } else root.append(button('Leave consortium',{type:'leave',groupId:g},'Leave this consortium? Contributions and published genomes remain with the organisation.'));
     const solo=group.members.length===1;
     const target=select('Grant recipient',group.members), value=amountField();
-    form(root,solo?'Authorise grant':'Propose grant',[target.field,value.field],()=>{
+    form(root,solo?'Authorise grant':'Propose grant',[target.field,value.field],(event)=>{
       if(confirm((solo?'Allocate ':'Propose allocating ')+money(value.input.value)+' from the treasury?'))
-        act({type:solo?'grant':'proposeGrant',groupId:g,target:target.input.value,amount:Number(value.input.value)});
+        act({type:solo?'grant':'proposeGrant',groupId:g,target:target.input.value,amount:Number(value.input.value)}, event);
     });
     if(!solo) {
       const candidates=group.members.filter(m=>m.id!==group.leaderId);
       if(candidates.length) {
         const candidate=select('Leadership candidate',candidates);
-        form(root,'Propose leader',[candidate.field],()=>act({type:'proposeLeader',groupId:g,target:candidate.input.value}));
+        form(root,'Propose leader',[candidate.field],(event)=>act({type:'proposeLeader',groupId:g,target:candidate.input.value}, event));
       }
       root.append(text('h4','Member votes'),text('p','A strict majority of all members must approve. Votes expire after 24 real-world hours.'));
       for(const proposal of group.proposals||[]) {
@@ -110,7 +110,7 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
     const quotes=(data.expeditionQuotes||[]).filter(q=>q.canStart&&q.cost<=group.treasury);
     if(!pending&&quotes.length) {
       const site=select('Joint dig site',quotes.map(q=>({id:q.id,name:q.name+' · '+money(q.cost)+' · '+q.minDays+'–'+q.maxDays+' game days'})));
-      form(root,'Propose expedition',[site.field],()=>act({type:'proposeExpedition',groupId:g,site:site.input.value}));
+      form(root,'Propose expedition',[site.field],(event)=>act({type:'proposeExpedition',groupId:g,site:site.input.value}, event));
     } else if(!pending) root.append(text('p','No available joint expeditions within the current treasury budget.'));
     for(const project of projects) {
       const row=document.createElement('div'), action={groupId:g,projectId:project.id};
@@ -144,9 +144,9 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
       .map(([id,q])=>({id,name:names[id]+' · '+q+'%'}));
     if(share.length) {
       const species=select('Genome to publish',share);
-      form(root,'Publish genome',[species.field],()=>{
+      form(root,'Publish genome',[species.field],(event)=>{
         if(confirm('Share this genome permanently with the consortium?'))
-          act({type:'publish',groupId:g,species:species.input.value});
+          act({type:'publish',groupId:g,species:species.input.value}, event);
       });
     }
     if(!group.genomes.length) root.append(text('p','No shared genomes yet.'));
@@ -171,7 +171,7 @@ export function createConsortiumPanel({run,getWorld,api,applySnapshot,status}) {
     if(getWorld()!==world) return;
     data=next;render();
   }
-  $('refresh-consortium').addEventListener('click',()=>run(refresh));
+  $('refresh-consortium').addEventListener('click',event=>run(refresh, event));
   return {update(value) {
     snapshot=value;
     if(!value) {data=null;render();}

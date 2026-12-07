@@ -39,6 +39,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     top.appendChild(h('div', { style: 'display:flex;align-items:center;gap:12px;flex-wrap:wrap' }, h('div', starsHolder, sub, status), ratingTxt));
     var openBtn = h('button.btn.sm', { on: { click: function () { Z.Sim.setOpen(!Z.state.open); UI.snd('click'); upd(); } } });
     top.appendChild(h('div.btnrow', openBtn));
+    var investmentBox = h('div.box');
     var parts = h('div.box');
     var keys = ['animals', 'welfare', 'guests', 'facilities', 'cleanliness', 'scenery'];
     var rows = {};
@@ -49,11 +50,46 @@ window.Z = window.Z || {}; var Z = window.Z;
       rows[k] = { bb: bb, v: v, label: label }; parts.appendChild(r);
     });
     var next = h('div.box'), actions = h('div.box'), stats = h('div.box');
-    b.appendChild(top); b.appendChild(parts); b.appendChild(actions); b.appendChild(next); b.appendChild(stats);
+    b.appendChild(top); b.appendChild(investmentBox); b.appendChild(parts); b.appendChild(actions); b.appendChild(next); b.appendChild(stats);
     var labels = { animals: 'Dinosaur collection', welfare: 'Dinosaur welfare', guests: 'Guest happiness', facilities: 'Facilities', cleanliness: 'Cleanliness', scenery: 'Scenery' };
     var advice = { animals: 'Add a new species or improve animal appeal.', welfare: 'Open the enclosure report to address animal needs.', guests: 'Check guest needs, value and access.', facilities: 'Add capacity for the services guests need.', cleanliness: 'Assign cleaners to paths and keepers to enclosures.', scenery: 'Add scenery near guest routes and viewing areas.' };
+    function updateInvestment(S2) {
+      var choice = S2.investmentChoice;
+      investmentBox.innerHTML = '';
+      var localPark = !Z.LIVE_MODE && !S2.liveIdentity && !S2.scenarioChallenge;
+      if (!localPark || !choice || (!choice.pending && !choice.selected)) { investmentBox.style.display = 'none'; return; }
+      investmentBox.style.display = '';
+      if (choice.selected) {
+        var selected = Z.Sim.investmentOptions().filter(function (o) { return o.id === choice.selected; })[0];
+        investmentBox.appendChild(h('h4', { text: 'Growth investment · ' + (selected ? selected.name : 'approved') }));
+        if (selected) investmentBox.appendChild(h('div.fact', { text: selected.benefit + ' Ongoing upkeep: ' + fmt(selected.upkeep) + ' per day.' }));
+        return;
+      }
+      investmentBox.appendChild(h('h4', { text: 'Two-star growth investment' }));
+      if (choice.dismissed) {
+        investmentBox.appendChild(h('div.fact', { text: 'Choose one path when your park is ready. Each has an upfront cost and daily upkeep.' }));
+        investmentBox.appendChild(h('button.btn.sm.alt', { text: 'Review investment options', on: { click: function () { Z.Sim.reviewInvestment(); UI.snd('click'); upd(); } } }));
+        return;
+      }
+      investmentBox.appendChild(h('div.fact', { text: 'Choose one optional growth path. Compare the upfront cost, daily upkeep and benefit before committing.' }));
+      Z.Sim.investmentOptions().forEach(function (o) {
+        var card = h('div', { style: 'padding:7px 0;border-top:1px solid rgba(58,42,26,.12)' },
+          h('b', { text: o.name }),
+          h('div', { style: 'font-size:12px;color:var(--ink2);line-height:1.35;margin:2px 0 5px', text: o.benefit + ' Cost ' + fmt(o.cost) + ' · upkeep ' + fmt(o.upkeep) + '/day.' }),
+          h('button.btn.sm' + (o.affordable ? '.gold' : '.alt'), { text: o.affordable ? 'Invest ' + fmt(o.cost) : 'Need ' + fmt(o.cost), disabled: !o.affordable, on: { click: function () {
+            var result = Z.Sim.chooseInvestment(o.id);
+            if (result.ok) { UI.snd('cash'); UI.toast(o.name + ' approved. ' + fmt(o.upkeep) + ' upkeep per day.', 'good'); upd(); }
+            else { UI.snd('bad'); UI.toast(result.msg, 'bad'); }
+          } } }));
+        investmentBox.appendChild(card);
+      });
+      investmentBox.appendChild(h('button.btn.sm.alt', { style: 'margin-top:6px', text: 'Decide later', on: { click: function () {
+        Z.Sim.dismissInvestment(); UI.closeModal(); UI.snd('click'); UI.toast('You can review the growth investment in Park Overview.', 'info');
+      } } }));
+    }
     function upd() {
       var S2 = Z.state, rb = Z.Sim.ratingBreakdown(), weights = rb.weights || {};
+      updateInvestment(S2);
       var calculated = Number.isFinite(rb.stars) ? rb.stars : (Number.isFinite(rb.rating) ? rb.rating : S2.rating);
       var current = Number.isFinite(S2.rating) ? S2.rating : (Number.isFinite(rb.rating) ? rb.rating : calculated);
       starsHolder.innerHTML = ''; starsHolder.appendChild(starRow(current, 32)); ratingTxt.textContent = current.toFixed(1);
@@ -185,9 +221,14 @@ window.Z = window.Z || {}; var Z = window.Z;
     ts.addEventListener('input', function () { Z.Sim.setTicketPrice(+ts.value); tsPaint(); tHint(); });
     ticketBox.appendChild(h('h4', { text: 'Ticket price' })); ticketBox.appendChild(h('div.kv', h('span', { text: 'Entry per guest' }), tv)); ticketBox.appendChild(ts); ticketBox.appendChild(th);
     function tHint() {
-      var S2 = Z.state, rt = Z.Sim._rt(), val = rt && rt.value || 10, p = S2.ticketPrice, per = Z.Sim.arrivalRate() * Z.Sim.DAY_SECONDS * 0.5;
+      var S2 = Z.state, rt = Z.Sim._rt(), val = rt && rt.value || 10, p = S2.ticketPrice, fc = Z.Sim.financialForecast ? Z.Sim.financialForecast(p) : null;
       tv.textContent = fmt(p);
-      th.innerHTML = 'Guests think a visit is worth about <b>' + fmt(val) + '</b>. ' + (p <= val * 0.6 ? 'Great value: crowds will flock in, but each pays little.' : p <= val * 1.05 ? 'A fair price. Guests arrive happily.' : p <= val * 1.4 ? 'A bit steep. Fewer visitors, and some grumbling.' : 'Far too dear! Few will come and those who do will be unhappy.') + '<br>Expect roughly <b>' + Math.round(per) + '</b> visitors a day, about <b>' + fmt(per * p) + '</b> in tickets.';
+      var note = 'Guests think a visit is worth about <b>' + fmt(val) + '</b>. ' + (p <= val * 0.6 ? 'Great value: crowds will flock in, but each pays little.' : p <= val * 1.05 ? 'A fair price. Guests arrive happily.' : p <= val * 1.4 ? 'A bit steep. Fewer visitors, and some grumbling.' : 'Far too dear! Few will come and those who do will be unhappy.');
+      if (!fc) { th.innerHTML = note; return; }
+      var daysNote = fc.basedOnDays ? 'Other takings average the last ' + fc.basedOnDays + ' day' + (fc.basedOnDays === 1 ? '' : 's') + '.' : 'No other-takings history yet.';
+      th.innerHTML = note + '<br><b>Next day estimate</b> · ' + fc.visitors + ' visitors · ' + fmt(fc.ticketTakings) + ' tickets + ' + fmt(fc.otherTakings) + ' other = <b>' + fmt(fc.takings) + ' takings</b>.' +
+        '<br>Upkeep ' + fmt(fc.upkeep) + ' · wages ' + fmt(fc.wages) + ' · interest ' + fmt(fc.interest) + ' = <b>' + fmt(fc.costs) + ' costs</b>. Estimated net: <b style="color:' + (fc.net >= 0 ? 'var(--good)' : 'var(--bad)') + '">' + (fc.net >= 0 ? '+' : '−') + fmt(Math.abs(fc.net)) + '</b>.' +
+        '<br><small>' + daysNote + ' Core costs use current animals, buildings, staff, investments, upgrades and loans. Variable power, transport, safari, resort and realm costs are omitted. Forecast only; weather and guest spending can change it.</small>';
     }
     ts.value = S.ticketPrice; tsPaint(); tHint();
     function upd() {
@@ -420,6 +461,12 @@ window.Z = window.Z || {}; var Z = window.Z;
     b.appendChild(how);
     return function () { if (status) status.textContent = Z.Storage.status(); updateGfxStatus(); };
   }
+  if (Z.bus && Z.bus.on) Z.bus.on('investmentOffer', function () {
+    var s = Z.state;
+    if (!s || !Z.Main || !Z.Main.playing || Z.Main.watching || Z.LIVE_MODE || s.liveIdentity || s.scenarioChallenge) return;
+    UI.openModal('ov');
+    UI.toast('Two-star milestone: choose a growth investment or decide later.', 'good');
+  });
 })();
 
 

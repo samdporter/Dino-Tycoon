@@ -14,7 +14,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   Panel.isOpen = function () { return !!cur; };
   Panel.hide = function (quiet) {
     if (!cur && !quiet) return;
-    cur = null; el.panel.classList.remove('on'); el.panel.innerHTML = '';
+    cur = null; el.panel.classList.remove('on', 'expanded'); el.panel.innerHTML = '';
     try { Z.World.highlightEnclosure(null); if (!UI.tool) Z.World.setPreview(null); } catch (e) { }
     UI.sel = null;
   };
@@ -63,8 +63,17 @@ window.Z = window.Z || {}; var Z = window.Z;
   }
   function frame(thumbEl, title, sub) {
     el.panel.innerHTML = '';
-    var head = h('div.ph', h('div.pth', thumbEl), h('div.pt', h('h3', { text: title }), h('p', { text: sub })), h('button.x', { html: ic('close'), 'aria-label': 'Close', on: { click: function () { UI.snd('click'); Panel.hide(); } } }));
-    var body = h('div.pb'); el.panel.appendChild(head); el.panel.appendChild(body); el.panel.classList.add('on');
+    var expanded = el.panel.classList.contains('expanded');
+    var expand = h('button.btn.sm.alt.expand-inspector', { text: expanded ? 'Reduce' : 'Expand',
+      'aria-expanded': String(expanded), 'aria-controls': 'inspector-body', on: { click: function () {
+        expanded = el.panel.classList.toggle('expanded');
+        expand.textContent = expanded ? 'Reduce' : 'Expand';
+        expand.setAttribute('aria-expanded', String(expanded));
+        UI.snd('click');
+      } } });
+    var head = h('div.ph', h('div.pth', thumbEl), h('div.pt', h('h3', { text: title }), h('p', { text: sub })), expand,
+      h('button.x', { html: ic('close'), 'aria-label': 'Close', on: { click: function () { UI.snd('click'); Panel.hide(); } } }));
+    var body = h('div#inspector-body.pb'); el.panel.appendChild(head); el.panel.appendChild(body); el.panel.classList.add('on');
     return { head: head, body: body, title: $q('h3', head), sub: $q('p', head) };
   }
   function $q(s, r) { return r.querySelector(s); }

@@ -10,7 +10,7 @@ import time
 from pathlib import Path
 
 import pytest
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -113,6 +113,7 @@ def open_zoo(browser, *, mobile=False, init_script=None):
 
 def new_park(page, difficulty="normal", expect_save=True):
     page.get_by_role("button", name="New game").click()
+    page.get_by_text("Customize map, size and starting funds", exact=True).click()
     page.get_by_role("button", name="Start park").wait_for()
     page.locator(".sdiff[data-id='" + difficulty + "']").click()
     page.get_by_role("button", name="Start park").click()
@@ -136,6 +137,9 @@ def test_title_setup_and_canvas_render(browser, tmp_path):
         assert page.title() == "Amber Acres"
         assert page.get_by_role("button", name="New game").is_visible()
         page.get_by_role("button", name="New game").click()
+        assert page.get_by_role("button", name="Recommended quick start").is_visible()
+        assert not page.get_by_text("Choose your land").is_visible()
+        page.get_by_text("Customize map, size and starting funds", exact=True).click()
         assert page.get_by_text("Choose your land").is_visible()
         assert page.locator(".smap").count() >= 1
         assert page.locator(".sdiff").count() == 3
@@ -150,6 +154,52 @@ def test_title_setup_and_canvas_render(browser, tmp_path):
         assert js(page, "!!document.querySelector('#world canvas')")
         assert js(page, "document.querySelector('#world canvas').width > 0")
         assert js(page, "Z.state.money === 35000")
+        cash = page.locator("#cash")
+        cash.focus()
+        page.keyboard.press("Enter")
+        dialog = page.get_by_role("dialog", name="Park management")
+        finances = dialog.get_by_role("tab", name="Finances")
+        expect(finances).to_be_focused()
+        expect(finances).to_have_attribute("aria-selected", "true")
+        page.keyboard.press("ArrowRight")
+        expect(dialog.get_by_role("tab", name="Dinosaurs")).to_be_focused()
+        page.keyboard.press("Escape")
+        expect(dialog).to_be_hidden()
+        expect(cash).to_be_focused()
+        page.set_viewport_size({"width": 1024, "height": 480})
+        page.evaluate("Z.UI.Panel.open('object', Z.state.objects.find(o => o.type === 'research_lab').id)")
+        panel = page.locator("#panel")
+        panel.get_by_role("button", name="Expand", exact=True).click()
+        expect(panel.get_by_role("button", name="Reduce", exact=True)).to_have_attribute("aria-expanded", "true")
+        panel.get_by_role("button", name="Reduce", exact=True).click()
+        expect(panel.get_by_role("button", name="Expand", exact=True)).to_have_attribute("aria-expanded", "false")
+        assert_no_browser_errors(problems)
+    finally:
+        context.close()
+
+
+def test_storm_challenge_resumes_without_replacing_the_ordinary_park(browser):
+    context, page, problems = open_game(browser)
+    try:
+        page.get_by_role("button", name="New game").click()
+        page.get_by_role("button", name="Recommended quick start").click()
+        page.wait_for_function("!!localStorage.getItem('amberacres.save.v2')")
+        page.evaluate("Z.Main.toTitle()")
+        ordinary = page.evaluate("localStorage.getItem('amberacres.save.v2')")
+
+        page.get_by_role("button", name="Storm outage challenge", exact=True).click()
+        card = page.locator(".scenario-card")
+        expect(card).to_be_visible()
+        card.get_by_role("button", name="Power controls", exact=True).click()
+        expect(page.get_by_role("tab", name="Power", exact=True)).to_be_focused()
+        page.keyboard.press("Escape")
+        card.get_by_role("button", name="Save and exit", exact=True).click()
+        expect(card).to_have_count(0)
+        assert page.evaluate("localStorage.getItem('amberacres.save.v2')") == ordinary
+        assert page.evaluate("!!localStorage.getItem('amberacres.scenario.storm.v1')")
+        page.get_by_role("button", name="Continue storm challenge", exact=True).click()
+        expect(card).to_be_visible()
+        assert page.evaluate("Z.Scenario.isActive()")
         assert_no_browser_errors(problems)
     finally:
         context.close()
@@ -734,11 +784,19 @@ def test_v3_features_and_phone_ui(browser, mobile):
         assert nav_box and nav_box['x'] >= 0 and nav_box['x'] + nav_box['width'] <= vp_w
         new_park(page)
         assert js(page, 'Boolean(Z.Sim.isIsland()) && Z.Sim.seaMask().some(v => v > 0)')
-        assert js(page, "document.querySelector('#tut')?.textContent.includes('1/14')")
+        assert js(page, "document.querySelector('#tut')?.textContent.includes('1/6')")
         assert js(page, "Z.UI.Portrait.supported('triceratops') === true && Z.UI.Minigames.list.length === 6")
         for sel in ['#hud', '#build']:
             box = page.locator(sel).bounding_box()
             assert box and box['x'] >= -1 and box['x'] + box['width'] <= vp_w + 1, (sel, box)
+        if mobile:
+            js(page, "Z.UI.openCat('paths', true)")
+            page.locator("#cards [data-id='paved']").tap()
+            expect(page.locator("#dock")).to_be_hidden()
+            page.get_by_role("button", name="Change item", exact=True).tap()
+            expect(page.locator("#dock")).to_be_visible()
+            assert js(page, "Z.UI.tool?.id") == "paved"
+            page.locator("#toolstrip").get_by_role("button", name="Done", exact=True).tap()
         js(page, 'Z.state.money = 98765; Z.Main.save()')
         # Verify v3 extra tabs (Power, News, Research DNA, Dinosaurs 3D Portrait)
         for tab in ['power', 'news', 'res', 'ani', 'guide', 'set']:
@@ -1414,6 +1472,7 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
     origin = BASE.rstrip("/")
     world_id = "00000000-0000-0000-0000-000000000001"
     snapshot_holder = {}
+    pending = {}
 
     def reply(route, data):
         headers = {"Access-Control-Allow-Origin": origin,
@@ -1434,7 +1493,14 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
             return reply(route, {})
         path = req.url.split("?")[0]
         if path.endswith("/park"):
+            if pending.get("hold_refresh"):
+                pending["refresh"] = route
+                return
             return reply(route, snapshot_holder["snapshot"])
+        if path.endswith("/shipments"):
+            return reply(route, [{"id": "cargo", "kind": "amber", "from": "Other park", "to": "My park",
+                                  "status": "awaiting collection", "km": 50, "fee": 20,
+                                  "arrival": "2026-12-06T12:00:00Z", "canCollect": True, "role": "buyer"}])
         if path.endswith("/exchange"):
             return reply(route, {
                 "bids": [], "asks": [], "recentFills": [],
@@ -1479,9 +1545,13 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
             "name": "World",
             "parkName": "My park",
             "ticks": 0,
-            "members": ["My park"],
+            "members": ["My park", "Other park"],
             "ownPark": own_park,
             "catalog": {},
+            "industry": {"fleet": 4, "facilities": [], "counts": {
+                "labs": {"online": 0}, "hatcheries": {"online": 0}, "coldStores": {"online": 0}
+            }},
+            "espionageSummary": {"unresolvedIncidents": 2},
             "visitSettings": {"enabled": False, "gridN": 56, "restricted": []},
         }
 
@@ -1491,6 +1561,27 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
         page.get_by_role("button", name="Open park").click()
         page.locator("#park").wait_for()
         assert page.evaluate("document.querySelector('#park')?.dataset.hqTab") == "world"
+
+        assert not page.locator("#status").evaluate("(el) => el.classList.contains('error')"), page.locator("#status").text_content()
+        page.locator("#hq-attention").get_by_role("button", name="1 shipment ready to collect").click()
+        assert page.locator("#shipments-panel").is_visible()
+        page.get_by_role("button", name="Collect cargo").wait_for()
+        page.locator("#hq-attention").get_by_role("button", name="2 unresolved incidents").click()
+        assert page.locator("#espionage-panel").is_visible()
+        assert page.locator('[data-hq-tab="world"] .hq-tab-badge').is_hidden()
+        assert page.locator('[data-hq-tab="logistics"] .hq-tab-badge').inner_text() == "1"
+
+        pending["hold_refresh"] = True
+        with page.expect_request(lambda req: req.method == "GET" and req.url.endswith("/park")):
+            page.locator("#refresh-park").click()
+        expect(page.locator("#refresh-park")).to_have_attribute("aria-busy", "true")
+        _live_open_hq_tab(page, "market")
+        assert page.locator("#exchange-panel").is_visible()
+        assert page.locator("#enter-park").is_enabled()
+        assert page.locator("#refresh-park").is_disabled()
+        pending["hold_refresh"] = False
+        reply(pending["refresh"], snapshot_holder["snapshot"])
+        expect(page.locator("#refresh-park")).not_to_have_attribute("aria-busy", "true")
 
         for tab_id in ("market", "logistics", "science", "finance", "covert", "world"):
             _live_open_hq_tab(page, tab_id)

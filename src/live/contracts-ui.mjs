@@ -50,14 +50,14 @@ export function createContractPanel({run, getWorld, api, applySnapshot, status})
         const button=document.createElement('button');
         button.type='button';
         button.textContent=label;
-        button.addEventListener('click',()=>run(async()=>{
+        button.addEventListener('click',event=>run(async()=>{
           if(getWorld()!==world) return;
           if(type==='abandon'&&!confirm('Abandon this contract? You will owe the customer 10% compensation, rounded up.')) return;
           const result=await api.contractCommand(world,{type,contractId:c.id});
           applySnapshot(result);
           status('Contract updated.');
           await refresh();
-        }));
+        }, event));
         li.append(button);
       };
       if(c.status==='open'&&!c.mine&&c.minutesLeft>0&&!(profile?.debt>0||profile?.loanDebt>0)) action('Claim contract','claim');
@@ -68,7 +68,7 @@ export function createContractPanel({run, getWorld, api, applySnapshot, status})
       list.append(li);
     }
   }
-  $('refresh-contracts').addEventListener('click',()=>run(refresh));
+  $('refresh-contracts').addEventListener('click',event=>run(refresh, event));
   $('contract-form').addEventListener('submit',event=>{
     event.preventDefault();
     const world=getWorld();
@@ -81,7 +81,7 @@ export function createContractPanel({run, getWorld, api, applySnapshot, status})
       applySnapshot(result);
       status('Contract funded.');
       await refresh();
-    });
+    }, event);
   });
   return {update,refresh};
 }

@@ -5,18 +5,18 @@ export function createCompanyPanel({run,getWorld,api,applySnapshot,status}) {
   const text=(tag,value)=>{const e=document.createElement(tag);e.textContent=value;return e;};
   const money=n=>'£'+Number(n).toLocaleString('en-GB');
   const percent=(shares,total)=>(100*shares/total).toLocaleString('en-GB',{maximumFractionDigits:2})+'%';
-  function act(action,warning) {
+  function act(action,warning, event) {
     const world=getWorld();
     if(!world || (warning&&!confirm(warning)))return;
     run(async()=>{
       const response=await api.companyCommand(world,action);
       if(getWorld()!==world)return;
       applySnapshot(response);await refresh();status('Company register updated.');
-    });
+    }, event);
   }
   function button(label,action,warning) {
     const b=text('button',label);b.type='button';
-    b.addEventListener('click',()=>act(action,warning));return b;
+    b.addEventListener('click',event=>act(action,warning, event));return b;
   }
   function field(form,label,name,type,attrs={}) {
     const l=text('label',label),i=document.createElement(type==='textarea'?'textarea':'input');
@@ -32,7 +32,7 @@ export function createCompanyPanel({run,getWorld,api,applySnapshot,status}) {
     form.addEventListener('submit',e=>{
       e.preventDefault();const data=new FormData(form);
       act({type:c?'profile':'found',...(c?{companyId:c.id}:{}),name:data.get('name'),description:data.get('description'),discloseCash:data.has('disclose')},
-        c?null:'Register your existing park as a company with 1,000 founder shares?');
+        c?null:'Register your existing park as a company with 1,000 founder shares?', e);
     });return form;
   }
   function proposalForm(c,kind) {
@@ -44,7 +44,7 @@ export function createCompanyPanel({run,getWorld,api,applySnapshot,status}) {
       e.preventDefault();const data=new FormData(form),price=Number(data.get('price')),quantity=kind==='issue'?Number(data.get('quantity')):c.totalShares;
       if(quantity*price>1000000){status('Total transaction cannot exceed £1,000,000.',true);return;}
       act({type:kind,companyId:c.id,price,...(kind==='issue'?{quantity}:{})},
-        kind==='issue'?'Issue '+quantity+' new shares for '+money(quantity*price)+'? Your current holdings will be diluted.':'Distribute '+money(quantity*price)+' from existing company cash?');
+        kind==='issue'?'Issue '+quantity+' new shares for '+money(quantity*price)+'? Your current holdings will be diluted.':'Distribute '+money(quantity*price)+' from existing company cash?', e);
     });return form;
   }
   function saleForm(c) {
@@ -56,7 +56,7 @@ export function createCompanyPanel({run,getWorld,api,applySnapshot,status}) {
       e.preventDefault();const data=new FormData(form),quantity=Number(data.get('quantity')),price=Number(data.get('price'));
       if(quantity*price>1000000){status('Total transaction cannot exceed £1,000,000.',true);return;}
       act({type:'listShares',companyId:c.id,quantity,price},
-        'Offer '+quantity+' existing shares for '+money(quantity*price)+'? Proceeds go to your park, not the issuing company.');
+        'Offer '+quantity+' existing shares for '+money(quantity*price)+'? Proceeds go to your park, not the issuing company.', e);
     });
     return form;
   }
@@ -126,6 +126,6 @@ export function createCompanyPanel({run,getWorld,api,applySnapshot,status}) {
     const next=await api.companies(world);if(getWorld()!==world)return;
     records=next;render();
   }
-  document.getElementById('refresh-companies').addEventListener('click',()=>run(refresh));
+  document.getElementById('refresh-companies').addEventListener('click',event=>run(refresh, event));
   return {update(snapshot){if(!snapshot){records=null;render();}},refresh};
 }

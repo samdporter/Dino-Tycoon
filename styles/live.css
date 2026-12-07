@@ -213,6 +213,20 @@ body:not(.in-park) #sfRide { display: none !important; }
   max-width: min(440px, calc(100vw - 32px));
 }
 
+.hq-action-message {
+  color: inherit;
+  font-size: .85rem;
+}
+.hq-action-message:empty { display: none; }
+.hq-action-message.error { font-weight: 700; }
+#live-shell [aria-busy="true"] { cursor: progress; }
+.hq-attention:not([hidden]) {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 10px 16px;
+}
+
 /* Confirmation Modal */
 #action-confirmation {
   max-width: min(92vw, 440px);

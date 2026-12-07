@@ -7,7 +7,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   var gestureMath = Z.GestureMath;
   if (Z.bus && Z.bus.on) Z.bus.on('gridsize', function (n) { N = n; });
   var Tools = UI.Tools = {}, el, world;
-  var ptrs = {}, nptr = 0, g = null, drag = null, hover = null, lastPlan = null, moved = false;
+  var ptrs = {}, nptr = 0, g = null, drag = null, hover = null, lastPlan = null, statusEl = null, moved = false;
   var POINT = { scenery: 1, building: 1, animal: 1, staff: 1, animalmove: 1 };
   var TAP_PX = 9;
 
@@ -120,14 +120,17 @@ window.Z = window.Z || {}; var Z = window.Z;
     ctrackrm: 'Click or drag over coaster track tiles to dismantle them (50% refund).',
     cspec: 'Click or drag on straight coaster track to stamp this special piece.'
   };
+  function compactBuildUI() { return UI.narrow() || window.innerHeight < 520; }
   Tools.start = function (spec) {
     var prev = UI.tool;
+    if (UI.cat) UI.toolCat = UI.cat;
     UI.tool = { kind: spec.kind, id: spec.id, name: spec.name || (spec.kind === 'bulldoze' ? 'Bulldoze' : spec.id), def: spec.def, tip: spec.tip, specId: spec.specId, rot: 0, move: false, brush: spec.kind === 'sculpt' ? (UI.prefs.sbrush || 2) : (UI.prefs.brush || 2), mode: UI.prefs.fenceMode || 'rect', bmode: UI.prefs.bmode || 'things', aid: spec.aid };
     if (UI.tool.kind === 'scenery' || UI.tool.kind === 'building') rerollRot();
     if (UI.Panel) UI.Panel.hide(true);
     clearPreview(); hover = null; drag = null;
     el.strip.classList.add('on'); buildStrip(); UI.markSelected(); syncSide();
     var isCoasterTool = spec.kind === 'ctrack' || spec.kind === 'craise' || spec.kind === 'clower' || spec.kind === 'ctrackrm' || spec.kind === 'cspec' || (spec.kind === 'building' && spec.def && spec.def.coasterStation);
+    if (compactBuildUI() && UI.el.dock) UI.el.dock.classList.remove('catalog-open');
     if ((UI.narrow() && window.innerHeight < 860 && spec.kind !== 'fence' && spec.kind !== 'terrain' && spec.kind !== 'sculpt' && !isCoasterTool) || window.innerHeight < 520) { el.cards.className = 'empty'; UI.cat = null; UI.markTabs(); }
     if (UI.Tutorial) UI.Tutorial.onTool(UI.tool);
   };
@@ -135,7 +138,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     sculptStop(); 
     if (!UI.tool) return;
     UI.tool = null; drag = null; hover = null; g = null; clearPreview();
-    el.strip.classList.remove('on'); UI.markSelected(); syncSide();
+    el.strip.classList.remove('on'); if (UI.el.dock) UI.el.dock.classList.remove('catalog-open'); statusEl = null; UI.markSelected(); syncSide();
     if (UI.cat === 'bull') { UI.cat = null; UI.markTabs(); }
   };
   Tools.toggleMove = function () { if (!UI.tool) return; UI.tool.move = !UI.tool.move; clearPreview(); buildStrip(); };
@@ -172,6 +175,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     else if ((t.kind === 'scenery' || t.kind === 'building') && t.def && UI.itemInfo && UI.itemInfo(t.def, true)) hint = UI.itemInfo(t.def, true);
     else if (t.kind === 'building' && t.def && t.def.utility) hint = 'Tap to place. Slide to adjust.';
     s.appendChild(h('div.tname', { html: name + '<small>' + hint + '</small>' }));
+    statusEl = h('div.toolstatus', { 'aria-live': 'polite' }); s.appendChild(statusEl);
     function seg(opts, cur, fn) {
       var sg = h('div.seg'); opts.forEach(function (o) { sg.appendChild(h('button' + (o[0] === cur ? '.on' : ''), { html: o[2] ? ic(o[2]) + o[1] : o[1], 'aria-label': o[3] || o[1], on: { click: function () { UI.snd('click'); fn(o[0]); buildStrip(); } } })); }); return sg;
     }
@@ -182,6 +186,13 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (t.kind === 'bulldoze') s.appendChild(seg([['things', 'Things'], ['fences', 'Fences'], ['area', 'Area']], t.bmode, function (v) { t.bmode = UI.prefs.bmode = v; clearPreview(); }));
     if (t.kind === 'building' || t.kind === 'scenery') { if (manualRot()) s.appendChild(h('button.btn.sm.alt', { html: ic('rot') + 'Rotate<small class="kb">R</small>', on: { click: function () { Tools.rotate(); UI.snd('click'); } } })); }
     s.appendChild(h('button.btn.sm' + (t.move ? '' : '.alt'), { html: ic('hand') + (t.move ? 'Tool' : 'Move'), 'aria-label': 'Move the camera', on: { click: function () { Tools.toggleMove(); UI.snd('click'); } } }));
+    if (compactBuildUI()) s.appendChild(h('button.btn.sm.alt.change-item', { text: 'Change item', on: { click: function () {
+      var dock = UI.el.dock; if (!dock) return;
+      var open = !dock.classList.contains('catalog-open');
+      if (open) { if (!UI.cat && UI.toolCat) { UI.cat = UI.toolCat; el.cards.classList.remove('empty'); UI.markTabs(); UI.refreshCards(); } dock.classList.add('catalog-open'); }
+      else dock.classList.remove('catalog-open');
+      UI.snd('click');
+    } } }));
     s.appendChild(h('button.btn.sm.warn', { html: ic('check') + 'Done', on: { click: function () { Tools.cancel(); UI.snd('click'); } } }));
     if (t.kind === 'animal' || t.kind === 'animalmove') { el.forecast = h('div#forecast', h('div.pct', { text: '--' }), h('div.fi', { text: 'Move over an enclosure to see how happy it would be.' })); s.appendChild(el.forecast); }
     syncSide();
@@ -508,6 +519,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   Tools.lastPlan = function () { return lastPlan; };   // test hook: the plan behind the preview (ok, msg, cost, label)
   function applyPlan(plan, x, y, touch) {
     lastPlan = plan;
+    if (statusEl) statusEl.textContent = plan ? (plan.ok ? (plan.warn || '') : (plan.msg || '')) : '';
     if (!plan) { clearPreview(); return; }
     if (plan.spec) Z.World.setPreview(plan.spec); else Z.World.setPreview(null);
     var txt = plan.free ? plan.label : (plan.cost ? (plan.cost < 0 ? '+' : '') + fmt(Math.abs(plan.cost)) : (plan.ok ? 'Free' : ''));

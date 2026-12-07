@@ -713,8 +713,27 @@ test('UI cards, toolstrip, placement plan, and inspect panel render building spe
   assert.equal(cardsEl.querySelector('.card[data-id="substation"] .spb').textContent, '11t');
 
   // 2. Selecting diesel_gen opens toolstrip with 45 kW and placement plan has door: false and no path prompt
+  ctx.innerWidth = 390;
   genCard.click();
   assert.match(z.UI.el.strip.textContent, /45 kW/);
+  assert.match(z.UI.el.strip.textContent, /Change item/);
+  assert.equal(z.UI.el.dock.classList.contains('catalog-open'), false, 'mobile catalog starts collapsed while a tool is active');
+  z.UI.el.strip.querySelector('.change-item').click();
+  assert.equal(z.UI.el.dock.classList.contains('catalog-open'), true, 'Change item reopens the catalog');
+  assert.equal(z.UI.tool.id, 'diesel_gen', 'selected tool remains active while browsing replacement items');
+  assert.ok(z.UI.el.cards.querySelector('.card[data-id="diesel_gen"]'), 'selected item remains available in the reopened catalog');
+  z.UI.Tools.cancel();
+  ctx.innerWidth = 1280;
+  ctx.innerWidth = 844; ctx.innerHeight = 390;
+  z.UI.openCat('power', true);
+  cardsEl.querySelector('.card[data-id="diesel_gen"]').click();
+  assert.match(z.UI.el.strip.textContent, /Change item/, 'short landscape exposes the catalog control too');
+  assert.equal(z.UI.el.dock.classList.contains('catalog-open'), false, 'short landscape starts with the catalog collapsed');
+  z.UI.Tools.cancel();
+  ctx.innerWidth = 1280; ctx.innerHeight = 900;
+  z.UI.openCat('power', true);
+  const genCardAgain = cardsEl.querySelector('.card[data-id="diesel_gen"]');
+  genCardAgain.click();
   const gpGen = { i: 12, j: 12, x: 12 * z.TILE, z: 12 * z.TILE };
   const genPlan = z.UI.Tools.PLAN.building({ a: gpGen, b: gpGen });
   assert.equal(genPlan.ok, true);

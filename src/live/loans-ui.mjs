@@ -4,16 +4,16 @@ export function createLoanPanel({run,getWorld,api,applySnapshot,status}) {
   let snapshot=null, records=null;
   const money=n=>'£'+Number(n).toLocaleString('en-GB');
   const text=(tag,value)=>{const e=document.createElement(tag);e.textContent=value;return e;};
-  function act(action) {
+  function act(action, event) {
     const world=getWorld();if(!world)return;
     run(async()=>{
       const result=await api.loanCommand(world,action);
       applySnapshot(result);status('Loan updated.');await refresh();
-    });
+    }, event);
   }
   function button(label,action,warning) {
     const b=text('button',label);b.type='button';
-    b.addEventListener('click',()=>{if(!warning||confirm(warning))act(action);});
+    b.addEventListener('click',event=>{if(!warning||confirm(warning))act(action, event);});
     return b;
   }
   function render() {
@@ -39,7 +39,7 @@ export function createLoanPanel({run,getWorld,api,applySnapshot,status}) {
           input.type='number';input.min='1';input.max=String(remaining);input.step='1';input.required=true;
           input.value=String(Math.min(remaining,Math.max(1,Math.floor(snapshot?.ownPark?.s?.money||0))));
           label.append(input);form.append(label,text('button','Repay loan'));
-          form.addEventListener('submit',e=>{e.preventDefault();act({type:'repay',loanId:l.id,amount:Number(input.value)});});
+          form.addEventListener('submit',e=>{e.preventDefault();act({type:'repay',loanId:l.id,amount:Number(input.value)}, e);});
           row.append(form);
         }
       }
@@ -52,11 +52,11 @@ export function createLoanPanel({run,getWorld,api,applySnapshot,status}) {
     const next=await api.loans(world);if(getWorld()!==world)return;
     records=next;render();
   }
-  $('refresh-loans').addEventListener('click',()=>run(refresh));
+  $('refresh-loans').addEventListener('click',event=>run(refresh, event));
   $('loan-form').addEventListener('submit',e=>{
     e.preventDefault();const data=new FormData(e.currentTarget);
     const action={type:'offer',principal:Number(data.get('principal')),rateBps:Number(data.get('rate'))*100,termMinutes:Number(data.get('minutes'))};
-    if(confirm('Fund this loan offer with '+money(action.principal)+'?'))act(action);
+    if(confirm('Fund this loan offer with '+money(action.principal)+'?'))act(action, e);
   });
   return {update(value){
     snapshot=value;const profile=value?.commercial;

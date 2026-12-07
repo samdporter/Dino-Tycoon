@@ -227,7 +227,7 @@ export function createProductionPanel({
       if (ready) {
         const collectBtn = el('button', 'Collect output');
         collectBtn.type = 'button';
-        collectBtn.addEventListener('click', () => run(async () => {
+        collectBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const result = await api.productionCommand(world, {
@@ -237,7 +237,7 @@ export function createProductionPanel({
           onUpdate?.(result);
           status('Production output collected into reagent stock.');
           await refresh(world);
-        }));
+        }, event));
         li.append(collectBtn);
       }
 
@@ -261,9 +261,9 @@ export function createProductionPanel({
   }
 
   facilitySelect.addEventListener('change', renderQuote);
-  refreshBtn.addEventListener('click', () => run(() => refresh()));
+  refreshBtn.addEventListener('click',event => run(() => refresh(), event));
 
-  startBtn.addEventListener('click', () => run(async () => {
+  startBtn.addEventListener('click',event => run(async () => {
     const world = getWorld();
     if (!world) return;
     const rawVal = facilitySelect.value;
@@ -281,7 +281,7 @@ export function createProductionPanel({
     onUpdate?.(result);
     status('Production batch started.');
     await refresh(world);
-  }));
+  }, event));
 
   render();
 

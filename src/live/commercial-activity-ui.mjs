@@ -182,7 +182,7 @@ export function createCommercialActivityPanel({ run, getWorld, api, status, onNa
     render();
   }
 
-  $('refresh-economy').addEventListener('click', () => run(refresh));
+  $('refresh-economy').addEventListener('click',event => run(refresh, event));
 
   return {
     update(value) {

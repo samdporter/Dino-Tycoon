@@ -325,7 +325,7 @@ export function createEspionageUi({ panel, api, state, run, onSnapshot, onFx } =
     const secBtn = el('button', upgrades.nextSecurityCost ? 'Upgrade Security (' + money(upgrades.nextSecurityCost) + ')' : 'Security Maxed', 'secondary covert-btn');
     secBtn.type = 'button';
     secBtn.disabled = !upgrades.nextSecurityCost;
-    secBtn.addEventListener('click', () => runAction(() => dispatchEspionage({ type: 'upgradeSecurity' }, { kind: 'defense', type: 'upgradeSecurity' })));
+    secBtn.addEventListener('click',event => runAction(() => dispatchEspionage({ type: 'upgradeSecurity' }, { kind: 'defense', type: 'upgradeSecurity' }), event));
     secCard.append(secBtn);
 
     // 2. Ops Desk Level
@@ -337,7 +337,7 @@ export function createEspionageUi({ panel, api, state, run, onSnapshot, onFx } =
     const opsBtn = el('button', upgrades.nextOpsCost ? 'Upgrade Ops Desk (' + money(upgrades.nextOpsCost) + ')' : 'Ops Desk Maxed', 'secondary covert-btn');
     opsBtn.type = 'button';
     opsBtn.disabled = !upgrades.nextOpsCost;
-    opsBtn.addEventListener('click', () => runAction(() => dispatchEspionage({ type: 'upgradeOps' }, { kind: 'defense', type: 'upgradeOps' })));
+    opsBtn.addEventListener('click',event => runAction(() => dispatchEspionage({ type: 'upgradeOps' }, { kind: 'defense', type: 'upgradeOps' }), event));
     opsCard.append(opsBtn);
 
     // 3. Heat Meter
@@ -368,7 +368,7 @@ export function createEspionageUi({ panel, api, state, run, onSnapshot, onFx } =
     const sweepDesc = el('p', sweepActive ? 'Active perimeter sweep (+25% spy catch chance).' : 'Adds +25% detection for 30m and clears sabotage.', 'covert-stat-note');
     const sweepBtn = el('button', 'Run Sweep (' + money(sweepCost) + ')', 'covert-btn covert-btn-primary');
     sweepBtn.type = 'button';
-    sweepBtn.addEventListener('click', () => runAction(() => dispatchEspionage({ type: 'counterIntelSweep' }, { kind: 'defense', type: 'counterIntelSweep' })));
+    sweepBtn.addEventListener('click',event => runAction(() => dispatchEspionage({ type: 'counterIntelSweep' }, { kind: 'defense', type: 'counterIntelSweep' }), event));
     sweepCard.append(sweepHead, sweepDesc, sweepBtn);
 
     strip.append(secCard, opsCard, heatCard, sweepCard);
@@ -411,10 +411,10 @@ export function createEspionageUi({ panel, api, state, run, onSnapshot, onFx } =
         const btnLabel = isSabotage ? 'Repair & Clear (' + money(repairCost) + ')' : 'Acknowledge & Clear';
         const btn = el('button', btnLabel, isSabotage ? 'covert-btn covert-btn-danger' : 'secondary covert-btn');
         btn.type = 'button';
-        btn.addEventListener('click', () => runAction(() => dispatchEspionage(
+        btn.addEventListener('click',event => runAction(() => dispatchEspionage(
           { type: 'resolveIncident', incidentId: inc.id },
           { kind: 'defense', type: 'resolveIncident' }
-        )));
+        ), event));
         card.append(top, msg, btn);
         list.append(card);
       }
@@ -545,7 +545,7 @@ export function createEspionageUi({ panel, api, state, run, onSnapshot, onFx } =
           btn.dataset.countdownUntil = String(readyAt);
           btn.dataset.countdownPrefix = 'Cooldown ';
         }
-        btn.addEventListener('click', () => runAction(async () => {
+        btn.addEventListener('click',event => runAction(async () => {
           const highRiskOrCost = op.cost >= 1500 || op.baseRisk >= 0.25;
           if (highRiskOrCost) {
             const fine = Math.round(op.cost * 0.5);
@@ -559,7 +559,7 @@ export function createEspionageUi({ panel, api, state, run, onSnapshot, onFx } =
             { type: opKey, targetMemberId: target.memberId },
             { kind: 'op', opKey, opLabel: op.label, targetName: target.parkName }
           );
-        }));
+        }, event));
 
         row.append(info, btn);
         opsList.append(row);
@@ -622,7 +622,7 @@ export function createEspionageUi({ panel, api, state, run, onSnapshot, onFx } =
     toolbar.append(el('p', 'Deploy covert operatives, gather rival dossiers, and harden your perimeter. High-heat operations raise detection odds and trigger scandal fines if caught.', 'notice'));
     const refreshBtn = el('button', 'Refresh War Room', 'secondary covert-btn');
     refreshBtn.type = 'button';
-    refreshBtn.addEventListener('click', () => runAction(() => refresh()));
+    refreshBtn.addEventListener('click',event => runAction(() => refresh(), event));
     toolbar.append(refreshBtn);
     body.append(toolbar);
 

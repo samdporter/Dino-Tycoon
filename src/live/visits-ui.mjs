@@ -30,13 +30,13 @@ export function createVisitPanel({run,getWorld,getTile,api,sendCommand,status}) 
       actions.className='actions';
       if(row.enabled){
         const button=document.createElement('button');button.type='button';button.textContent='Visit '+row.name;
-        button.addEventListener('click',()=>run(async()=>{
+        button.addEventListener('click',event=>run(async()=>{
           const next=await api.visit(getWorld(),row.id);
           target=row.id;latest=next;ready=false;
           $('visit-title').textContent=next.parkName;
           owner.hidden=true;section.hidden=false;frame.src='live-park.html?visit=1';
           status('Visiting '+next.parkName+'.');
-        }));
+        }, event));
         actions.append(button);
       }
       const covertBtn=document.createElement('button');
@@ -63,18 +63,18 @@ export function createVisitPanel({run,getWorld,getTile,api,sendCommand,status}) 
     if(event.data?.type==='visitor-ready'){ready=true;send();}
     if(event.data?.type==='visitor-error'){close();status('Unable to render visitor scene.',true);}
   });
-  $('refresh-visits').addEventListener('click',()=>run(refreshDirectory));
-  $('leave-visit').addEventListener('click',()=>run(async()=>{close();status('Returned to your park.');}));
-  $('visit-access').addEventListener('change',()=>run(async()=>{
+  $('refresh-visits').addEventListener('click',event=>run(refreshDirectory, event));
+  $('leave-visit').addEventListener('click',event=>run(async()=>{close();status('Returned to your park.');}, event));
+  $('visit-access').addEventListener('change',event=>run(async()=>{
     try{await sendCommand({type:'setVisitAccess',enabled:$('visit-access').checked});}
     finally{if(settings)$('visit-access').checked=settings.enabled;}
-  }));
+  }, event));
   for(const [id,restricted] of [['restrict-visit-tile',true],['allow-visit-tile',false]]){
-    $(id).addEventListener('click',()=>run(async()=>{
+    $(id).addEventListener('click',event=>run(async()=>{
       const tile=getTile();
       if(!tile){status('Select a tile in your own park first.',true);return;}
       await sendCommand({type:'setVisitRestriction',i:tile.i,j:tile.j,restricted});
-    }));
+    }, event));
   }
   return {update,refreshDirectory,refreshVisit,isVisiting:()=>!!target,clear:()=>{close();update(null);$('visit-list').replaceChildren();}};
 }

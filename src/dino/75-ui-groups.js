@@ -51,12 +51,15 @@ window.Z = window.Z || {}; var Z = window.Z;
 
   UI.buildGroups = function (CATS) {
     var el = UI.el; el.tabs.innerHTML = ''; minStar = {};
-    grpEl = h('div.tgrps'); subEl = h('div.tsub'); el.tabs.appendChild(grpEl); el.tabs.appendChild(subEl);
+    grpEl = h('div.tgrps', { role: 'group', 'aria-label': 'Build groups' });
+    subEl = h('div.tsub', { id: 'build-group-categories', role: 'group', 'aria-label': 'Build categories in this group' });
+    el.tabs.appendChild(grpEl); el.tabs.appendChild(subEl);
     GROUPS.forEach(function (g) {
       var cats = g.cats.filter(function (id) { return UI.byId(CATS, id); }); g.live = cats; if (!cats.length) return;
       var single = cats.length === 1;
       var b = h('button.tab.gtab', { html: ic(g.icon) + '<span>' + g.name + '</span>', 'data-grp': g.id, on: { click: function () { UI.snd('click'); onGroup(g); } } });
       if (single) b.setAttribute('data-cat', cats[0]);
+      else b.setAttribute('aria-controls', 'build-group-categories');
       grpEl.appendChild(b);
       if (!single) cats.forEach(function (id) {
         var c = UI.byId(CATS, id);
@@ -75,12 +78,18 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (!grpEl) return;
     var g = UI.cat ? UI.groupOf(UI.cat) : null, us = Z.state ? Z.state.unlocked.star : 0;
     if (g && g.live && g.live.length > 1) last[g.id] = UI.cat;
-    Array.prototype.forEach.call(grpEl.children, function (b) { b.classList.toggle('on', !!g && b.getAttribute('data-grp') === g.id); });
+    Array.prototype.forEach.call(grpEl.children, function (b) {
+      var selected = !!g && b.getAttribute('data-grp') === g.id;
+      b.classList.toggle('on', selected);
+      b.setAttribute(b.getAttribute('aria-controls') ? 'aria-expanded' : 'aria-pressed', String(selected));
+    });
     var multi = !!g && g.live.length > 1;
     subEl.classList.toggle('on', multi);
     Array.prototype.forEach.call(subEl.children, function (b) {
       var vis = multi && b.getAttribute('data-g') === g.id; b.classList.toggle('vis', vis);
-      b.classList.toggle('on', b.getAttribute('data-cat') === UI.cat);
+      var selected = b.getAttribute('data-cat') === UI.cat;
+      b.classList.toggle('on', selected);
+      b.setAttribute('aria-pressed', String(selected));
       if (vis) { var c = UI.byId(UI.CATS, b.getAttribute('data-cat')); if (c) lockTag(b, stars(c), us, c.name); }
     });
     if (multi) { var on = subEl.querySelector('.on'); if (on && on.scrollIntoView) { var l = on.offsetLeft - 12; if (l < subEl.scrollLeft || l + on.offsetWidth > subEl.scrollLeft + subEl.clientWidth - 12) subEl.scrollLeft = Math.max(0, l - 24); } }

@@ -301,7 +301,7 @@ export function createWarehousesPanel({
 
         const listBtn = el('button', 'List for sale');
         listBtn.type = 'button';
-        listBtn.addEventListener('click', () => run(async () => {
+        listBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const askingUnitPrice = Math.floor(Number(priceInput.value));
@@ -317,7 +317,7 @@ export function createWarehousesPanel({
           onUpdate?.(result);
           status('Inventory lot listed for sale in custody.');
           await refresh(world);
-        }));
+        }, event));
         listControls.append(priceLabel, listBtn);
         li.append(listControls);
 
@@ -350,7 +350,7 @@ export function createWarehousesPanel({
 
         const withdrawBtn = el('button', 'Withdraw', 'secondary');
         withdrawBtn.type = 'button';
-        withdrawBtn.addEventListener('click', () => run(async () => {
+        withdrawBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const quantity = lot.assetKind === 'amber' ? 1 : Math.floor(Number(qtyInput?.value));
@@ -369,13 +369,13 @@ export function createWarehousesPanel({
           status('Custody withdrawal dispatched.');
           await refresh(world);
           await onShipmentCreated?.(result);
-        }));
+        }, event));
         withdrawControls.append(carrierLabel, withdrawBtn);
         li.append(withdrawControls);
       } else if (lot.mine && lot.forSale) {
         const unlistBtn = el('button', 'Unlist', 'secondary');
         unlistBtn.type = 'button';
-        unlistBtn.addEventListener('click', () => run(async () => {
+        unlistBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const result = await api.warehouseCommand(world, {
@@ -386,7 +386,7 @@ export function createWarehousesPanel({
           onUpdate?.(result);
           status('Lot removed from sale.');
           await refresh(world);
-        }));
+        }, event));
         li.append(unlistBtn);
       } else if (!lot.mine && lot.forSale && lot.canBuy !== false) {
         const buyWrap = el('div', null, 'inline-controls');
@@ -415,7 +415,7 @@ export function createWarehousesPanel({
 
         const buyBtn = el('button', 'Buy in custody (no shipping)');
         buyBtn.type = 'button';
-        buyBtn.addEventListener('click', () => run(async () => {
+        buyBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const quantity = lot.assetKind === 'amber' ? 1 : Math.floor(Number(buyQtyInput?.value));
@@ -431,7 +431,7 @@ export function createWarehousesPanel({
           onUpdate?.(result);
           status('Custody lot purchased without shipping.');
           await refresh(world);
-        }));
+        }, event));
         buyWrap.append(buyBtn);
         li.append(costPreview, buyWrap);
       }
@@ -457,7 +457,7 @@ export function createWarehousesPanel({
   }
 
   depKindSelect.addEventListener('change', syncDepositFields);
-  refreshBtn.addEventListener('click', () => run(() => refresh()));
+  refreshBtn.addEventListener('click',event => run(() => refresh(), event));
 
   regForm.addEventListener('submit', event => {
     event.preventDefault();
@@ -476,7 +476,7 @@ export function createWarehousesPanel({
       regNameInput.value = '';
       status('Warehouse registered.');
       await refresh(world);
-    });
+    }, event);
   });
 
   depositForm.addEventListener('submit', event => {
@@ -510,7 +510,7 @@ export function createWarehousesPanel({
       onUpdate?.(result);
       status('Deposited into warehouse custody.');
       await refresh(world);
-    });
+    }, event);
   });
 
   render();

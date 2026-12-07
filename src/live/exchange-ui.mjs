@@ -119,7 +119,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
         const fillBtn = el('button', 'Fulfil');
         fillBtn.type = 'button';
         fillBtn.disabled = boxes.length === 0;
-        fillBtn.addEventListener('click', () => run(async () => {
+        fillBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const sampleIds = boxes.filter(b => b.checked).map(b => Number(b.value));
@@ -157,7 +157,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
           status('Purchase order fulfilled. Cargo dispatched.');
           await refresh();
           await refreshShipments?.();
-        }));
+        }, event));
 
         li.append(pickerWrap);
         controls.append(priceLabel, fillBtn);
@@ -167,14 +167,14 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
       if (bid.mine && !bid.expired) {
         const cancelBtn = el('button', 'Cancel', 'secondary');
         cancelBtn.type = 'button';
-        cancelBtn.addEventListener('click', () => run(async () => {
+        cancelBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const result = await api.exchangeCommand(world, { type: 'cancelOrder', orderId: bid.id });
           if (result?.ownPark) applySnapshot?.(result);
           status('Purchase order cancelled and remaining escrow refunded.');
           await refresh();
-        }));
+        }, event));
         li.append(cancelBtn);
       }
       list.append(li);
@@ -230,13 +230,13 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
         for (const shId of shipmentIds) {
           const btn = el('button', 'Shipment ' + String(shId).slice(0, 8), 'secondary');
           btn.type = 'button';
-          btn.addEventListener('click', () => run(async () => {
+          btn.addEventListener('click',event => run(async () => {
             if (openShipments) await openShipments();
             else {
               jumpToPanel('shipments-panel');
               await refreshShipments?.();
             }
-          }));
+          }, event));
           links.append(btn);
         }
         li.append(links);
@@ -266,7 +266,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
   for (const id of ['exchange-po-qty', 'exchange-po-price', 'exchange-po-freight']) {
     $(id).addEventListener('input', updateOrderPreview);
   }
-  $('refresh-exchange').addEventListener('click', () => run(refresh));
+  $('refresh-exchange').addEventListener('click',event => run(refresh, event));
   $('exchange-po-form').addEventListener('submit', event => {
     event.preventDefault();
     const world = getWorld();
@@ -286,7 +286,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
       if (result?.ownPark) applySnapshot?.(result);
       status('Purchase order placed and escrow reserved.');
       await refresh();
-    });
+    }, event);
   });
 
   populateSites();

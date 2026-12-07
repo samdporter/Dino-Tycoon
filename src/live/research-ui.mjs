@@ -92,7 +92,7 @@ export function createResearchPanel(sendCommand) {
       case 'researchSplice': action.species=value; action.trait=$('research-trait').value; if (!action.trait) return; break;
       default: return;
     }
-    sendCommand(action);
+    sendCommand(action, event);
   });
   return { update(value) { snapshot=value; refresh(); } };
 }

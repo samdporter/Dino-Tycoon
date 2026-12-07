@@ -9,12 +9,32 @@ const SOURCE_LABELS = {
   warehouse_withdrawal: 'Warehouse withdrawal'
 };
 
-export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot, status }) {
+export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot, status, onAttention }) {
   const list = document.getElementById('shipment-list'), panel = document.getElementById('shipments-panel');
-  async function refresh() {
+  let loading = null;
+  async function refresh({ render = true } = {}) {
     const world = getWorld();
     if (!world) return;
+    if (loading?.world === world) {
+      loading.render ||= render;
+      return loading.promise;
+    }
+    const request = { world, render };
+    loading = request;
+    request.promise = load(request).finally(() => {
+      if (loading === request) loading = null;
+    });
+    return request.promise;
+  }
+  async function load(request) {
+    const { world } = request;
     const rows = await api.shipments(world);
+    if (loading !== request || getWorld() !== world) return;
+    onAttention?.({
+      collect: rows.filter(row => row.canCollect).length,
+      pay: rows.filter(row => row.canPay).length
+    });
+    if (!request.render) return;
     list.replaceChildren();
     if (!rows.length) {
       const li = document.createElement('li');
@@ -52,7 +72,7 @@ export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot
         const button = document.createElement('button');
         button.type = 'button';
         button.textContent = type === 'collect' ? 'Collect cargo' : type === 'carry' ? 'Accept carriage · £' + row.reward : 'Claim carriage payment · £' + row.reward;
-        button.addEventListener('click', () => run(async () => {
+        button.addEventListener('click',event => run(async () => {
           const tile = getTile();
           if (type === 'collect' && row.kind !== 'amber' && row.kind !== 'commodity' && !tile) {
             status('Select a destination enclosure tile first.', true);
@@ -76,13 +96,13 @@ export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot
             ...(fxKind === 'celebration' ? { text: '+£' + row.reward + ' FREIGHT!' } : {})
           });
           await refresh();
-        }));
+        }, event));
         li.append(button);
       }
       list.append(li);
     }
   }
-  document.getElementById('refresh-shipments').addEventListener('click', () => run(refresh));
+  document.getElementById('refresh-shipments').addEventListener('click',event => run(refresh, event));
   return {
     refresh,
     open: () => {
@@ -91,6 +111,8 @@ export function createShipmentPanel({ run, getWorld, getTile, api, applySnapshot
       return refresh();
     },
     clear: () => {
+      loading = null;
+      onAttention?.({ collect: 0, pay: 0 });
       list.replaceChildren();
       panel.open = false;
     }

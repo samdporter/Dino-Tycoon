@@ -21,11 +21,20 @@ import { createEspionageUi } from './espionage-ui.mjs';
 
 let economyDirty = false;
 let pendingPoll = null;
+let panelLoadQueued = false;
+let shipmentAttention = { collect: 0, pay: 0 };
+let hqWorkFinished = null, parkCommandFinished = null;
 let busy = false, saleSignature = '', activeWorld = null, latest = null, tile = null, poll = null, commandEpoch = 0;
 const api = createApi(config, fetch, () => { economyDirty = true; });
 const geographyPanel=createGeographyPanel();
 const getTile = () => window.Z?.LiveBridge?.getSelectedTile?.() || tile;
-const shipmentPanel=createShipmentPanel({run,getWorld:()=>activeWorld,getTile,api,applySnapshot,status});
+const shipmentPanel=createShipmentPanel({
+  run, getWorld: () => activeWorld, getTile, api, applySnapshot, status,
+  onAttention(counts) {
+    shipmentAttention = counts;
+    updateHqBadges(latest);
+  }
+});
 const $ = id => document.getElementById(id);
 const openShipments = () => {
   hqTabs.focusPanel('shipments-panel', { silent: true });
@@ -60,14 +69,9 @@ const productionPanel = createProductionPanel({
 const industryPanel=createIndustryPanel({run,sendCommand,status,onRequestProposal:opts=>commercePanel.prefillProposal(opts)});
 const exchangePanel=createExchangePanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,openShipments,refreshShipments:()=>shipmentPanel.refresh()});
 const commercePanel=createSupplyAgreementsPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,openShipments,refreshShipments:()=>shipmentPanel.refresh(),onDirectory:dir=>industryPanel.setDirectory(dir)});
-const economyPanel=createCommercialActivityPanel({run,getWorld:()=>activeWorld,api,status,onDirectory:dir=>industryPanel.setDirectory(dir),onNavigate:panelId=>{
-  if(panelId==='shipments-panel')return run(()=>openShipments());
-  if(panelId==='exchange-panel')return run(()=>exchangePanel.open());
-  if(panelId==='commerce-panel')return run(()=>commercePanel.open());
-  if(panelId==='economy-panel')return run(()=>economyPanel.open());
-}});
+const economyPanel=createCommercialActivityPanel({run,getWorld:()=>activeWorld,api,status,onDirectory:dir=>industryPanel.setDirectory(dir),onNavigate:panelId=>hqTabs.focusPanel(panelId)});
 const visitPanel=createVisitPanel({run,getWorld:()=>activeWorld,getTile,api,sendCommand,status});
-const researchPanel = createResearchPanel(action => run(() => sendCommand(action)));
+const researchPanel = createResearchPanel((action, event) => run(() => sendCommand(action), event));
 const contractPanel = createContractPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 const consortiumPanel = createConsortiumPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
 const patentPanel = createPatentPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
@@ -139,13 +143,19 @@ const TAB_LOADERS = {
 };
 
 const hqTabs = createHqTabs({
-  onTabChange(tabId, subId) {
-    if (!activeWorld || busy) return;
-    const panelId = hqTabs.getActivePanelId(tabId, subId);
-    const loader = panelId && TAB_LOADERS[panelId];
-    if (loader) run(loader);
-  }
+  onTabChange: loadActivePanel
 });
+
+function loadActivePanel() {
+  if (!activeWorld) return;
+  if (busy) {
+    panelLoadQueued = true;
+    return;
+  }
+  const panelId = hqTabs.getActivePanelId();
+  const loader = TAB_LOADERS[panelId];
+  if (loader) run(loader);
+}
 
 function updatePacingPill(pacing) {
   const wrap = $('pacing-wrap');
@@ -178,19 +188,29 @@ function updatePacingPill(pacing) {
 }
 
 function updateHqBadges(snapshot) {
-  if (!snapshot) return;
-  const researchJobs = snapshot.research?.jobs?.length ?? snapshot.ownPark?.s?.research?.jobs?.length ?? 0;
-  const rivals = Math.max(0, (snapshot.members?.length || 1) - 1);
-  const freightFleet = snapshot.industry?.fleet ?? 0;
-  const creditIssues = (snapshot.commercial?.debt > 0 || snapshot.commercial?.loanDebt > 0) ? 1 : 0;
-  const covertIncidents = snapshot.espionageSummary?.unresolvedIncidents || 0;
-  hqTabs.setBadge('world', rivals);
-  hqTabs.setBadge('science', researchJobs);
-  hqTabs.setBadge('logistics', freightFleet);
-  hqTabs.setBadge('finance', creditIssues);
-  hqTabs.setBadge('covert', covertIncidents);
-  window.Z?.LiveBridge?.setHQBadge?.(covertIncidents + creditIssues);
+  const incidents = snapshot?.espionageSummary?.unresolvedIncidents || 0;
+  const { collect, pay } = shipmentAttention;
+  const shipmentActions = collect + pay;
+  hqTabs.setBadge('logistics', shipmentActions);
+  hqTabs.setBadge('covert', incidents);
+  window.Z?.LiveBridge?.setHQBadge?.(incidents + shipmentActions);
+  $('hq-attention').hidden = !(incidents || shipmentActions);
+  for (const [id, count, label] of [
+    ['hq-collect-cargo', collect, collect === 1 ? 'shipment ready to collect' : 'shipments ready to collect'],
+    ['hq-claim-carriage', pay, pay === 1 ? 'carriage payment to claim' : 'carriage payments to claim'],
+    ['hq-resolve-incidents', incidents, incidents === 1 ? 'unresolved incident' : 'unresolved incidents']
+  ]) {
+    const button = $(id);
+    const labelText = count ? count + ' ' + label : '';
+    if (button.textContent !== labelText) button.textContent = labelText;
+    button.hidden = !count;
+  }
 }
+
+$('hq-attention').addEventListener('click', event => {
+  const button = event.target.closest('[data-attention-panel]');
+  if (button) hqTabs.focusPanel(button.dataset.attentionPanel);
+});
 
 $('pacing-pill')?.addEventListener('click', event => {
   event.stopPropagation();
@@ -234,12 +254,41 @@ function signedOut() {
   $('create-form').reset();
   $('join-form').reset();
 }
-async function run(work) {
-  if (busy) return;
+const actionMessages = new WeakMap();
+const waitingControls = new Set();
+function actionMessage(control, message, isError = false) {
+  if (!control?.isConnected) return;
+  let note = actionMessages.get(control);
+  if (!note && !message) return;
+  if (!note) {
+    note = document.createElement('span');
+    note.className = 'hq-action-message';
+    control.after(note);
+    actionMessages.set(control, note);
+  }
+  note.classList.toggle('error', isError);
+  note.textContent = message;
+}
+
+async function run(work, event) {
+  const control = event?.submitter || event?.currentTarget;
+  if (busy) {
+    if (control?.getAttribute('aria-busy') !== 'true') {
+      actionMessage(control, 'Another action is in progress. Try again when it finishes.');
+      if (control) waitingControls.add(control);
+    }
+    return;
+  }
   busy = true;
-  const buttons = [...document.querySelectorAll('button:not(:disabled)')].filter(b => !b.closest('dialog') && !b.closest('#live-game-root'));
-  buttons.forEach(b => b.disabled = true);
+  const earlierParkCommand = parkCommandFinished;
+  let finishHqWork;
+  hqWorkFinished = new Promise(resolve => { finishHqWork = resolve; });
+  control?.setAttribute('aria-busy', 'true');
+  control?.setAttribute('aria-disabled', 'true');
+  actionMessage(control, 'Working…');
+  let retryMessage = '';
   try {
+    if (earlierParkCommand) await earlierParkCommand;
     if (pendingPoll) await pendingPoll;
     await work();
     if (economyDirty && activeWorld && hqTabs.isPanelVisible('economy-panel')) {
@@ -250,9 +299,20 @@ async function run(work) {
   catch (error) {
     if (error.status === 401 && $('account').hidden) signedOut();
     status(error.message || 'Something went wrong.', true);
+    retryMessage = 'Check the result before retrying.';
   } finally {
     busy = false;
-    buttons.forEach(b => { if (b.isConnected) b.disabled = false; });
+    hqWorkFinished = null;
+    finishHqWork();
+    control?.removeAttribute('aria-busy');
+    control?.removeAttribute('aria-disabled');
+    actionMessage(control, retryMessage, Boolean(retryMessage));
+    for (const waiting of waitingControls) actionMessage(waiting, '');
+    waitingControls.clear();
+    if (panelLoadQueued) {
+      panelLoadQueued = false;
+      loadActivePanel();
+    }
   }
 }
 function isEditing() {
@@ -295,7 +355,7 @@ async function refresh() {
     const play = document.createElement('button');
     play.type = 'button';
     play.textContent = 'Open park';
-    play.addEventListener('click', () => run(() => enterPark(world.id)));
+    play.addEventListener('click',event => run(() => enterPark(world.id), event));
     li.append(title, detail, play);
     list.append(li);
   }
@@ -350,6 +410,7 @@ function leavePark() {
   clearInterval(poll);
   poll = null;
   activeWorld = latest = tile = null;
+  panelLoadQueued = false;
   commandEpoch = 0;
   economyDirty = false;
   window.Z?.LiveBridge?.reset?.();
@@ -399,6 +460,7 @@ async function enterPark(id) {
   status('Connected to world.');
   await Promise.all([
     refreshMarket(),
+    shipmentPanel.refresh({ render: false }).catch(() => {}),
     hqTabs.isPanelVisible('visits-panel') ? visitPanel.refreshDirectory() : Promise.resolve()
   ]);
   poll = setInterval(pollPark, 10000);
@@ -414,7 +476,10 @@ async function refreshPark(background = false) {
   if (background && (busy || isEditing() || startEpoch !== commandEpoch || window.Z?.LiveBridge?.hasPendingCommands?.())) return;
   applySnapshot(snapshot, { source: background ? 'poll' : 'refresh', commandEpoch: bridgeEpoch });
   const refreshes = [];
-  if (hqTabs.isPanelVisible('shipments-panel')) refreshes.push(shipmentPanel.refresh());
+  const shipmentsVisible = hqTabs.isPanelVisible('shipments-panel');
+  refreshes.push(shipmentPanel.refresh({ render: shipmentsVisible }).catch(error => {
+    if (shipmentsVisible || error.status === 401) throw error;
+  }));
   if (hqTabs.isPanelVisible('exchange-panel')) refreshes.push(exchangePanel.refresh());
   if (hqTabs.isPanelVisible('commerce-panel')) refreshes.push(commercePanel.refresh());
   if (hqTabs.isPanelVisible('economy-panel')) refreshes.push(economyPanel.refresh().then(() => { economyDirty = false; }));
@@ -441,33 +506,40 @@ async function sendCommand(action) {
 }
 window.Z?.LiveBridge?.init?.({
   sendCommand: async action => {
-    if (!activeWorld) return { result: { ok: false, reason: 'Not connected to a world.' } };
-    commandEpoch++;
-    const response = await api.command(activeWorld, action);
-    commandEpoch++;
-    if (response?.ownPark) applySnapshot(response, { skipBridge: true });
-    return response;
-  },
-  onReturnToHQ: () => {
-    if (activeWorld && !busy && !window.Z?.LiveBridge?.hasPendingCommands?.()) {
-      refreshPark(true).catch(() => {});
+    const world = activeWorld;
+    if (!world) return { result: { ok: false, reason: 'Not connected to a world.' } };
+    const earlierHqWork = hqWorkFinished;
+    let finishParkCommand;
+    parkCommandFinished = new Promise(resolve => { finishParkCommand = resolve; });
+    try {
+      if (earlierHqWork) await earlierHqWork;
+      if (world !== activeWorld) return { result: { ok: false, reason: 'Not connected to this world.' } };
+      commandEpoch++;
+      const response = await api.command(world, action);
+      commandEpoch++;
+      if (response?.ownPark) applySnapshot(response, { skipBridge: true });
+      return response;
+    } finally {
+      parkCommandFinished = null;
+      finishParkCommand();
     }
   },
+  onReturnToHQ: pollPark,
   onToast: (message, isError) => status(message, Boolean(isError))
 });
 $('enter-park')?.addEventListener('click', () => {
   if (!activeWorld) return;
   window.Z?.LiveBridge?.enterPark?.();
 });
-$('leave-park').addEventListener('click', () => run(async () => {
+$('leave-park').addEventListener('click',event => run(async () => {
   leavePark();
   $('lobby').hidden = false;
   status('');
   await refresh();
-}));
-$('refresh-park').addEventListener('click', () => run(refreshPark));
-$('toggle-open').addEventListener('click', () => {
-  if (latest) run(() => sendCommand({type:'setOpen', open: !latest.ownPark.s.open}));
+}, event));
+$('refresh-park').addEventListener('click',event => run(refreshPark, event));
+$('toggle-open').addEventListener('click',event => {
+  if (latest) run(() => sendCommand({type:'setOpen', open: !latest.ownPark.s.open}), event);
 });
 
 // Marketplace descriptions are explicit public listings, never another park's save.
@@ -553,7 +625,7 @@ async function refreshMarket() {
       }
       femaleLabel.append(femaleSelect);
     }
-    button.addEventListener('click', () => run(async () => {
+    button.addEventListener('click',event => run(async () => {
       const selectedTile = getTile();
       if (!offer.mine && offer.kind==='stud' && !femaleSelect?.value) { status('No eligible female selected. Refresh the market after preparing one.',true);return; }
       if (!offer.mine && !offer.freight?.deliveryMinutes && !['amber','genome','stud'].includes(offer.kind) && !selectedTile) { status('Select a destination enclosure tile first.', true); return; }
@@ -572,14 +644,14 @@ async function refreshMarket() {
           window.Z?.LiveBridge?.triggerFx?.('dinoTransport', { silent: true, direction: 'arrive', i: selectedTile?.i, j: selectedTile?.j, label: 'DINO ARRIVED!' });
         }
       }
-    }));
+    }, event));
     li.append(title,detail);
     if(femaleLabel)li.append(femaleLabel);
     li.append(button);
     list.append(li);
   }
 }
-$('refresh-market').addEventListener('click', () => run(refreshMarket));
+$('refresh-market').addEventListener('click',event => run(refreshMarket, event));
 $('sale-kind').addEventListener('change', updateSaleAnimals);
 $('sale-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -592,7 +664,7 @@ $('sale-form').addEventListener('submit', event => {
     status('Asset listed for sale.');
     event.target.elements.price.value = '';
     await refreshMarket();
-  });
+  }, event);
 });
 
 $('auth-form').addEventListener('submit', event => {
@@ -600,8 +672,8 @@ $('auth-form').addEventListener('submit', event => {
   const form = event.currentTarget;
   const { email, password } = Object.fromEntries(new FormData(form));
   const signup = event.submitter?.value === 'signup';
-  form.elements.password.value = '';
   run(async () => {
+    form.elements.password.value = '';
     status('');
     if (signup) {
       await api.signUp(email, password, new URL('live.html', location.href).href);
@@ -614,7 +686,7 @@ $('auth-form').addEventListener('submit', event => {
     $('lobby').hidden = false;
     await refresh();
     status('');
-  });
+  }, event);
 });
 $('create-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -628,7 +700,7 @@ $('create-form').addEventListener('submit', event => {
     form.reset();
     status('World created. Save your invitation.');
     await refresh();
-  });
+  }, event);
 });
 $('join-form').addEventListener('submit', event => {
   event.preventDefault();
@@ -639,18 +711,18 @@ $('join-form').addEventListener('submit', event => {
     form.reset();
     status('World joined.');
     await refresh();
-  });
+  }, event);
 });
-$('refresh').addEventListener('click', () => run(async () => { await refresh(); status('Worlds refreshed.'); }));
-$('sign-out').addEventListener('click', () => run(async () => {
+$('refresh').addEventListener('click',event => run(async () => { await refresh(); status('Worlds refreshed.'); }, event));
+$('sign-out').addEventListener('click',event => run(async () => {
   try { await api.signOut(); }
   finally { signedOut(); }
   status('Signed out.');
-}));
-$('copy-invite').addEventListener('click', () => run(async () => {
+}, event));
+$('copy-invite').addEventListener('click',event => run(async () => {
   try { await navigator.clipboard.writeText($('invite-code').value); status('Invitation copied.'); }
   catch { $('invite-code').select(); status('Select and copy the invitation manually.'); }
-}));
+}, event));
 // Confirmation links may include a session fragment. This preview uses an
 // explicit sign-in rather than storing credentials or tokens in browser storage.
 if (location.hash) {

@@ -357,7 +357,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     ps.cut.crew = true;
     ps.cut.eta = Math.min(ps.cut.eta, now() + 5 / C.DAY_SECONDS);
     C.msg('Emergency line crew dispatched to restore power (' + C.fmt(CREW_CUT_FEE) + ').', 'info');
-    bus.emit('power', { on: false, cause: ps.cut.cause });
+    bus.emit('power', { on: false, cause: ps.cut.cause, calloutCost: CREW_CUT_FEE });
     return { ok: true, fee: CREW_CUT_FEE };
   };
   P.callRepairNode = function (objId) {

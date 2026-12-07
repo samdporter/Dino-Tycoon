@@ -8,6 +8,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   function css(t) { var st = document.createElement('style'); st.setAttribute('data-mobile', '1'); st.textContent = t; document.head.appendChild(st); }
   css(
     /* breaking news lives in the HUD stack now (69-ui-news): hidden unless showing */
+    '.scustom{margin-top:12px;padding-top:10px;border-top:1px solid rgba(104,76,33,.2)}.scustom>summary{cursor:pointer;font:800 13px var(--sans);color:var(--moss3);padding:8px 2px;min-height:40px;display:flex;align-items:center}.scustom[open]>summary{margin-bottom:6px}' +
     '#newsflash{display:none}#newsflash.on{display:flex;animation:nfin .3s}@keyframes nfin{from{opacity:0;transform:translateY(-10px)}}' +
     /* hide-interface button when parked in the side column */
     '#side .hbtn{width:44px;height:44px;border-radius:50%;display:flex;align-items:center;justify-content:center;color:var(--moss3)}#side .hbtn svg{width:22px;height:22px}' +
@@ -15,6 +16,8 @@ window.Z = window.Z || {}; var Z = window.Z;
     '.hud-row.r2{flex-wrap:wrap;row-gap:5px}#speed button{min-width:36px;height:40px}#speed{height:40px}#clock,#wxchip,#pwchip{height:40px}' +
     /* tap targets: at least 40px for the tool strip and the puzzle read buttons */
     '#toolstrip .btn,#toolstrip .seg button{min-height:40px}.mg-ff-read{min-height:44px}' +
+    /* keep the selected tool visible while the item catalog is tucked away; Change item reopens it */
+    '@media(max-width:819px),(max-height:520px){#toolstrip.on + #dock:not(.catalog-open){display:none}#toolstrip .toolstatus{flex:1 1 100%;font:700 11px var(--sans);color:var(--amber);min-height:0}#toolstrip .toolstatus:empty{display:none}#toolstrip .change-item{white-space:nowrap}}' +
     '#cash.xl{font-size:14px;letter-spacing:-.2px}#gstat.xl{font-size:13px;padding:0 6px}' +
     '@media(max-width:819px){#clock{padding:0 7px;gap:4px;font-size:12px}#clock b{font-size:13px}#clock .open{font-size:9.5px;padding:2px 4px;letter-spacing:.2px}#wxchip,#pwchip{min-width:40px;padding:0 6px;justify-content:center}#wxchip .wxn{display:none}}' +
     /* short landscape phone (for example 844x390): single column HUD, two-column side buttons, one-line build bar */

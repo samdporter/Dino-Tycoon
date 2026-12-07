@@ -118,13 +118,13 @@ export function createSupplyAgreementsPanel({
     for (const shId of shipmentIds) {
       const btn = el('button', 'Shipment ' + String(shId).slice(0, 8), 'secondary');
       btn.type = 'button';
-      btn.addEventListener('click', () => run(async () => {
+      btn.addEventListener('click',event => run(async () => {
         if (openShipments) await openShipments();
         else {
           jumpToPanel('shipments-panel');
           await refreshShipments?.();
         }
-      }));
+      }, event));
       row.append(btn);
     }
     container.append(row);
@@ -178,7 +178,7 @@ export function createSupplyAgreementsPanel({
         if (p.canAccept) {
           const acceptBtn = el('button', 'Accept');
           acceptBtn.type = 'button';
-          acceptBtn.addEventListener('click', () => run(async () => {
+          acceptBtn.addEventListener('click',event => run(async () => {
             const world = getWorld();
             if (!world) return;
             const payload = { type: 'accept', proposalId: p.id };
@@ -195,7 +195,7 @@ export function createSupplyAgreementsPanel({
             status('Proposal accepted. Shipment dispatched.');
             await refresh();
             await refreshShipments?.();
-          }));
+          }, event));
           controls.append(acceptBtn);
         }
 
@@ -218,7 +218,7 @@ export function createSupplyAgreementsPanel({
 
           const counterBtn = el('button', 'Counteroffer', 'secondary');
           counterBtn.type = 'button';
-          counterBtn.addEventListener('click', () => run(async () => {
+          counterBtn.addEventListener('click',event => run(async () => {
             const world = getWorld();
             if (!world) return;
             const unitPrice = Math.floor(Number(priceInput.value));
@@ -239,35 +239,35 @@ export function createSupplyAgreementsPanel({
             if (result?.ownPark) applySnapshot?.(result);
             status('Counteroffer sent.');
             await refresh();
-          }));
+          }, event));
           controls.append(priceLabel, qtyLabel, counterBtn);
         }
 
         if (p.canReject) {
           const rejectBtn = el('button', 'Reject', 'secondary');
           rejectBtn.type = 'button';
-          rejectBtn.addEventListener('click', () => run(async () => {
+          rejectBtn.addEventListener('click',event => run(async () => {
             const world = getWorld();
             if (!world) return;
             const result = await api.proposalCommand(world, { type: 'reject', proposalId: p.id });
             if (result?.ownPark) applySnapshot?.(result);
             status('Proposal rejected.');
             await refresh();
-          }));
+          }, event));
           controls.append(rejectBtn);
         }
 
         if (p.canCancel) {
           const cancelBtn = el('button', 'Cancel', 'secondary');
           cancelBtn.type = 'button';
-          cancelBtn.addEventListener('click', () => run(async () => {
+          cancelBtn.addEventListener('click',event => run(async () => {
             const world = getWorld();
             if (!world) return;
             const result = await api.proposalCommand(world, { type: 'cancel', proposalId: p.id });
             if (result?.ownPark) applySnapshot?.(result);
             status('Proposal cancelled.');
             await refresh();
-          }));
+          }, event));
           controls.append(cancelBtn);
         }
 
@@ -302,14 +302,14 @@ export function createSupplyAgreementsPanel({
     if (ob.canFund) {
       const fundBtn = el('button', 'Fund Next Delivery');
       fundBtn.type = 'button';
-      fundBtn.addEventListener('click', () => run(async () => {
+      fundBtn.addEventListener('click',event => run(async () => {
         const world = getWorld();
         if (!world) return;
         const result = await api.supplyCommand(world, { type: 'fund', obligationId: ob.id });
         if (result?.ownPark) applySnapshot?.(result);
         status('Next supply delivery funded.');
         await refresh();
-      }));
+      }, event));
       card.append(fundBtn);
     }
 
@@ -324,7 +324,7 @@ export function createSupplyAgreementsPanel({
       const deliverBtn = el('button', 'Deliver');
       deliverBtn.type = 'button';
       deliverBtn.disabled = boxes.length === 0;
-      deliverBtn.addEventListener('click', () => run(async () => {
+      deliverBtn.addEventListener('click',event => run(async () => {
         const world = getWorld();
         if (!world) return;
         const sampleIds = boxes.filter(b => b.checked).map(b => Number(b.value));
@@ -342,7 +342,7 @@ export function createSupplyAgreementsPanel({
         status('Supply delivery dispatched.');
         await refresh();
         await refreshShipments?.();
-      }));
+      }, event));
       card.append(pickerWrap, deliverBtn);
     }
 
@@ -406,27 +406,27 @@ export function createSupplyAgreementsPanel({
       if (ag.canAccept) {
         const acceptBtn = el('button', 'Accept agreement');
         acceptBtn.type = 'button';
-        acceptBtn.addEventListener('click', () => run(async () => {
+        acceptBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const result = await api.supplyCommand(world, { type: 'accept', agreementId: ag.id });
           if (result?.ownPark) applySnapshot?.(result);
           status('Supply agreement activated.');
           await refresh();
-        }));
+        }, event));
         controls.append(acceptBtn);
       }
       if (ag.canCancel) {
         const cancelBtn = el('button', 'Cancel agreement', 'secondary');
         cancelBtn.type = 'button';
-        cancelBtn.addEventListener('click', () => run(async () => {
+        cancelBtn.addEventListener('click',event => run(async () => {
           const world = getWorld();
           if (!world) return;
           const result = await api.supplyCommand(world, { type: 'cancel', agreementId: ag.id });
           if (result?.ownPark) applySnapshot?.(result);
           status('Supply agreement cancelled.');
           await refresh();
-        }));
+        }, event));
         controls.append(cancelBtn);
       }
       if (controls.children.length) li.append(controls);
@@ -475,7 +475,7 @@ export function createSupplyAgreementsPanel({
   for (const id of ['proposal-qty', 'proposal-price']) {
     $(id).addEventListener('input', updateProposalFormState);
   }
-  $('refresh-commerce').addEventListener('click', () => run(refresh));
+  $('refresh-commerce').addEventListener('click',event => run(refresh, event));
 
   $('proposal-form').addEventListener('submit', event => {
     event.preventDefault();
@@ -508,7 +508,7 @@ export function createSupplyAgreementsPanel({
       if (result?.ownPark) applySnapshot?.(result);
       status('Direct proposal sent.');
       await refresh();
-    });
+    }, event);
   });
 
   $('supply-form').addEventListener('submit', event => {
@@ -536,7 +536,7 @@ export function createSupplyAgreementsPanel({
       if (result?.ownPark) applySnapshot?.(result);
       status('Supply agreement proposed.');
       await refresh();
-    });
+    }, event);
   });
 
   populateSites();

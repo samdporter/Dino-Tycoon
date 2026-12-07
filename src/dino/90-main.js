@@ -14,6 +14,7 @@ window.Z = window.Z || {}; var Z = window.Z;
   var graphics = Z.createGraphicsQuality(settings, UI, function () { sset(SET_KEY, JSON.stringify(settings)); });
   Main.save = function () {
     if (!Main.playing || Main.watching || Main.hold || !Z.state || Z.state.gameOver) return Promise.resolve(false);   // Masterclass: never autosave over the player's own park
+    if (Z.Scenario && Z.Scenario.isActive()) return Promise.resolve(Z.Scenario.save());
     try { return sset(SAVE_KEY, Z.Sim.save()); }
     catch (e) { console.error('save failed', e); return Promise.resolve(false); }
   };
@@ -100,6 +101,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     if (has) tb.appendChild(h('button.btn.gold', { html: ic('play') + 'Continue', on: { click: function () { UI.snd('unlock'); UI.snd('click'); Main.continueGame(); } } }));
     tb.appendChild(h('button.btn' + (has ? '.alt' : ''), { html: ic('plus') + 'New game', on: { click: function () { UI.snd('unlock'); UI.snd('click'); if (has && !tb.confirmNew) { tb.confirmNew = true; this.innerHTML = 'Replace saved park? Tap again'; var b = this; setTimeout(function () { tb.confirmNew = false; b.innerHTML = ic('plus') + 'New game'; }, 3000); } else Main.openSetup(); } } }));
     if (UI.Masterclass) tb.appendChild(h('button.btn.alt', { html: ic('play') + 'Masterclass: watch example games', on: { click: function () { UI.snd('unlock'); UI.snd('click'); UI.Masterclass.open(); } } }));
+    if (Z.Scenario && Z.Scenario.startStormOutage) tb.appendChild(h('button.btn.alt', { html: ic('bolt') + (Z.Scenario.hasSavedStorm && Z.Scenario.hasSavedStorm() ? 'Continue storm challenge' : 'Storm outage challenge'), on: { click: function () { UI.snd('unlock'); UI.snd('click'); Z.Scenario.startStormOutage(); } } }));
     titleEl.appendChild(tb);
     var backups = h('div.tb');
     var qOrder = ['auto', 'med', 'high', 'ultra', 'low'];
@@ -125,6 +127,7 @@ window.Z = window.Z || {}; var Z = window.Z;
     UI.titleOpen = false; titleEl.classList.remove('on'); document.getElementById('ui').style.display = ''; Main.playing = true; saveT = 0;
     Z.Storage.requestPersistence();
     UI.reset(); UI.cat = null; UI.markTabs && UI.markTabs(); UI.el.cards.className = 'empty';
+    if (Z.Scenario) Z.Scenario.refresh();
     UI.snd('unlock');
   }
   function startCam() {
@@ -231,12 +234,17 @@ window.Z = window.Z || {}; var Z = window.Z;
     diffs.forEach(function (d) {
       dRow.appendChild(h('button.sdiff', { 'data-id': d.id, on: { click: function () { UI.snd('click'); sel.diff = d.id; mark(); } } }, h('b', { text: d.name }), h('span.sm', { text: UI.fmt(d.money || 0) }), h('small', { text: d.blurb || '' })));
     });
-    box.appendChild(h('h2', { text: 'Choose your land' })); box.appendChild(mapRow);
-    box.appendChild(h('div.srow', seedTxt, h('button.btn.sm.alt', { html: ic('rot') + 'Reroll terrain', on: { click: function () { UI.snd('click'); sel.seed = ((Math.random() * 99999) | 0) + 1; mark(); draw(); } } })));
-    box.appendChild(h('h2', { text: 'Map size' })); box.appendChild(sizeRow);
-    box.appendChild(h('h2', { text: 'Starting funds' })); box.appendChild(dRow);
-    box.appendChild(h('div.sact', h('button.btn.alt', { text: 'Back', on: { click: function () { UI.snd('click'); closeSetup(); } } }),
-      h('button.btn.gold', { html: ic('play') + 'Start park', on: { click: function () { UI.snd('click'); var s0 = { map: sel.map, mapSize: sel.size, difficulty: sel.diff, seed: sel.seed }; sel.seed = 0; Main.newGame(s0); } } })));
+    var customize = h('details.scustom', h('summary', { text: 'Customize map, size and starting funds' }));
+    customize.appendChild(h('h2', { text: 'Choose your land' })); customize.appendChild(mapRow);
+    customize.appendChild(h('div.srow', seedTxt, h('button.btn.sm.alt', { html: ic('rot') + 'Reroll terrain', on: { click: function () { UI.snd('click'); sel.seed = ((Math.random() * 99999) | 0) + 1; mark(); draw(); } } })));
+    customize.appendChild(h('h2', { text: 'Map size' })); customize.appendChild(sizeRow);
+    customize.appendChild(h('h2', { text: 'Starting funds' })); customize.appendChild(dRow);
+    customize.appendChild(h('div.sact', h('button.btn.gold', { html: ic('play') + 'Start park', on: { click: function () { UI.snd('click'); var s0 = { map: sel.map, mapSize: sel.size, difficulty: sel.diff, seed: sel.seed }; sel.seed = 0; Main.newGame(s0); } } })));
+    box.appendChild(h('h2', { text: 'Start your park' }));
+    box.appendChild(h('p', { text: 'Recommended: a medium meadow with relaxed starting funds.' }));
+    box.appendChild(h('div.sact', h('button.btn.gold', { html: ic('play') + 'Recommended quick start', on: { click: function () { UI.snd('click'); var s0 = { map: maps[0].id, mapSize: 'medium', difficulty: 'easy', seed: sel.seed }; sel.seed = 0; Main.newGame(s0); } } })));
+    box.appendChild(customize);
+    box.appendChild(h('div.sact', h('button.btn.alt', { text: 'Back', on: { click: function () { UI.snd('click'); closeSetup(); } } })));
     root.appendChild(box); document.body.appendChild(root); mark(); draw();
   };
   Main.continueGame = function () {

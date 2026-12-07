@@ -28,6 +28,33 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   var WX = { type: 'clear', arrivals: 1, thirst: 1, hunger: 1, energy: 1, guestSpeed: 1, fun: 0, spend: 1, shelter: false, animalMood: 0, sick: 1, escape: 1, dirt: 1 };
   // Difficulty modifiers. SHARED CONTRACT: written by applyDifficulty() (20d), read everywhere.
   var DIFF = { id: 'normal', income: 1, costs: 1, arrivals: 1 };
+  var INVESTMENT_OPTIONS = [
+    { id: 'flagship', name: 'Flagship exhibit', cost: 5500, upkeep: 65, benefit: 'Raises visitor arrivals by 15% while the park is open.' },
+    { id: 'research', name: 'Research partnership', cost: 4000, upkeep: 40, benefit: 'Reduces amber market lot prices by 20%, including offers already listed.' },
+    { id: 'attractions', name: 'Attractions fund', cost: 1000, upkeep: 0, benefit: 'No daily upkeep. Takes 30% off your first future ride or arcade build.' }
+  ];
+  function investmentEligible(s) { return !!s && !Z.LIVE_MODE && !s.liveIdentity && !s.scenarioChallenge; }
+  function freshInvestmentChoice(pending) { return { milestone: 2, pending: !!pending, dismissed: false, selected: null, attractionDiscountUsed: false }; }
+  function ensureInvestmentChoice(s, migrate) {
+    if (!s.investmentChoice) s.investmentChoice = freshInvestmentChoice(!!(migrate && s.unlocked && s.unlocked.star >= 2 && investmentEligible(s)));
+    var c = s.investmentChoice;
+    if (c.pending === undefined) c.pending = false;
+    if (c.dismissed === undefined) c.dismissed = false;
+    if (c.selected === undefined) c.selected = null;
+    if (c.attractionDiscountUsed === undefined) c.attractionDiscountUsed = false;
+    if (c.milestone === undefined) c.milestone = 2;
+    return c;
+  }
+  function investmentById(id) { for (var i = 0; i < INVESTMENT_OPTIONS.length; i++) if (INVESTMENT_OPTIONS[i].id === id) return INVESTMENT_OPTIONS[i]; return null; }
+  function attractionBuildDiscountEligible(def, kind, credit) {
+    if (!investmentEligible(S) || credit || kind !== 'building' || (def.type !== 'ride' && def.type !== 'arcade')) return false;
+    var inv = ensureInvestmentChoice(S, false);
+    return inv.selected === 'attractions' && !inv.attractionDiscountUsed;
+  }
+  function buildingBuildPrice(id) {
+    var def = BD[id]; if (!def) return 0;
+    return attractionBuildDiscountEligible(def, 'building', false) ? Math.floor(def.cost * 0.7) : def.cost;
+  }
 
   // ---- lookups ----
   var TI = {}, FI = {}, PI_ = {}, SP = {}, SC = {}, BD = {}, STF = {}, EQ = {}, TR = {}, SITE = {}, GRADE = {};
@@ -1378,6 +1405,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if ((type === 'bench' || type === 'bin') && !adjacentPathExists(fp)) return fail('Place it next to a path');
     }
     var credit = fossilCredit(type), cost = credit ? 0 : def.cost;
+    var attractionDiscount = attractionBuildDiscountEligible(def, dk.kind, credit);
+    if (attractionDiscount) cost = Math.floor(cost * 0.7);
     if (S.money < cost) return fail('Not enough money');
     var extra = { front: frontPayload(fp) }; if (warn) extra.warn = warn; if (credit) extra.free = true;
     if (dry) return okr(cost, extra);
@@ -1385,8 +1414,9 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     if (dk.kind === 'building') { o.price = def.price; o.uses = 0; o.income = 0; o.stock = 100; }
     if (type === 'bin') o.fill = 0;
     if (credit) { o.free = true; S.research.fossilCredits--; }
+    if (attractionDiscount) ensureInvestmentChoice(S, false).attractionDiscountUsed = true;
     S.objects.push(o); spend(cost, 'construction');
-    jBegin('Build ' + def.name); jOp({ k: 'obj+', id: o.id, net: cost, credit: credit }); jEnd();
+    jBegin('Build ' + def.name); jOp({ k: 'obj+', id: o.id, net: cost, credit: credit, attractionVoucher: attractionDiscount }); jEnd();
     afterWorldChange(false);
     bus.emit('objectAdded', o);
     if (credit) bus.emit('research');
@@ -1602,6 +1632,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
         case 'obj+': {
           var o = null; for (var q2 = 0; q2 < S.objects.length; q2++) if (S.objects[q2].id === op.id) { o = S.objects[q2]; break; }
           if (o) { removeObjectInternal(o); if (op.credit && S.research) S.research.fossilCredits++; }
+          if (op.attractionVoucher && S.investmentChoice && S.investmentChoice.selected === 'attractions') S.investmentChoice.attractionDiscountUsed = false;
           break;
         }
         case 'obj-': {
@@ -1853,7 +1884,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function setTicketPrice(n, opts) {
     n = Math.round(+n); if (!(n >= 0)) return fail('Invalid price'); n = Math.min(n, 100);
     if (dryOf(arguments)) return okr(0);
-    S.ticketPrice = n; return okr(0);
+    S.ticketPrice = n;
+    // Arrival rate is normally refreshed by the simulation clock. Keep the
+    // displayed forecast accurate even when the park is paused.
+    if (RT) RT.rate = arrivalRate();
+    return okr(0);
   }
   function setPrice(objectId, n, opts) {
     var o = RT.oById.get(objectId); if (!o || o.kind !== 'building') return fail('Not a shop or stall');
@@ -2931,17 +2966,49 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     }
   }
 
-  function arrivalRate() {
+  function arrivalRate(ticketPrice) {
     var spc = RT.speciesCount || 0, rating = S.rating;
     var nAn = S.animals.length;
     var base = 1.6 * RC.arrivalMul * (0.10 + 0.20 * rating + 0.04 * spc + 0.0016 * (RT.appeal || 0));
-    var ratio = S.ticketPrice / Math.max(1, RT.value);
+    var ratio = (ticketPrice === undefined ? S.ticketPrice : ticketPrice) / Math.max(1, RT.value);
     var priceF = clamp(1.6 - ratio, 0.05, 1.3);
     var rep = 0.6 + clamp(S.reputation, 0, 100) / 100 * 0.8;
     var mk = S.marketing.active ? 1.7 : 1;
     var an = nAn > 0 ? 1 : 0.2;
+    var showcase = investmentEligible(S) && S.investmentChoice && S.investmentChoice.selected === 'flagship' ? 1.15 : 1;
     // per real second; scaled so the number of visitors per GAME day does not change with the length of the day
-    return base * priceF * rep * mk * an * (150 / DAY_SECONDS) * WX.arrivals * DIFF.arrivals * (Z.News ? Z.News.arrivalMul() : 1);   // news package: stories raise or sink arrivals
+    return base * priceF * rep * mk * an * showcase * (150 / DAY_SECONDS) * WX.arrivals * DIFF.arrivals * (Z.News ? Z.News.arrivalMul() : 1);   // news package: stories raise or sink arrivals
+  }
+
+  function financialForecast(ticketPrice) {
+    var price = ticketPrice === undefined ? S.ticketPrice : clamp(Math.round(+ticketPrice || 0), 0, 100);
+    var authorityClosed = !!(Z.News && Z.News.closed && Z.News.closed());
+    var closed = !S.open || authorityClosed;
+    var visitors = closed ? 0 : Math.max(0, Math.round(arrivalRate(price) * DAY_SECONDS * 0.5));
+    var revenueMult = DIFF.income * (S.livePacing && typeof S.livePacing.parkRevenueMult === 'number' ? S.livePacing.parkRevenueMult : 1);
+    var ticketTakings = visitors * price * revenueMult;
+    var hist = S.finance && S.finance.history || [], from = Math.max(0, hist.length - 3), count = hist.length - from;
+    var otherTakings = 0, upkeep = 0, wages = 0, interest = 0;
+    for (var hi = from; hi < hist.length; hi++) {
+      var rec = hist[hi]; otherTakings += (rec.food || 0) + (rec.shops || 0) + (rec.donations || 0);
+    }
+    otherTakings = !closed && count ? Math.round(otherTakings / count) : 0;
+    // Core costs use the current park state so recent hires or loan changes are
+    // reflected immediately. Variable package overhead (fuel, realms, etc.) is
+    // deliberately left out of this simple projection.
+    for (var ai = 0; ai < S.animals.length; ai++) upkeep += (SP[S.animals[ai].species] ? SP[S.animals[ai].species].upkeep : 10) * (S.animals[ai].baby ? 0.5 : 1) * fxOf(S.animals[ai]).upkeep;
+    for (var oi = 0; oi < S.objects.length; oi++) if (S.objects[oi].kind === 'building') {
+      var bdef = BD[S.objects[oi].type]; if (bdef) upkeep += bdef.upkeep || 0;
+      if (Z.LiveIndustry && S.objects[oi].liveCommercial === true && Z.LiveIndustry.upgrades[S.objects[oi].type]) upkeep += Z.LiveIndustry.upgrades[S.objects[oi].type].upkeep;
+    }
+    var invDef = investmentEligible(S) ? investmentById(ensureInvestmentChoice(S, false).selected) : null;
+    if (invDef) upkeep += invDef.upkeep;
+    for (var si = 0; si < S.staff.length; si++) wages += S.staff[si].type === 'scientist' ? (S.staff[si].wage || 40) : (STF[S.staff[si].type] ? STF[S.staff[si].type].wage : 0);
+    upkeep = Math.round(upkeep * DIFF.costs); wages = Math.round(wages * DIFF.costs * (Z.News ? Z.News.wageMul() : 1));
+    interest = loanSummary().dailyInterest;
+    var takings = Math.round(ticketTakings + otherTakings), costs = Math.round(upkeep + wages + interest);
+    return { price: price, closed: closed, authorityClosed: authorityClosed, visitors: visitors, ticketTakings: Math.round(ticketTakings), otherTakings: Math.round(otherTakings), takings: takings,
+      upkeep: upkeep, wages: wages, interest: interest, costs: costs, net: takings - costs, basedOnDays: count, costsScope: 'core' };
   }
 
   // ====================== ANIMALS ======================
@@ -4364,8 +4431,49 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       (D.sites || []).forEach(function (a) { if (a.star > old && a.star <= now) names.push('the ' + a.name + ' dig site'); });
       (D.equipment || []).forEach(function (e) { e.levels.forEach(function (l, k) { if (l.star > old && l.star <= now) names.push(e.name + ' ' + roman(k + 1)); }); });
       msg('Your park is now rated ' + now + ' star' + (now > 1 ? 's' : '') + '!' + (names.length ? ' New unlocks: ' + names.join(', ') + '.' : ''), 'good');
+      if (old < 2 && now >= 2 && investmentEligible(S)) {
+        var inv = ensureInvestmentChoice(S, false);
+        if (!inv.selected && !inv.pending) { inv.pending = true; inv.dismissed = false; inv.milestone = 2; bus.emit('investmentOffer', { star: 2 }); }
+      }
       bus.emit('research');
     }
+  }
+
+  function investmentOptions() {
+    return INVESTMENT_OPTIONS.map(function (o) {
+      return { id: o.id, name: o.name, cost: o.cost, upkeep: Math.round(o.upkeep * DIFF.costs), benefit: o.benefit, affordable: !!(S && S.money >= o.cost) };
+    });
+  }
+  function chooseInvestment(id) {
+    var choice = ensureInvestmentChoice(S, false), def = investmentById(id);
+    if (!investmentEligible(S)) return fail('Growth investments are only available in a local park.');
+    if (!def) return fail('Choose one of the listed growth paths.');
+    if (!choice.pending || choice.selected) return fail('There is no growth investment awaiting a decision.');
+    if (S.money < def.cost) return fail('You need ' + fmt(def.cost) + ' to make this investment.');
+    spend(def.cost, 'construction');
+    choice.selected = def.id; choice.pending = false; choice.dismissed = false;
+    if (def.id === 'research') {
+      for (var i = 0; i < S.research.market.length; i++) S.research.market[i].price = Math.round(S.research.market[i].price * 0.8 / 10) * 10;
+      bus.emit('market');
+    }
+    if (def.id === 'attractions') choice.attractionDiscountUsed = false;
+    if (def.id === 'flagship') RT.rate = arrivalRate();
+    var dailyUpkeep = Math.round(def.upkeep * DIFF.costs);
+    msg('Growth investment approved: ' + def.name + '. ' + fmt(dailyUpkeep) + ' upkeep each day.', 'good');
+    bus.emit('investmentChoice', { id: def.id }); bus.emit('research');
+    return okr(def.cost, { id: def.id, upkeep: dailyUpkeep });
+  }
+  function dismissInvestment() {
+    var choice = ensureInvestmentChoice(S, false);
+    if (!choice.pending || choice.selected || !investmentEligible(S)) return fail('There is no growth investment to defer.');
+    choice.dismissed = true; bus.emit('investmentChoice', { dismissed: true });
+    return okr(0);
+  }
+  function reviewInvestment() {
+    var choice = ensureInvestmentChoice(S, false);
+    if (!choice.pending || choice.selected || !investmentEligible(S)) return fail('There is no growth investment to review.');
+    choice.dismissed = false; bus.emit('investmentChoice', { dismissed: false });
+    return okr(0);
   }
 
   function goalDone(gl) {
@@ -4801,6 +4909,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (Z.LiveIndustry && ob.liveCommercial === true && Z.LiveIndustry.upgrades[ob.type]) up += Z.LiveIndustry.upgrades[ob.type].upkeep;
     }
     var wages = 0; for (k = 0; k < S.staff.length; k++) wages += S.staff[k].type === 'scientist' ? (S.staff[k].wage || 40) : STF[S.staff[k].type].wage;
+    var investment = investmentEligible(S) ? investmentById(ensureInvestmentChoice(S, false).selected) : null; if (investment) up += investment.upkeep;
     up = Math.round(up * DIFF.costs); wages = Math.round(wages * DIFF.costs * (Z.News ? Z.News.wageMul() : 1));   // news package: wage demands after bad press
     if (up) spend(up, 'upkeep'); if (wages) spend(wages, 'wages');
     if (Z.Power) Z.Power.newDay();   // power package: fuel bill, cable fee, sabotage roll
@@ -5106,7 +5215,8 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   }
   function priceFor(siteId, grade) {
     var R = S.research, site = SITE[siteId], idx = R.priceIdx[siteId] || 1;
-    return Math.round(site.basePrice * GRADE[grade].priceMult * idx * (EV.amber || 1) / 10) * 10;
+    var researchDiscount = investmentEligible(S) && S.investmentChoice && S.investmentChoice.selected === 'research' ? 0.8 : 1;
+    return Math.round(site.basePrice * GRADE[grade].priceMult * idx * (EV.amber || 1) * researchDiscount / 10) * 10;
   }
   function rollGrade(odds) { var r = rng.next(), acc = 0; for (var k = 0; k < odds.length; k++) { acc += odds[k]; if (r < acc) return k + 1; } return 1; }
   function refreshMarket(initial, mid) {
@@ -6208,7 +6318,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
     var sizeN = resolveSizeN(opts.mapSize);
     Z.setGridSize(sizeN);
     rng.seed(gseed);
-    S = Z.newState(); S.fights = []; Z.state = S; RT = newRT(); EV.amber = 1;   // (an amber price event of the previous game must not price this game's first market)
+    S = Z.newState(); S.fights = []; S.investmentChoice = freshInvestmentChoice(false); Z.state = S; RT = newRT(); EV.amber = 1;   // (an amber price event of the previous game must not price this game's first market)
     S.gridN = sizeN;
     S.mapSize = (typeof opts.mapSize === 'string' && SIZE_MAP[opts.mapSize]) ? opts.mapSize : sizeIdForN(sizeN);
     var paved = PI_.paved || 1;
@@ -6315,6 +6425,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       if (ns.stats.ridesTaken === undefined) ns.stats.ridesTaken = 0;
       if (ns.stats.arcadePlayed === undefined) ns.stats.arcadePlayed = 0;
       ns.unlocked = Object.assign({ star: 0 }, ns.unlocked);
+      ensureInvestmentChoice(ns, true);
     } catch (e) {
       if (N !== prevN) Z.setGridSize(prevN);
       return false;
@@ -6764,11 +6875,11 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   Z.Sim = {
     newGame: newGame, tick: tick, save: save, load: load,
     terraform: terraform, heightAt: heightAt, tileSlope: tileSlope, isCliff: isCliff, inMap: inMap, maps: function () { return D.maps; }, habitatGuide: habitatGuide,
-    paintTerrain: paintTerrain, placePath: placePath, placeFence: placeFence, removeFence: removeFence, placeObject: placeObject, bulldoze: bulldoze,
+    paintTerrain: paintTerrain, placePath: placePath, placeFence: placeFence, removeFence: removeFence, placeObject: placeObject, buildingBuildPrice: buildingBuildPrice, bulldoze: bulldoze,
     undo: undo, canUndo: canUndo, beginStroke: beginStroke, endStroke: endStroke, research: researchAPI,
     addAnimal: addAnimal, sellAnimal: sellAnimal, moveAnimal: moveAnimal, hireStaff: hireStaff, fireStaff: fireStaff, rangerCoverage: rangerCoverage,
     callFenceCrew: callFenceCrew, breachEnclosure: breachEnclosure, callLabDecon: callLabDecon, FENCE_CREW_FEE: FENCE_CREW_FEE, LAB_DECON_FEE: LAB_DECON_FEE,
-    setTicketPrice: setTicketPrice, setPrice: setPrice, attractionDemand: attractionDemand, takeLoan: takeLoan, repayLoan: repayLoan, loanQuote: loanQuote, loanSummary: loanSummary, startMarketing: startMarketing, renameEnclosure: renameEnclosure, renameAnimal: renameAnimal, setSpeed: setSpeed,
+    setTicketPrice: setTicketPrice, setPrice: setPrice, attractionDemand: attractionDemand, financialForecast: financialForecast, investmentOptions: investmentOptions, chooseInvestment: chooseInvestment, dismissInvestment: dismissInvestment, reviewInvestment: reviewInvestment, takeLoan: takeLoan, repayLoan: repayLoan, loanQuote: loanQuote, loanSummary: loanSummary, startMarketing: startMarketing, renameEnclosure: renameEnclosure, renameAnimal: renameAnimal, setSpeed: setSpeed,
     enclosureAt: enclosureAt, enclosureReport: enclosureReport, animalReport: animalReport, ratingBreakdown: ratingBreakdown, isUnlocked: isUnlocked, walkable: walkable,
     animalSpaceRequirement: animalSpaceRequirement,
     // extras
