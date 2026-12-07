@@ -3,14 +3,15 @@ const assert=require('node:assert/strict');
 const {createPark}=require('../server/live/park.cjs');
 const {createRuntime}=require('../server/live/runtime.cjs');
 const {terms,stageImport}=require('../server/live/consortium.cjs');
+const {location}=require('../server/live/geography.cjs');
 const gid='00000000-0000-0000-0000-000000000001';
 const aid='00000000-0000-0000-0000-000000000002';
 const bid='00000000-0000-0000-0000-000000000003';
 const state=p=>JSON.parse(p.checkpoint()).s;
-function park(q,money) {
+function park(q,money,region) {
   const save=JSON.parse(createPark({seed:17}).checkpoint());
   save.s.research.genomes.dryosaurus=q;save.s.money=money;
-  return createPark({save:JSON.stringify(save)});
+  return createPark({save:JSON.stringify(save),region});
 }
 test('consortium commands discard client-controlled fields and reject malformed inputs',()=>{
   assert.deepEqual(terms({type:'create',name:' Genetics ',founder:'spoof'}),{type:'create',name:'Genetics'});
@@ -36,7 +37,7 @@ test('shared genome import stages fractional quality without changing either liv
   assert.throws(()=>stageImport({world,actor:aid,action,view,makePark:createPark}),{status:409});
 });
 test('consortium runtime scopes private reads and reloads committed treasury and genome changes',async()=>{
-  const a=park(85.25,500),b=park(40,100);
+  const a=park(85.25,500,location('world',aid).region),b=park(40,100,location('world',bid).region);
   const row={id:'world',name:'World',revision:1,ticks:0,members:[
     {id:aid,name:'Founder',checkpoint:JSON.parse(a.checkpoint())},
     {id:bid,name:'Laboratory',checkpoint:JSON.parse(b.checkpoint())}]};

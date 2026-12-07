@@ -61,13 +61,36 @@ function createServer({ lobby, runtime, allowedOrigin }) {
     const shipmentRequest = runtime && shipmentRoute && ['GET','POST'].includes(method);
     const companyRoute = /^\/worlds\/([0-9a-f-]{36})\/companies$/i.exec(route);
     const companyRequest = runtime && companyRoute && ['GET','POST'].includes(method);
-    if (!visitRequest && !shipmentRequest && !companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
+    const exchangeRoute = /^\/worlds\/([0-9a-f-]{36})\/exchange$/i.exec(route);
+    const exchangeRequest = runtime && exchangeRoute && ['GET','POST'].includes(method);
+    const proposalRoute = /^\/worlds\/([0-9a-f-]{36})\/proposals$/i.exec(route);
+    const proposalRequest = runtime && proposalRoute && ['GET','POST'].includes(method);
+    const supplyRoute = /^\/worlds\/([0-9a-f-]{36})\/supply$/i.exec(route);
+    const supplyRequest = runtime && supplyRoute && ['GET','POST'].includes(method);
+    const economyRoute = /^\/worlds\/([0-9a-f-]{36})\/economy$/i.exec(route);
+    const economyRequest = runtime && economyRoute && method === 'GET';
+    if (!exchangeRequest && !proposalRequest && !supplyRequest && !economyRequest && !visitRequest && !shipmentRequest && !companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
           (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
       return send(404, { error: 'Not found' });
     }
     try {
       const token = /^Bearer ([^\s]+)$/i.exec(req.headers.authorization || '')?.[1];
       if (!token) throw new LobbyError(401, 'Sign in first');
+      if (exchangeRequest) {
+        if (method === 'GET') return send(200, await runtime.exchange(token, exchangeRoute[1]));
+        return send(200, await runtime.exchangeCommand(token, exchangeRoute[1], await readBody(req)));
+      }
+      if (proposalRequest) {
+        if (method === 'GET') return send(200, await runtime.proposals(token, proposalRoute[1]));
+        return send(200, await runtime.proposalCommand(token, proposalRoute[1], await readBody(req)));
+      }
+      if (supplyRequest) {
+        if (method === 'GET') return send(200, await runtime.supply(token, supplyRoute[1]));
+        return send(200, await runtime.supplyCommand(token, supplyRoute[1], await readBody(req)));
+      }
+      if (economyRequest) {
+        return send(200, await runtime.economy(token, economyRoute[1]));
+      }
       if (visitRequest) {
         if(method==='GET')return send(200,await runtime.visits(token,visitRoute[1]));
         return send(200,await runtime.visit(token,visitRoute[1],await readBody(req)));

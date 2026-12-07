@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createPark } = require('../server/live/park.cjs');
 const { stageGenomeSale } = require('../server/live/trade.cjs');
+const { location } = require('../server/live/geography.cjs');
 const state = park => JSON.parse(park.checkpoint()).s;
 function parkWithGenome(q, money) {
   const save = JSON.parse(createPark({seed:17}).checkpoint());
@@ -55,8 +56,8 @@ test('runtime derives genome quality and price from server state and stored offe
   const {seller,buyer,offer}=fixture();
   const offerId='00000000-0000-0000-0000-000000000001';
   const row={id:'world',name:'Research world',revision:1,ticks:0,members:[
-    {id:'a',name:'Lab',checkpoint:JSON.parse(seller.checkpoint())},
-    {id:'b',name:'Breeder',checkpoint:JSON.parse(buyer.checkpoint())}
+    {id:'a',name:'Lab',checkpoint:JSON.parse(createPark({save:seller.checkpoint(),region:location('world','a').region}).checkpoint())},
+    {id:'b',name:'Breeder',checkpoint:JSON.parse(createPark({save:buyer.checkpoint(),region:location('world','b').region}).checkpoint())}
   ]};
   let listed,receipt;
   const store={

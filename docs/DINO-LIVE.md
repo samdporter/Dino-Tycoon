@@ -307,3 +307,32 @@ The facility models are intentionally simple. Vehicles are inventory units rathe
 Connected, powered research labs and hatcheries can be expanded once. A commercial laboratory costs £2,000, adds two scientist slots and £25 daily upkeep; a commercial hatchery costs £1,500, adds two egg slots and £15 daily upkeep. Bonus capacity requires power and connection, while upkeep continues if disconnected. Existing research and incubation jobs retain their original state; capacity checks prevent new work when slots are unavailable. The business directory advertises commercial capability only while operational.
 
 The six existing dig sites now have fixed locations in the four shared regions. Each park's region is derived from the authoritative world/member geography, persists across staging and restart, and provides a 20% discount before rounding on solo expeditions to local sites. All sites remain accessible subject to the original research requirements. Shared expedition budgets are unchanged. The world map shows site markers and the research menu displays the authoritative discounted expedition quote. Offline play does not load the Live industry catalogue and has no regional discount.
+
+
+## Player-driven economy (Exchange, proposals, supply agreements and ledger)
+
+World commerce extends the marketplace with funded amber purchase orders, private bilateral negotiation, recurring supply agreements, opt-in business discovery, and an auditable economic ledger. All flows reuse the world revision lock, atomic checkpoint commits, authoritative UTC deadlines, and existing simulation amber and cash primitives without altering offline Dino Tycoon or Zoo Tycoon saves.
+
+### World Exchange
+
+Players can post funded amber purchase orders (`GET/POST /worlds/:id/exchange`, `server/live/exchange.cjs`) specifying an optional dig site, minimum grade (1–3), degraded-sample allowance, quantity (1–20), maximum unit price, maximum freight per unit, and expiry (1–168 hours). Creating an order escrows the full maximum unit price, freight cap, and ceiling 2% exchange fee per unit from the buyer's balance. Sellers fill open orders partially or completely with matching unreserved samples, paying freight and a 2% commercial fee (half-up) from the released escrow and refunding any unused price, freight, or fee margin to the buyer. Orders expire automatically during UTC reconciliation, refunding remaining escrow. The exchange view aggregates open bids, amber asks, recent fills, and per-site and overall price-discovery metrics (`bestBid`, `bestAsk`, `spreadPct`, `medianPrice`, `vwapPrice`, `recentVolume`, `sampleSize`, `lastTradeAt`, and a `stale` indicator for thin or inactive markets).
+
+### Direct commercial proposals
+
+Members can negotiate private buy or sell amber offers (`GET/POST /worlds/:id/proposals`, `server/live/proposals.cjs`) with a 0.5% commercial fee (half-up). Counterparties accept, reject, cancel, or issue immutable versioned counteroffers linked by `thread_id` and incrementing `version`, superseding the prior version and releasing its holds. Buy-side proposals escrow the full quoted cost upfront; seller-initiated proposals record active sample holds in `live_asset_reservations`, preventing incompatible marketplace listings, duplicate trades, or `researchExtract` DNA extraction until released or cancelled.
+
+### Recurring supply agreements
+
+Parties can enter finite-duration amber delivery schedules (`GET/POST /worlds/:id/supply`, `server/live/supply-agreements.cjs`) covering 2–24 deliveries at 1–168 hour intervals with 1–48 hour grace periods and optional partial deliveries. Delivery obligations are funded individually one period at a time rather than locking multi-period capital upfront. During UTC reconciliation after the grace deadline, an unfunded obligation records a `buyer_default`, whereas a funded but undelivered obligation records a `supplier_default` and refunds the buyer's escrowed funds; either default closes the agreement. Each member tracks separate supplier and buyer commercial reliability using Laplace smoothing, `R = (s + 1) / (n + 2)` (defaulting to `0.5` with zero resolved obligations), alongside late-delivery and completed trade totals.
+
+### Business discovery
+
+Parks with an operational trade office and advertising enabled can publish an opt-in trade profile (`setTradeProfile`) listing `buyingTags` and `sellingTags` (`amber`, `genomes`, `eggs`, `dinosaurs`, `freight`, `breeding`) and a short business note (up to 120 characters). The business directory surfaces advertised operational services, buying/selling tags, region, and computed reliability, and lets members initiate direct commercial proposals with listed counterparties.
+
+### Economic event ledger and freight integration
+
+Currency-moving market, exchange, proposal, supply, and reconciliation actions append rows to `live_economic_events` (`GET /worlds/:id/economy`, `server/live/economy-ledger.cjs`), separating player-to-player transfers, escrow locks/releases, and explicit currency sinks and faucets so currency conservation can be audited across worlds. The World Economic Report summarises player-to-player trade volume, distinct trading pairs, sinks, faucets, locked escrow, active agreements, order fulfilment and contract completion rates, Herfindahl-Hirschman supplier concentration (`supplierHHI`), and an Activity feed of recent events.
+
+Physical deliveries from purchase-order fills, accepted proposals, and supply-agreement deliveries write to `live_shipments` with `source_kind` (`sale_offer`, `order_fill`, `proposal`, `supply_obligation`) and `source_id`, routing directly into the existing third-party industrial carriage board and buyer shipment collection flow.
+
+Migration: `supabase/migrations/20261206223000_live_player_economy.sql`. Rollback SQL fixture: `supabase/tests/live_player_economy.sql`. Focused tests: `node --test tests/live-exchange.test.cjs tests/live-proposals.test.cjs tests/live-supply-agreements.test.cjs tests/live-economy-ledger.test.cjs tests/live-economy-runtime.test.cjs tests/live-economic-scenarios.test.cjs`.

@@ -46,6 +46,9 @@ test('Shipment roles and arrival use authoritative time without exposing private
   assert.equal(shipmentView(row,parks,'b',arrival).canCollect,true);
   const view=shipmentView({...row,carrier_id:'c'},parks,'c',arrival);
   assert.equal(view.canPay,true);assert.equal(view.reward,14);assert.ok(!('cargo' in view));
+  assert.equal(view.sourceKind,'sale_offer');assert.equal(view.sourceId,offerId);
+  const poView=shipmentView({...row,source_kind:'purchase_order',source_id:'po-1'},parks,'b',arrival);
+  assert.equal(poView.sourceKind,'purchase_order');assert.equal(poView.sourceId,'po-1');
   assert.equal(quote(world,'a','b','amber').deliveryMinutes,2+Math.ceil(quote(world,'a','b','amber').km/100));
 });
 test('Runtime dispatch and collection remain distinct across restart and reject premature or repeated collection',async()=>{

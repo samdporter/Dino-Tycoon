@@ -10,12 +10,23 @@ import { createGeographyPanel } from './geography-ui.mjs';
 import { createShipmentPanel } from './shipments-ui.mjs';
 import { createVisitPanel } from './visits-ui.mjs';
 import { createIndustryPanel } from './industry-ui.mjs';
+import { createExchangePanel } from './exchange-ui.mjs';
+import { createSupplyAgreementsPanel } from './supply-agreements-ui.mjs';
+import { createCommercialActivityPanel } from './commercial-activity-ui.mjs';
 
 const api = createApi(config);
 const geographyPanel=createGeographyPanel();
 const shipmentPanel=createShipmentPanel({run,getWorld:()=>activeWorld,getTile:()=>tile,api,applySnapshot,status});
 const $ = id => document.getElementById(id);
-const industryPanel=createIndustryPanel({run,sendCommand,status});
+const industryPanel=createIndustryPanel({run,sendCommand,status,onRequestProposal:opts=>commercePanel.prefillProposal(opts)});
+const exchangePanel=createExchangePanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,openShipments:()=>shipmentPanel.open(),refreshShipments:()=>shipmentPanel.refresh()});
+const commercePanel=createSupplyAgreementsPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,openShipments:()=>shipmentPanel.open(),refreshShipments:()=>shipmentPanel.refresh(),onDirectory:dir=>industryPanel.setDirectory(dir)});
+const economyPanel=createCommercialActivityPanel({run,getWorld:()=>activeWorld,api,status,onDirectory:dir=>industryPanel.setDirectory(dir),onNavigate:panelId=>{
+  if(panelId==='shipments-panel')return run(()=>shipmentPanel.open());
+  if(panelId==='exchange-panel')return run(()=>exchangePanel.open());
+  if(panelId==='commerce-panel')return run(()=>commercePanel.open());
+  if(panelId==='economy-panel')return run(()=>economyPanel.open());
+}});
 const visitPanel=createVisitPanel({run,getWorld:()=>activeWorld,getTile:()=>tile,api,sendCommand,status});
 const researchPanel = createResearchPanel(action => run(() => sendCommand(action)));
 const contractPanel = createContractPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status});
@@ -106,6 +117,9 @@ function applySnapshot(snapshot) {
   geographyPanel.update(snapshot.geography);
   visitPanel.update(snapshot);
   industryPanel.update(snapshot);
+  exchangePanel.update(snapshot);
+  commercePanel.update(snapshot);
+  economyPanel.update(snapshot);
   sendSnapshot();
 }
 function leavePark() {
@@ -122,6 +136,12 @@ function leavePark() {
   shipmentPanel.clear();
   visitPanel.clear();
   industryPanel.update(null);
+  exchangePanel.clear();
+  exchangePanel.update(null);
+  commercePanel.clear();
+  commercePanel.update(null);
+  economyPanel.clear();
+  economyPanel.update(null);
   catalogSignature = saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
@@ -150,7 +170,25 @@ async function enterPark(id) {
 }
 async function refreshPark() {
   if (visitPanel.isVisiting()) return visitPanel.refreshVisit();
-  if (activeWorld) applySnapshot(await api.snapshot(activeWorld));
+  if (!activeWorld) return;
+  applySnapshot(await api.snapshot(activeWorld));
+  const refreshes = [];
+  if ($('shipments-panel')?.open) refreshes.push(shipmentPanel.refresh());
+  if ($('exchange-panel')?.open) refreshes.push(exchangePanel.refresh());
+  if ($('commerce-panel')?.open) refreshes.push(commercePanel.refresh());
+  if ($('economy-panel')?.open) refreshes.push(economyPanel.refresh());
+  if (refreshes.length) await Promise.all(refreshes);
+}
+for (const [id, loader] of [
+  ['shipments-panel', () => shipmentPanel.refresh()],
+  ['exchange-panel', () => exchangePanel.refresh()],
+  ['commerce-panel', () => commercePanel.refresh()],
+  ['economy-panel', () => economyPanel.refresh()],
+  ['industry-panel', () => economyPanel.refresh()]
+]) {
+  $(id)?.addEventListener('toggle', e => {
+    if (e.currentTarget.open && activeWorld && !busy) run(loader);
+  });
 }
 async function sendCommand(action) {
   if (!activeWorld) return;

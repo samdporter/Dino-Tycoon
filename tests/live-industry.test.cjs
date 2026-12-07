@@ -1,7 +1,7 @@
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {createPark}=require('../server/live/park.cjs');
-const {view,command,carriageTerms,requireCarriage,directory}=require('../server/live/industry.cjs');
+const {view,command,carriageTerms,requireCarriage,directory,businessDirectory,TAG_LIST}=require('../server/live/industry.cjs');
 const {worldMap}=require('../server/live/geography.cjs');
 function fixture(){
   const objects=['live_freight_depot','live_cold_store','live_livestock_terminal','live_trade_office','research_lab','hatchery'].map((type,i)=>({id:i+1,type,i,j:0}));
@@ -23,6 +23,19 @@ test('Fleet purchases require bays, consume cash, and lose capacity when disconn
   disconnected.add(1);
   assert.equal(view(z).capacity,0);
   assert.equal(view(z).fleet,2);
+});
+test('buyFreightVehicle rejects buying into disconnected depot bays when another depot is online',()=>{
+  const {z,disconnected}=fixture();
+  z.state.objects.push({id:99,type:'live_freight_depot',i:10,j:0});
+  disconnected.add(99);
+  assert.equal(view(z).counts.depots.built,2);
+  assert.equal(view(z).counts.depots.online,1);
+  assert.equal(view(z).parking,4);
+  assert.equal(command(z,{type:'buyFreightVehicle'}).ok,true);
+  assert.equal(command(z,{type:'buyFreightVehicle'}).ok,true);
+  assert.equal(command(z,{type:'buyFreightVehicle'}).ok,false);
+  assert.equal(view(z).fleet,2);
+  assert.equal(z.state.money,9500);
 });
 test('Carriage capacity, special cargo premises and operating costs are enforced',()=>{
   const {z,unpowered,disconnected}=fixture();
@@ -91,4 +104,31 @@ test('Real live engine builds and reloads industrial premises without adding the
   const restored=createPark({save:park.checkpoint()});
   assert.equal(restored.industry().counts.depots.built,1);
   assert.equal(restored.industry().parking,2);
+});
+test('Trade profile drafts edit without a trade office and enrich businessDirectory',()=>{
+  const park=createPark({seed:17});
+  assert.deepEqual(TAG_LIST,['amber','genomes','eggs','dinosaurs','freight','breeding']);
+  assert.equal(park.command({type:'setTradeProfile',buyingTags:['amber','amber','genomes'],sellingTags:['dinosaurs'],profile:'  Reliable supplier  '}).ok,true);
+  const restored=createPark({save:park.checkpoint()});
+  assert.deepEqual(restored.industry().buyingTags,['amber','genomes']);
+  assert.deepEqual(restored.industry().sellingTags,['dinosaurs']);
+  assert.equal(restored.industry().profile,'Reliable supplier');
+  assert.throws(()=>park.command({type:'setTradeProfile',buyingTags:['invalid_tag']}),{status:400});
+  assert.throws(()=>park.command({type:'setTradeProfile',profile:'x'.repeat(121)}),{status:400});
+
+  const {z}=fixture();
+  command(z,{type:'setTradeProfile',buyingTags:['amber'],sellingTags:['eggs'],profile:'Cold chain ready'});
+  const w={id:'world',parks:new Map([['a',{name:'A'}],['b',{name:'B'}]])};
+  const rep=new Map([['a',{supplier:{reliability:0.875}}]]);
+  assert.deepEqual(businessDirectory(w,'b',new Map([['a',view(z)]]),rep),[]);
+  command(z,{type:'advertiseIndustry',enabled:true});
+  const list=businessDirectory(w,'b',new Map([['a',view(z)]]),rep);
+  assert.equal(list.length,1);
+  assert.equal(list[0].memberId,'a');
+  assert.deepEqual(list[0].buyingTags,['amber']);
+  assert.deepEqual(list[0].sellingTags,['eggs']);
+  assert.equal(list[0].profile,'Cold chain ready');
+  assert.deepEqual(list[0].reputation,{supplier:{reliability:0.875}});
+  assert.equal(typeof list[0].region,'string');
+  assert.equal(typeof list[0].id,'string');
 });

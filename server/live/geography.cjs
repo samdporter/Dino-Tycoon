@@ -34,4 +34,4 @@ function worldMap(world,parks,actor) {
     parks:[...parks].map(([member,park])=>({...location(world,member),name:park.name,mine:member===actor,km:member===actor?0:distance(home,location(world,member))}))
       .sort((a,b)=>Number(b.mine)-Number(a.mine)||a.km-b.km||a.id.localeCompare(b.id))};
 }
-module.exports={location,distance,freightQuote,worldMap};
+module.exports={location,distance,freightQuote,worldMap,DIG_SITES};

@@ -94,6 +94,7 @@ function createPark({ seed, save, identity, region } = {}) {
         case 'upgradeCommercialFacility':
         case 'buyFreightVehicle':
         case 'advertiseIndustry':
+        case 'setTradeProfile':
           return copy(industry.command(z,action));
         case 'setVisitAccess':
         case 'setVisitRestriction':

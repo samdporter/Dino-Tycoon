@@ -2,6 +2,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const { createPark } = require('../server/live/park.cjs');
 const { stageAmberSale } = require('../server/live/trade.cjs');
+const { location } = require('../server/live/geography.cjs');
 
 const state = park => JSON.parse(park.checkpoint()).s;
 function setup() {
@@ -74,8 +75,8 @@ test('runtime routes amber purchase to amber RPC without an enclosure tile, pres
   const {seller,buyer,offer}=setup();
   const offerId='00000000-0000-0000-0000-000000000001';
   const row={id:'world',name:'Amber world',revision:1,ticks:0,members:[
-    {id:'a',name:'Excavator',checkpoint:JSON.parse(seller.checkpoint())},
-    {id:'b',name:'Laboratory',checkpoint:JSON.parse(buyer.checkpoint())}
+    {id:'a',name:'Excavator',checkpoint:JSON.parse(createPark({save:seller.checkpoint(),region:location('world','a').region}).checkpoint())},
+    {id:'b',name:'Laboratory',checkpoint:JSON.parse(createPark({save:buyer.checkpoint(),region:location('world','b').region}).checkpoint())}
   ]};
   let listed,receipt;
   const store={

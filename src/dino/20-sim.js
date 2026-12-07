@@ -5022,7 +5022,7 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
   function jobOfStaff(id) { var R = S.research; for (var k = 0; k < R.jobs.length; k++) if (R.jobs[k].staffId === id) return R.jobs[k]; return null; }
   function freeScientists() { return sciWorkers().filter(function (s) { return !jobOfStaff(s.id); }); }
   function sciPick(staffId) {
-    if (staffId) { var s = RT.sById.get(staffId); return s && s.type === 'scientist' ? s : null; }
+    if (staffId) { var s = RT.sById.get(staffId); return s && s.type === 'scientist' && !jobOfStaff(s.id) && sciWorkers().indexOf(s) >= 0 ? s : null; }
     var f = freeScientists(), best = null;
     for (var k = 0; k < f.length; k++) if (!best || f[k].skill > best.skill) best = f[k];
     return best;

@@ -2103,3 +2103,431 @@ def test_dino_live_joint_expedition_board(browser):
         assert not errors, errors
     finally:
         context.close()
+
+
+def test_dino_live_exchange_panel(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createExchangePanel } = await import('./src/live/exchange-ui.mjs');
+            window.exchangeActions = [];
+            window.shipmentsOpened = 0;
+            const snapshot = {
+                parkName: 'My Park',
+                research: { sites: [{ id: 'morrison', name: 'Morrison Formation' }, { id: 'gobi', name: 'Djadochta Formation' }] },
+                ownPark: { s: { money: 5000, research: { samples: [{ id: 101, site: 'morrison', grade: 2, day: 1, degraded: false }] } } }
+            };
+            const state = {
+                bids: [
+                    {
+                        id: 'po-open-other', buyer: 'Genetics Co', mine: false, site: 'morrison', minGrade: 2,
+                        allowDegraded: false, quantity: 2, filledQuantity: 0, remainingQuantity: 2,
+                        maxUnitPrice: 150, maxFreightPerUnit: 40, expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                        freightEstimate: { km: 200, fee: 25 }, canFill: true, expired: false
+                    },
+                    {
+                        id: 'po-mine', buyer: 'My Park', mine: true, site: 'gobi', minGrade: 1,
+                        allowDegraded: false, quantity: 1, filledQuantity: 0, remainingQuantity: 1,
+                        maxUnitPrice: 90, maxFreightPerUnit: 30, expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                        freightEstimate: null, canFill: false, expired: false
+                    }
+                ],
+                asks: [],
+                recentFills: [],
+                overall: { bestBid: 150, bestAsk: null, spreadPct: null, recentVolume: 0, sampleSize: 0, medianPrice: null, vwapPrice: null, stale: true },
+                bySite: {},
+                mySamples: [{ id: 101, site: 'morrison', grade: 2, day: 1, degraded: false }]
+            };
+            const panel = createExchangePanel({
+                run: fn => fn(),
+                getWorld: () => 'world',
+                applySnapshot: s => panel.update(s),
+                status: () => {},
+                openShipments: async () => { window.shipmentsOpened++; document.getElementById('shipments-panel').open = true; },
+                refreshShipments: async () => {},
+                api: {
+                    exchange: async () => structuredClone(state),
+                    exchangeCommand: async (_id, action) => {
+                        window.exchangeActions.push(action);
+                        if (action.type === 'createOrder') {
+                            state.bids.push({
+                                id: 'po-new', buyer: 'My Park', mine: true, site: action.site, minGrade: action.minGrade,
+                                allowDegraded: action.allowDegraded, quantity: action.quantity, filledQuantity: 0,
+                                remainingQuantity: action.quantity, maxUnitPrice: action.maxUnitPrice,
+                                maxFreightPerUnit: action.maxFreightPerUnit, expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                                freightEstimate: null, canFill: false, expired: false
+                            });
+                        }
+                        if (action.type === 'fillOrder') {
+                            state.bids[0].filledQuantity += action.sampleIds.length;
+                            state.bids[0].remainingQuantity -= action.sampleIds.length;
+                            state.mySamples = [];
+                            state.recentFills.unshift({
+                                id: 'fill-1', orderId: action.orderId, buyer: 'Genetics Co', seller: 'My Park',
+                                site: 'morrison', quantity: action.sampleIds.length, unitPrice: action.unitPrice,
+                                subtotal: action.sampleIds.length * action.unitPrice, freightFee: 25, commercialFee: 2,
+                                shipmentIds: ['11111111-2222-3333-4444-555555555555'], createdAt: new Date().toISOString()
+                            });
+                            state.overall = { bestBid: 150, bestAsk: null, spreadPct: null, recentVolume: 1, sampleSize: 1, medianPrice: action.unitPrice, vwapPrice: action.unitPrice, stale: false };
+                            return { fillId: 'fill-1', shipmentIds: ['11111111-2222-3333-4444-555555555555'], ...snapshot };
+                        }
+                        if (action.type === 'cancelOrder') {
+                            state.bids = state.bids.filter(b => b.id !== action.orderId);
+                        }
+                        return snapshot;
+                    }
+                }
+            });
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#exchange-panel').open = true;
+            panel.update(snapshot);
+            await panel.refresh();
+        }""")
+
+        panel = page.locator("#exchange-panel")
+        panel.get_by_text("No trades yet", exact=True).first.wait_for()
+        panel.get_by_text("Stale", exact=True).wait_for()
+
+        # Verify live cost breakdown preview before creating PO
+        panel.locator("#exchange-po-site").select_option("morrison")
+        panel.locator("#exchange-po-grade").select_option("2")
+        panel.locator("#exchange-po-qty").fill("2")
+        panel.locator("#exchange-po-price").fill("100")
+        panel.locator("#exchange-po-freight").fill("30")
+        panel.locator("#exchange-po-preview").get_by_text(
+            "Item subtotal: £200 · Max brokerage fee (2%): £4 · Max freight: £60 · Total escrow required: £264",
+            exact=True
+        ).wait_for()
+
+        panel.get_by_role("button", name="Place purchase order").click()
+        page.wait_for_function("window.exchangeActions.length === 1")
+
+        # Fulfil open PO with matching sample
+        bid_row = panel.locator("#exchange-bids li").first
+        bid_row.locator("input[type='checkbox'][value='101']").check()
+        bid_row.get_by_label("Fill unit price (£)").fill("120")
+        bid_row.get_by_role("button", name="Fulfil").click()
+        page.wait_for_function("window.exchangeActions.length === 2")
+
+        # Verify Recent Fills receipt & shipment link opens #shipments-panel
+        ship_btn = panel.locator("#exchange-fills").get_by_role("button", name="Shipment 11111111")
+        ship_btn.wait_for()
+        ship_btn.click()
+        page.wait_for_function("window.shipmentsOpened === 1")
+
+        # Cancel own PO
+        own_bid = panel.locator("#exchange-bids li").filter(has_text="My Park").first
+        own_bid.get_by_role("button", name="Cancel").click()
+        page.wait_for_function("window.exchangeActions.length === 3")
+
+        actions = page.evaluate("window.exchangeActions")
+        assert actions == [
+            {
+                "type": "createOrder", "site": "morrison", "minGrade": 2, "allowDegraded": False,
+                "quantity": 2, "maxUnitPrice": 100, "maxFreightPerUnit": 30, "expiresHours": 48
+            },
+            {"type": "fillOrder", "orderId": "po-open-other", "sampleIds": [101], "unitPrice": 120},
+            {"type": "cancelOrder", "orderId": "po-mine"},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_commerce_and_economy_panels(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 950})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createSupplyAgreementsPanel } = await import('./src/live/supply-agreements-ui.mjs');
+            const { createCommercialActivityPanel } = await import('./src/live/commercial-activity-ui.mjs');
+            window.proposalActions = [];
+            window.supplyActions = [];
+            const sellerId = '30000000-0000-4000-8000-000000000001';
+            const snapshot = {
+                parkName: 'Genetics Co',
+                research: { sites: [{ id: 'morrison', name: 'Morrison Formation' }] },
+                ownPark: { s: { money: 4000, research: { samples: [{ id: 201, site: 'morrison', grade: 3, day: 1, degraded: false }] } } }
+            };
+            const proposalState = {
+                proposals: [{
+                    id: 'prop-in', threadId: 'prop-in', version: 1, direction: 'sell',
+                    buyer: 'Genetics Co', seller: 'Excavation Co', proposer: 'Excavation Co',
+                    mine: false, role: 'buyer', spec: { site: 'morrison', minGrade: 2, allowDegraded: false },
+                    quantity: 1, unitPrice: 200, freightTotal: 30, commercialFee: 1, totalCost: 231,
+                    note: 'Fresh Morrison amber', status: 'open', expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                    canAccept: true, canCounter: true, canReject: true, canCancel: false, shipmentIds: []
+                }],
+                directory: [{
+                    id: 'dir-1', memberId: sellerId, name: 'Excavation Co',
+                    freightEstimate: { km: 200, fee: 30 },
+                    reputation: { supplier: { reliability: 0.75, resolvedCount: 2 } }
+                }],
+                members: [{ id: sellerId, name: 'Excavation Co', freightEstimate: { km: 200, fee: 30 } }],
+                mySamples: [{ id: 201, site: 'morrison', grade: 3, day: 1, degraded: false }]
+            };
+            const supplyState = {
+                agreements: [{
+                    id: 'ag-1', buyer: 'Genetics Co', seller: 'Excavation Co', role: 'buyer', mine: true,
+                    site: 'morrison', min_grade: 2, allow_degraded: false, quantity_per_delivery: 1,
+                    unit_price: 180, interval_hours: 24, grace_hours: 6, total_deliveries: 3,
+                    completed_deliveries: 0, allow_partial: false, status: 'active',
+                    canAccept: false, canCancel: true
+                }],
+                obligations: [{
+                    id: 'ob-1', agreement_id: 'ag-1', period_number: 1,
+                    quantity_required: 1, quantity_delivered: 0, unit_price: 180,
+                    freight_per_unit: 30, fee_per_unit: 1, escrow_required: 211, escrow_funded: 0,
+                    shipment_ids: [], status: 'funding_required',
+                    due_at: new Date(Date.now() + 3600000).toISOString(),
+                    grace_until: new Date(Date.now() + 7200000).toISOString(),
+                    buyer: 'Genetics Co', seller: 'Excavation Co', role: 'buyer',
+                    canFund: true, canDeliver: false
+                }],
+                reputation: { supplier: { reliability: 0.5, resolvedCount: 0 }, buyer: { reliability: 0.8, resolvedCount: 3 } },
+                members: [{ id: sellerId, name: 'Excavation Co', freightEstimate: { km: 200, fee: 30 } }],
+                mySamples: [{ id: 201, site: 'morrison', grade: 3, day: 1, degraded: false }]
+            };
+            const economyState = {
+                playerToPlayerValue: 1250,
+                distinctCounterparties: 3,
+                currencySinks: 85,
+                escrowLocked: 400,
+                orderFulfilmentRate: { rate: 0.75, filled: 3, sampleSize: 4 },
+                contractCompletionRate: { rate: 1, fulfilled: 2, sampleSize: 2 },
+                supplierHHI: 0.52,
+                directory: proposalState.directory,
+                activity: [
+                    { id: 'ev-1', type: 'po_fill', flowType: 'transfer', amount: 450, counterparty: 'Excavation Co', role: 'buyer', createdAt: new Date().toISOString() },
+                    { id: 'ev-2', type: 'supply_fill', flowType: 'transfer', amount: 180, counterparty: 'Excavation Co', role: 'buyer', createdAt: new Date().toISOString() }
+                ]
+            };
+
+            const mockApi = {
+                proposals: async () => structuredClone(proposalState),
+                proposalCommand: async (_id, action) => {
+                    window.proposalActions.push(action);
+                    if (action.type === 'create') {
+                        proposalState.proposals.unshift({
+                            id: 'prop-new', threadId: 'prop-new', version: 1, direction: action.direction,
+                            buyer: 'Genetics Co', seller: 'Excavation Co', proposer: 'Genetics Co',
+                            mine: true, role: 'buyer', spec: { site: action.site, minGrade: action.minGrade, allowDegraded: action.allowDegraded },
+                            quantity: action.quantity, unitPrice: action.unitPrice, freightTotal: 30, commercialFee: 1,
+                            totalCost: action.quantity * action.unitPrice + 31, note: action.note || '', status: 'open',
+                            expiresAt: new Date(Date.now() + 3600000).toISOString(),
+                            canAccept: false, canCounter: false, canReject: false, canCancel: true, shipmentIds: []
+                        });
+                    }
+                    if (action.type === 'counter') {
+                        const orig = proposalState.proposals.find(p => p.id === action.proposalId);
+                        orig.status = 'superseded'; orig.canAccept = orig.canCounter = orig.canReject = false;
+                        proposalState.proposals.unshift({
+                            ...orig, id: 'prop-v2', version: 2, direction: 'buy', proposer: 'Genetics Co', mine: true,
+                            unitPrice: action.unitPrice, quantity: action.quantity, status: 'open',
+                            canAccept: true, canCounter: false, canReject: false, canCancel: true
+                        });
+                    }
+                    if (action.type === 'accept') {
+                        const target = proposalState.proposals.find(p => p.id === action.proposalId);
+                        target.status = 'fulfilled'; target.canAccept = target.canCounter = target.canReject = target.canCancel = false;
+                        target.shipmentIds = ['sh-prop-1'];
+                    }
+                    return snapshot;
+                },
+                supply: async () => structuredClone(supplyState),
+                supplyCommand: async (_id, action) => {
+                    window.supplyActions.push(action);
+                    if (action.type === 'propose') {
+                        supplyState.agreements.push({
+                            id: 'ag-new', buyer: 'Genetics Co', seller: 'Excavation Co', role: 'buyer', mine: true,
+                            site: action.site, min_grade: action.minGrade, allow_degraded: action.allowDegraded,
+                            quantity_per_delivery: action.quantityPerDelivery, unit_price: action.unitPrice,
+                            interval_hours: action.intervalHours, grace_hours: action.graceHours,
+                            total_deliveries: action.totalDeliveries, completed_deliveries: 0,
+                            allow_partial: action.allowPartial, status: 'proposed', canAccept: false, canCancel: true
+                        });
+                    }
+                    if (action.type === 'fund') {
+                        const ob = supplyState.obligations.find(o => o.id === action.obligationId);
+                        ob.status = 'funded'; ob.canFund = false; ob.canDeliver = true;
+                    }
+                    if (action.type === 'deliver') {
+                        const ob = supplyState.obligations.find(o => o.id === action.obligationId);
+                        ob.status = 'fulfilled'; ob.quantity_delivered = ob.quantity_required;
+                        ob.canDeliver = false; ob.shipment_ids = ['sh-sup-1'];
+                        supplyState.agreements[0].completed_deliveries = 1;
+                    }
+                    return snapshot;
+                },
+                economy: async () => structuredClone(economyState),
+                shipments: async () => [{ id: 'sh-arrived', canCollect: true }]
+            };
+
+            const commerce = createSupplyAgreementsPanel({
+                run: fn => fn(), getWorld: () => 'world', applySnapshot: () => {}, status: () => {},
+                refreshShipments: async () => {}, openShipments: async () => {}, api: mockApi
+            });
+            const economy = createCommercialActivityPanel({
+                run: fn => fn(), getWorld: () => 'world', status: () => {}, api: mockApi
+            });
+
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#commerce-panel').open = true;
+            document.querySelector('#economy-panel').open = true;
+            commerce.update(snapshot);
+            await commerce.refresh();
+            await economy.refresh();
+        }""")
+
+        commerce = page.locator("#commerce-panel")
+        # 1. Create a direct proposal
+        commerce.locator("#proposal-site").select_option("morrison")
+        commerce.locator("#proposal-qty").fill("1")
+        commerce.locator("#proposal-price").fill("150")
+        commerce.locator("#proposal-note").fill("Quick lot")
+        commerce.get_by_role("button", name="Send proposal").click()
+        page.wait_for_function("window.proposalActions.length === 1")
+
+        # 2. Counteroffer and accept incoming proposal
+        incoming = commerce.locator("#proposal-list li").filter(has_text="Fresh Morrison amber")
+        incoming.get_by_label("Counter price (£)").fill("190")
+        incoming.get_by_role("button", name="Counteroffer").click()
+        page.wait_for_function("window.proposalActions.length === 2")
+
+        v2 = commerce.locator("#proposal-list li").filter(has_text="v2").first
+        v2.get_by_role("button", name="Accept").click()
+        page.wait_for_function("window.proposalActions.length === 3")
+
+        # 3. Propose recurring supply agreement, fund obligation, deliver obligation
+        commerce.locator("#supply-site").select_option("morrison")
+        commerce.locator("#supply-qty").fill("1")
+        commerce.locator("#supply-price").fill("180")
+        commerce.locator("#supply-total").fill("3")
+        commerce.get_by_role("button", name="Propose agreement").click()
+        page.wait_for_function("window.supplyActions.length === 1")
+
+        commerce.get_by_role("button", name="Fund Next Delivery").click()
+        page.wait_for_function("window.supplyActions.length === 2")
+
+        ob_card = commerce.locator(".obligation-card.ready-delivery")
+        ob_card.locator("input[type='checkbox'][value='201']").check()
+        ob_card.get_by_role("button", name="Deliver").click()
+        page.wait_for_function("window.supplyActions.length === 3")
+
+        # 4. Verify World Economic Report metrics, alerts, and activity links
+        economy = page.locator("#economy-panel")
+        economy.get_by_text("£1,250", exact=True).wait_for()
+        economy.get_by_text("75% (3/4)", exact=True).wait_for()
+        economy.get_by_text("100% (2/2)", exact=True).wait_for()
+        economy.get_by_text("0.52", exact=True).wait_for()
+        economy.get_by_text("1 supply delivery obligation(s) awaiting funding", exact=True).wait_for()
+        economy.get_by_role("button", name="Open exchange").click()
+        assert page.evaluate("document.getElementById('exchange-panel').open") is True
+
+        seller_id = "30000000-0000-4000-8000-000000000001"
+        assert page.evaluate("window.proposalActions") == [
+            {"type": "create", "counterpartyId": seller_id, "direction": "buy", "site": "morrison", "minGrade": 1, "allowDegraded": False, "quantity": 1, "unitPrice": 150, "note": "Quick lot"},
+            {"type": "counter", "proposalId": "prop-in", "unitPrice": 190, "quantity": 1},
+            {"type": "accept", "proposalId": "prop-v2"},
+        ]
+        assert page.evaluate("window.supplyActions") == [
+            {"type": "propose", "counterpartyId": seller_id, "direction": "buy", "site": "morrison", "minGrade": 1, "allowDegraded": False, "quantityPerDelivery": 1, "unitPrice": 180, "intervalHours": 48, "graceHours": 6, "totalDeliveries": 3, "allowPartial": False},
+            {"type": "fund", "obligationId": "ob-1"},
+            {"type": "deliver", "obligationId": "ob-1", "sampleIds": [201]},
+        ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_industry_profile_and_shipment_origin(browser):
+    context = browser.new_context(viewport={"width": 1000, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createIndustryPanel } = await import('./src/live/industry-ui.mjs');
+            const { createSupplyAgreementsPanel } = await import('./src/live/supply-agreements-ui.mjs');
+            const { createShipmentPanel } = await import('./src/live/shipments-ui.mjs');
+            window.industryCommands = [];
+            const partnerId = '40000000-0000-4000-8000-000000000001';
+            const snapshot = {
+                industry: {
+                    fleet: 1, parking: 2, capacity: 1, vehicleCost: 250,
+                    advertise: true, canAdvertise: true,
+                    buyingTags: ['amber'], sellingTags: ['dinosaurs'], profile: 'Initial profile',
+                    counts: { depots: { built: 1, online: 1 }, coldStores: { built: 0, online: 0 }, terminals: { built: 0, online: 0 }, offices: { built: 1, online: 1 }, labs: { built: 0, online: 0 }, hatcheries: { built: 0, online: 0 } },
+                    facilities: [], canCarryEgg: false, canCarryDinosaur: false
+                },
+                industryDirectory: [{ id: 'loc-1', name: 'Amber Co', services: ['Amber freight'] }]
+            };
+            const commerce = createSupplyAgreementsPanel({
+                run: fn => fn(), getWorld: () => 'world', applySnapshot: () => {}, status: () => {},
+                api: { proposals: async () => ({ proposals: [], directory: [], members: [] }), supply: async () => ({ agreements: [], obligations: [] }) }
+            });
+            const industry = createIndustryPanel({
+                run: fn => fn(),
+                sendCommand: async cmd => { window.industryCommands.push(cmd); },
+                status: () => {},
+                onRequestProposal: opts => commerce.prefillProposal(opts)
+            });
+            const shipments = createShipmentPanel({
+                run: fn => fn(), getWorld: () => 'world', getTile: () => null, applySnapshot: () => {}, status: () => {},
+                api: {
+                    shipments: async () => [
+                        { id: 's1', kind: 'amber', from: 'A', to: 'B', price: 100, fee: 20, km: 100, arrival: new Date().toISOString(), status: 'in transit', carrier: null, reward: 10, sourceKind: 'sale_offer', canCollect: false, canCarry: false, canPay: false, role: 'buyer' },
+                        { id: 's2', kind: 'amber', from: 'A', to: 'B', price: 100, fee: 20, km: 100, arrival: new Date().toISOString(), status: 'in transit', carrier: null, reward: 10, sourceKind: 'order_fill', canCollect: false, canCarry: false, canPay: false, role: 'buyer' },
+                        { id: 's3', kind: 'amber', from: 'A', to: 'B', price: 100, fee: 20, km: 100, arrival: new Date().toISOString(), status: 'in transit', carrier: null, reward: 10, sourceKind: 'proposal', canCollect: false, canCarry: false, canPay: false, role: 'buyer' },
+                        { id: 's4', kind: 'amber', from: 'A', to: 'B', price: 100, fee: 20, km: 100, arrival: new Date().toISOString(), status: 'in transit', carrier: null, reward: 10, sourceKind: 'supply_obligation', canCollect: false, canCarry: false, canPay: false, role: 'buyer' }
+                    ]
+                }
+            });
+            document.querySelector('#park').hidden = false;
+            document.querySelector('#industry-panel').open = true;
+            document.querySelector('#shipments-panel').open = true;
+            industry.update(snapshot);
+            industry.setDirectory([{
+                id: 'loc-1', memberId: partnerId, name: 'Amber Co', region: 'northwest',
+                services: ['Amber freight'], buyingTags: ['genomes'], sellingTags: ['amber'],
+                profile: 'Morrison specialist',
+                reputation: { supplier: { reliability: 0.85, resolvedCount: 5 }, buyer: { reliability: 0.75, resolvedCount: 2 } }
+            }]);
+            await shipments.refresh();
+        }""")
+
+        ind = page.locator("#industry-panel")
+        ind.locator("#industry-buying-tags input[value='genomes']").check()
+        ind.locator("#industry-selling-tags input[value='eggs']").check()
+        ind.get_by_label("Business profile").fill("Bulk genomes and eggs")
+        ind.get_by_role("button", name="Save profile").click()
+        page.wait_for_function("window.industryCommands.length === 1")
+        assert page.evaluate("window.industryCommands[0]") == {
+            "type": "setTradeProfile",
+            "buyingTags": ["amber", "genomes"],
+            "sellingTags": ["eggs", "dinosaurs"],
+            "profile": "Bulk genomes and eggs",
+        }
+
+        dir_el = ind.locator("#industry-directory")
+        dir_el.get_by_text("Buying: genomes · Selling: amber", exact=True).wait_for()
+        dir_el.get_by_text("Morrison specialist", exact=True).wait_for()
+        dir_el.get_by_text("Supplier reliability: R 85% (n=5) · Buyer reliability: R 75% (n=2)", exact=True).wait_for()
+        dir_el.get_by_role("button", name="Request Proposal").click()
+        assert page.evaluate("document.getElementById('commerce-panel').open") is True
+        assert page.locator("#proposal-counterparty").input_value() == "40000000-0000-4000-8000-000000000001"
+
+        ship = page.locator("#shipment-list")
+        for label in ("Sale offer", "Purchase order", "Direct proposal", "Supply agreement"):
+            ship.get_by_text(label, exact=True).wait_for()
+        assert not errors, errors
+    finally:
+        context.close()

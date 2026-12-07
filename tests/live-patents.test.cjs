@@ -3,20 +3,21 @@ const assert=require('node:assert/strict');
 const {createPark}=require('../server/live/park.cjs');
 const {createRuntime}=require('../server/live/runtime.cjs');
 const {terms,checkSplice,stageLicence}=require('../server/live/patents.cjs');
+const {location}=require('../server/live/geography.cjs');
 const pid='00000000-0000-0000-0000-000000000001';
 const state=p=>JSON.parse(p.checkpoint()).s;
-function park(q,traits,money,jobs=[]) {
+function park(q,traits,money,jobs=[],region) {
   const save=JSON.parse(createPark({seed:17}).checkpoint());
   save.s.research.genomes.dryosaurus=q;
   save.s.research.traits.dryosaurus=traits;
   save.s.research.jobs=jobs;
   save.s.money=money;
-  return createPark({save:JSON.stringify(save)});
+  return createPark({save:JSON.stringify(save),region});
 }
 const patent={id:pid,owner_id:'a',species:'dryosaurus',trait:'docile',price:250};
 const action={type:'buy',patentId:pid,price:250};
-function fixture(b=park(85,[],500)) {
-  const a=park(90,['docile'],100);
+function fixture(b=park(85,[],500,[],location('world','b').region)) {
+  const a=park(90,['docile'],100,[],location('world','a').region);
   return {a,b,world:{parks:new Map([['a',{engine:a}],['b',{engine:b}]])}};
 }
 test('trait licence copies a breeding-line trait and conserves money without changing active parks',()=>{

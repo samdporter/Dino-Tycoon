@@ -42,6 +42,7 @@ function shipmentView(row,parks,actor,now) {
     price:row.price,fee:row.fee,km:row.km,arrival:row.arrives_at,
     status:row.collected_at?'collected':arrived?'awaiting collection':'in transit',
     carrier:row.carrier_id?name(row.carrier_id):null,reward:Math.floor(row.fee/2),
+    sourceKind:row.source_kind||'sale_offer',sourceId:row.source_id||row.id,
     canCollect:row.buyer_id===actor&&arrived&&!row.collected_at,
     canCarry:!row.carrier_id&&!arrived&&actor!==row.buyer_id&&actor!==row.seller_id,
     canPay:row.carrier_id===actor&&arrived&&!row.carrier_paid_at,

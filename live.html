@@ -113,7 +113,99 @@
         <h4>Operational services</h4><p id="industry-services"></p>
         <label class="visit-toggle"><input type="checkbox" id="advertise-industry"> Advertise my services to world members</label>
         <p id="industry-advert-status"></p>
+        <h4>Trade profile</h4>
+        <div id="industry-trade-profile">
+          <p class="notice">Set what your business buys and sells. Drafts save even before your trade office is built.</p>
+          <fieldset class="tag-fieldset"><legend>Buying tags</legend><div id="industry-buying-tags" class="tag-grid"></div></fieldset>
+          <fieldset class="tag-fieldset"><legend>Selling tags</legend><div id="industry-selling-tags" class="tag-grid"></div></fieldset>
+          <label>Business profile <input id="industry-profile-text" maxlength="120" placeholder="e.g. Grade 2+ Morrison amber supplier"></label>
+          <button type="button" id="save-trade-profile" class="secondary">Save profile</button>
+        </div>
         <h4>World business directory</h4><ul id="industry-directory"></ul>
+      </details>
+      <details id="exchange-panel" class="market-section">
+        <summary>World Exchange (Amber Order Book)</summary>
+        <p class="notice">Place escrowed purchase orders or fulfil open buyer bids with matching amber samples. 2% brokerage fee applies to filled trades.</p>
+        <div class="actions">
+          <label>Summary site <select id="exchange-site-view"><option value="overall">All dig sites</option></select></label>
+          <button type="button" id="refresh-exchange" class="secondary">Refresh exchange</button>
+        </div>
+        <div id="exchange-summary"></div>
+        <h4>Create purchase order</h4>
+        <form id="exchange-po-form">
+          <label>Dig site <select id="exchange-po-site" name="site"><option value="">Any dig site</option></select></label>
+          <label>Minimum grade <select id="exchange-po-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
+          <label class="visit-toggle"><input type="checkbox" id="exchange-po-degraded" name="allowDegraded"> Allow degraded samples</label>
+          <label>Quantity <input id="exchange-po-qty" name="quantity" type="number" min="1" max="20" step="1" value="1" required></label>
+          <label>Max unit price (£) <input id="exchange-po-price" name="maxUnitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
+          <label>Max freight per unit (£) <input id="exchange-po-freight" name="maxFreightPerUnit" type="number" min="1" max="100000" step="1" value="50" required></label>
+          <label>Expiry (hours) <input id="exchange-po-expiry" name="expiresHours" type="number" min="1" max="168" step="1" value="48" required></label>
+          <div id="exchange-po-preview" class="notice"></div>
+          <button type="submit">Place purchase order</button>
+        </form>
+        <h4>Open purchase orders (Bids)</h4>
+        <ul id="exchange-bids"></ul>
+        <h4>Open amber offers (Asks)</h4>
+        <ul id="exchange-asks"></ul>
+        <h4>Recent fills &amp; receipts</h4>
+        <ul id="exchange-fills"></ul>
+      </details>
+      <details id="commerce-panel" class="market-section">
+        <summary>Direct Proposals &amp; Supply Agreements</summary>
+        <p class="notice">Negotiate private bilateral trades or recurring scheduled supply contracts (0.5% commercial fee).</p>
+        <button type="button" id="refresh-commerce" class="secondary">Refresh commerce</button>
+        <section class="commerce-subsection" id="proposals-subsection">
+          <h4>Direct Proposals (0.5% fee)</h4>
+          <form id="proposal-form">
+            <label>Counterparty <select id="proposal-counterparty" name="counterpartyId" required></select></label>
+            <label>Direction <select id="proposal-direction" name="direction"><option value="buy">Buy amber</option><option value="sell">Sell amber</option></select></label>
+            <label>Dig site <select id="proposal-site" name="site"><option value="">Any dig site</option></select></label>
+            <label>Minimum grade <select id="proposal-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
+            <label class="visit-toggle"><input type="checkbox" id="proposal-degraded" name="allowDegraded"> Allow degraded samples</label>
+            <label>Quantity <input id="proposal-qty" name="quantity" type="number" min="1" max="20" step="1" value="1" required></label>
+            <label>Unit price (£) <input id="proposal-price" name="unitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
+            <div id="proposal-samples-wrap" hidden>
+              <p>Select samples to offer (must match quantity):</p>
+              <div id="proposal-samples" class="tag-grid"></div>
+            </div>
+            <label>Note <input id="proposal-note" name="note" maxlength="160" placeholder="Optional terms or delivery note"></label>
+            <div id="proposal-preview" class="notice"></div>
+            <button type="submit">Send proposal</button>
+          </form>
+          <h5>Active &amp; historical proposals</h5>
+          <ul id="proposal-list"></ul>
+        </section>
+        <section class="commerce-subsection" id="supply-subsection">
+          <h4>Recurring Supply Agreements (0.5% fee)</h4>
+          <form id="supply-form">
+            <label>Agreement counterparty <select id="supply-counterparty" name="counterpartyId" required></select></label>
+            <label>Agreement direction <select id="supply-direction" name="direction"><option value="buy">Buy amber</option><option value="sell">Sell amber</option></select></label>
+            <label>Agreement dig site <select id="supply-site" name="site"><option value="">Any dig site</option></select></label>
+            <label>Agreement minimum grade <select id="supply-grade" name="minGrade"><option value="1">Grade 1+</option><option value="2">Grade 2+</option><option value="3">Grade 3</option></select></label>
+            <label class="visit-toggle"><input type="checkbox" id="supply-degraded" name="allowDegraded"> Allow degraded samples in deliveries</label>
+            <label>Quantity per delivery <input id="supply-qty" name="quantityPerDelivery" type="number" min="1" max="10" step="1" value="2" required></label>
+            <label>Agreed unit price (£) <input id="supply-price" name="unitPrice" type="number" min="1" max="100000" step="1" value="100" required></label>
+            <label>Interval (hours) <input id="supply-interval" name="intervalHours" type="number" min="1" max="168" step="1" value="48" required></label>
+            <label>Grace period (hours) <input id="supply-grace" name="graceHours" type="number" min="1" max="48" step="1" value="6" required></label>
+            <label>Total deliveries <input id="supply-total" name="totalDeliveries" type="number" min="2" max="24" step="1" value="4" required></label>
+            <label class="visit-toggle"><input type="checkbox" id="supply-partial" name="allowPartial"> Allow partial deliveries</label>
+            <button type="submit">Propose agreement</button>
+          </form>
+          <h5>Agreements &amp; obligations</h5>
+          <div id="supply-reputation"></div>
+          <ul id="supply-list"></ul>
+        </section>
+      </details>
+      <details id="economy-panel" class="market-section">
+        <summary>Commercial Activity &amp; World Economy</summary>
+        <p class="notice">Live world economic telemetry, pending action alerts, and recent commercial ledger activity.</p>
+        <button type="button" id="refresh-economy" class="secondary">Refresh world economy</button>
+        <h4>Action alerts</h4>
+        <ul id="economy-alerts"></ul>
+        <h4>World Economic Report</h4>
+        <div id="economy-metrics" class="economy-grid"></div>
+        <h4>Recent commercial activity</h4>
+        <ul id="economy-activity"></ul>
       </details>
       <details id="shipments-panel" class="market-section">
         <summary>Freight &amp; carriage jobs</summary>

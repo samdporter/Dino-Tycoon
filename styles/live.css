@@ -59,3 +59,32 @@ select{font:inherit;color:var(--paper);background:#152219;border:1px solid var(-
 #visit-list{padding-left:0;list-style:none}
 #visit-list li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid var(--line)}
 #visit-view{width:100%;height:clamp(350px,65vh,700px);border:1px solid var(--line);border-radius:8px;background:#14271a}
+
+#industry-panel,#shipments-panel,#exchange-panel,#commerce-panel,#economy-panel{border:1px solid var(--line);border-radius:8px}
+#industry-panel summary,#shipments-panel summary,#exchange-panel summary,#commerce-panel summary,#economy-panel summary{cursor:pointer;font-weight:700}
+.commerce-subsection{margin:16px 0;padding:14px;border:1px solid var(--line);border-radius:10px;background:#1d2b21}
+.commerce-list{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
+#exchange-bids,#exchange-asks,#exchange-fills,#proposal-list,#supply-list,#economy-alerts,#economy-activity,#industry-directory{list-style:none;padding:0;margin:12px 0;display:grid;gap:10px}
+#exchange-bids li,#exchange-asks li,#exchange-fills li,#proposal-list li,#supply-list li,#economy-alerts li,#economy-activity li,#industry-directory li{border:1px solid var(--line);border-radius:8px;padding:12px;background:#152219;display:grid;gap:6px}
+.badge{display:inline-block;padding:2px 8px;border-radius:999px;font-size:.78rem;font-weight:700;border:1px solid var(--line);background:#26382b;color:var(--paper);width:fit-content}
+.badge-stale,.badge-warning{border-color:#e7ba6b;color:#f6d17a;background:#3a311d}
+.badge-empty{border-color:#8fa395;color:#b8bcaa;background:#1e2b22}
+.badge-danger{border-color:#d58b79;color:#ffd3c5;background:#3c2220}
+.badge-success{border-color:#7bc48f;color:#c9f2d4;background:#1f3b28}
+.badge-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.economy-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(165px,1fr));gap:10px;margin:12px 0}
+.metric-card{border:1px solid var(--line);border-radius:8px;padding:10px 12px;background:#152219;display:grid;gap:4px}
+.metric-card span{font-size:.82rem;color:var(--muted)}
+.metric-card strong{font-size:1.1rem;color:var(--amber)}
+.obligation-card{border:1px solid var(--line);border-radius:8px;padding:10px;background:#1d2b21;display:grid;gap:6px;margin-top:6px}
+.obligation-card.needs-funding{border-color:#e7ba6b;background:#2f2a1a}
+.obligation-card.ready-delivery{border-color:#7bc48f;background:#1c3324}
+.tag-fieldset{border:1px solid var(--line);border-radius:8px;padding:10px 12px;margin:10px 0}
+.tag-fieldset legend{font-size:.88rem;font-weight:600;padding:0 6px}
+.tag-grid{display:flex;flex-wrap:wrap;gap:8px 14px;margin:6px 0}
+.tag-option{display:inline-flex;align-items:center;gap:6px;font-weight:500;font-size:.88rem}
+.tag-option input{width:auto;min-height:auto}
+.inline-controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end;margin-top:6px}
+.inline-controls label{flex:1 1 130px}
+.inline-controls button{flex:0 0 auto}
+.alert-item{border-color:var(--amber)!important;background:#2b271a!important}

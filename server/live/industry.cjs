@@ -3,9 +3,26 @@ const {LobbyError}=require('./lobby.cjs');
 const types={live_freight_depot:'depots',live_cold_store:'coldStores',live_livestock_terminal:'terminals',
   live_trade_office:'offices',research_lab:'labs',hatchery:'hatcheries'};
 const vehicleCost=250,maxFleet=20;
+const TAG_LIST=['amber','genomes','eggs','dinosaurs','freight','breeding'];
+const VALID_TAGS=new Set(TAG_LIST);
+function normalizeTags(tags){
+  if(!Array.isArray(tags))return [];
+  return [...new Set(tags.filter(t=>typeof t==='string'&&VALID_TAGS.has(t)))].slice(0,6);
+}
+function validateTagsInput(tags){
+  if(!Array.isArray(tags)||tags.length>6||tags.some(t=>typeof t!=='string'||!VALID_TAGS.has(t)))
+    throw new LobbyError(400,'Invalid trade tags');
+  return [...new Set(tags)];
+}
 function saved(state){
   const v=state.liveIndustry;
-  return {fleet:Number.isSafeInteger(v?.fleet)&&v.fleet>=0?Math.min(maxFleet,v.fleet):0,advertise:v?.advertise===true};
+  return {
+    fleet:Number.isSafeInteger(v?.fleet)&&v.fleet>=0?Math.min(maxFleet,v.fleet):0,
+    advertise:v?.advertise===true,
+    buyingTags:normalizeTags(v?.buyingTags),
+    sellingTags:normalizeTags(v?.sellingTags),
+    profile:typeof v?.profile==='string'?v.profile.trim().slice(0,120):''
+  };
 }
 function view(z){
   const s=z.state,info=saved(s),counts={},facilities=[];
@@ -32,7 +49,7 @@ function command(z,input){
   const next=saved(z.state);
   if(input.type==='buyFreightVehicle'){
     const v=view(z);
-    if(v.counts.depots.online===0||next.fleet>=v.parking)return {ok:false,msg:'Build and connect a freight depot with a free vehicle bay.'};
+    if(v.counts.depots.online===0||next.fleet>=Math.min(maxFleet,2*v.counts.depots.online))return {ok:false,msg:'Build and connect a freight depot with a free vehicle bay.'};
     const payment=z.LiveTransfer.reserveEscrow(vehicleCost);
     if(!payment.ok)return payment;
     next.fleet++;
@@ -49,6 +66,15 @@ function command(z,input){
     if(typeof input.enabled!=='boolean')throw Error('Invalid advertising permission');
     if(input.enabled&&!view(z).canAdvertise)return {ok:false,msg:'Build and connect a trade office first.'};
     next.advertise=input.enabled;
+  }else if(input.type==='setTradeProfile'){
+    if(input.buyingTags!==undefined)next.buyingTags=validateTagsInput(input.buyingTags);
+    if(input.sellingTags!==undefined)next.sellingTags=validateTagsInput(input.sellingTags);
+    if(input.profile!==undefined){
+      if(typeof input.profile!=='string')throw new LobbyError(400,'Invalid trade profile');
+      const trimmed=input.profile.trim();
+      if(trimmed.length>120)throw new LobbyError(400,'Trade profile must be 120 characters or fewer');
+      next.profile=trimmed;
+    }
   }else throw Error('Invalid industry action');
   z.state.liveIndustry=next;
   return {ok:true};
@@ -69,18 +95,40 @@ function requireCarriage(info,row,active,balance){
   if(terms.reason)throw new LobbyError(409,terms.reason);
   return terms;
 }
+function advertisedServices(v){
+  const services=[];
+  if(v.capacity)services.push('Amber freight');
+  if(v.canCarryEgg)services.push('Egg freight');
+  if(v.canCarryDinosaur)services.push('Dinosaur freight');
+  if(v.counts.labs.online)services.push(v.facilities.some(f=>f.type==='research_lab'&&f.online&&f.commercial)?'Commercial genetics':'Genetics');
+  if(v.counts.hatcheries.online)services.push(v.facilities.some(f=>f.type==='hatchery'&&f.online&&f.commercial)?'Commercial breeding':'Breeding');
+  if(v.counts.coldStores.online)services.push('Amber storage');
+  return services;
+}
 function directory(w,actor,industryById){
   return [...w.parks].filter(([id])=>id!==actor).flatMap(([id,p])=>{
     const v=industryById.get(id);
     if(!v?.advertise||!v.canAdvertise)return [];
-    const services=[];
-    if(v.capacity)services.push('Amber freight');
-    if(v.canCarryEgg)services.push('Egg freight');
-    if(v.canCarryDinosaur)services.push('Dinosaur freight');
-    if(v.counts.labs.online)services.push(v.facilities.some(f=>f.type==='research_lab'&&f.online&&f.commercial)?'Commercial genetics':'Genetics');
-    if(v.counts.hatcheries.online)services.push(v.facilities.some(f=>f.type==='hatchery'&&f.online&&f.commercial)?'Commercial breeding':'Breeding');
-    if(v.counts.coldStores.online)services.push('Amber storage');
-    return [{id:location(w.id,id).id,name:p.name,services}];
+    return [{id:location(w.id,id).id,name:p.name,services:advertisedServices(v)}];
   });
 }
-module.exports={view,command,saved,operatingCost,carriageTerms,requireCarriage,directory};
+function businessDirectory(w,actor,industryById,reputationById){
+  return [...w.parks].filter(([id])=>id!==actor).flatMap(([id,p])=>{
+    const v=industryById.get(id);
+    if(!v?.advertise||!v.canAdvertise)return [];
+    const loc=location(w.id,id);
+    const rep=reputationById instanceof Map?(reputationById.get(id)??null):(reputationById?.[id]??null);
+    return [{
+      id:loc.id,
+      memberId:id,
+      name:p.name,
+      region:loc.region,
+      services:advertisedServices(v),
+      buyingTags:v.buyingTags||[],
+      sellingTags:v.sellingTags||[],
+      profile:v.profile||'',
+      reputation:rep
+    }];
+  });
+}
+module.exports={view,command,saved,operatingCost,carriageTerms,requireCarriage,directory,businessDirectory,TAG_LIST};

@@ -4,6 +4,7 @@ const vm=require('node:vm');
 const {createPark}=require('../server/live/park.cjs');
 const {createRuntime}=require('../server/live/runtime.cjs');
 const {terms}=require('../server/live/consortium.cjs');
+const {location}=require('../server/live/geography.cjs');
 const {simulationScripts,readScript}=require('./game-scripts.cjs');
 const gid='00000000-0000-0000-0000-000000000001';
 const pid='00000000-0000-0000-0000-000000000002';
@@ -68,7 +69,7 @@ test('Joint dig return places its actual amber in a durable shared pool rather t
   assert.deepEqual(state(createPark({save:z.Sim.save()})).liveExpeditionFinds[pid],JSON.parse(JSON.stringify(found)));
 });
 test('Runtime stages treasury launch and uses actual sample capacity, then restores authoritative checkpoints',async()=>{
-  const a=createPark({seed:17}),b=createPark({seed:18});
+  const a=createPark({seed:17,region:location('world',aid).region}),b=createPark({seed:18,region:location('world',bid).region});
   const row={id:'world',name:'Field world',revision:1,ticks:0,members:[
     {id:aid,name:'Dig team',checkpoint:JSON.parse(a.checkpoint())},
     {id:bid,name:'Lab',checkpoint:JSON.parse(b.checkpoint())}]};

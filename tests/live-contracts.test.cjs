@@ -3,17 +3,18 @@ const assert=require('node:assert/strict');
 const {createPark}=require('../server/live/park.cjs');
 const {createRuntime}=require('../server/live/runtime.cjs');
 const {stageContract}=require('../server/live/contracts.cjs');
+const {location}=require('../server/live/geography.cjs');
 const cid='00000000-0000-0000-0000-000000000001';
 const state=p=>JSON.parse(p.checkpoint()).s;
 const terms={type:'create',species:'dryosaurus',target:80,reward:250,minutes:60};
-function park(q,money) {
+function park(q,money,region) {
   const s=JSON.parse(createPark({seed:17}).checkpoint());
   s.s.research.genomes.dryosaurus=q;
   s.s.money=money;
-  return createPark({save:JSON.stringify(s)});
+  return createPark({save:JSON.stringify(s),region});
 }
 function setup() {
-  const a=park(40,500),b=park(85,100);
+  const a=park(40,500,location('world','a').region),b=park(85,100,location('world','b').region);
   const world={ticks:0,wallNow:Date.parse('2026-12-06T12:00:00Z'),parks:new Map([['a',{engine:a}],['b',{engine:b}]])};
   const contract={id:cid,customer_id:'a',provider_id:'b',species:'dryosaurus',
     target:80,reward:250,status:'claimed',deadline_at:'2026-12-06T13:00:00Z'};

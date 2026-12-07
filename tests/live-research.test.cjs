@@ -70,3 +70,27 @@ test('original engine research catalogue and commands persist in restored parks'
   assert.equal(restored.command({type:'researchFocus',species:null}).ok,true);
   assert.equal(restored.research().summary.focus,null);
 });
+test('explicit staffId cannot start a second extraction while busy or beyond labCapacity', () => {
+  const { createPark } = require('../server/live/park.cjs');
+  const base = createPark({seed:17});
+  const save = JSON.parse(base.checkpoint());
+  const firstSci = save.s.staff.find(s=>s.type==='scientist');
+  assert.ok(firstSci);
+  // Seed two more scientists so total (3) exceeds single-lab capacity (2).
+  const secondSci = {...structuredClone(firstSci), id: save.s.nextId++, name: 'Dr Two'};
+  const excessSci = {...structuredClone(firstSci), id: save.s.nextId++, name: 'Dr Excess'};
+  save.s.staff.push(secondSci, excessSci);
+  save.s.money = 100000;
+  const park = createPark({save:JSON.stringify(save)});
+  assert.equal(park.research().summary.capacity, 2);
+  assert.equal(park.research().summary.scientists, 3);
+  const samples = JSON.parse(park.checkpoint()).s.research.samples;
+  assert.ok(samples.length >= 3);
+  // Busy scientist cannot take a second extraction explicitly.
+  assert.equal(park.command({type:'researchExtract',sampleId:samples[0].id,staffId:firstSci.id}).ok,true);
+  assert.equal(park.command({type:'researchExtract',sampleId:samples[1].id,staffId:firstSci.id}).ok,false);
+  // Scientist beyond labCapacity() cannot be assigned explicitly.
+  assert.equal(park.command({type:'researchExtract',sampleId:samples[1].id,staffId:excessSci.id}).ok,false);
+  // Idle scientist within labCapacity() can still be assigned explicitly.
+  assert.equal(park.command({type:'researchExtract',sampleId:samples[2].id,staffId:secondSci.id}).ok,true);
+});
