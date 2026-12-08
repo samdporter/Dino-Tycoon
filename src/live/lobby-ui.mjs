@@ -150,6 +150,41 @@ const hqTabs = createHqTabs({
   onTabChange: loadActivePanel
 });
 
+// The HQ guide is optional and never invokes a gameplay command.
+const guide = $('hq-guide');
+const guideSummary = guide.querySelector(':scope > summary');
+const guidePreference = 'dino-live:hq-guide:v1';
+try {
+  if (localStorage.getItem(guidePreference) === 'closed') guide.open = false;
+} catch { /* Storage may be unavailable in private browsing. */ }
+guide.addEventListener('toggle', () => {
+  try {
+    localStorage.setItem(guidePreference, guide.open ? 'open' : 'closed');
+  } catch { /* The guide remains usable without persistence. */ }
+});
+$('hq-guide-open').addEventListener('click', () => {
+  guide.open = true;
+  guideSummary.focus({ preventScroll: true });
+  guideSummary.scrollIntoView({ block: 'center' });
+});
+$('hq-guide-close').addEventListener('click', () => {
+  guide.open = false;
+  guideSummary.focus();
+});
+guide.addEventListener('click', event => {
+  const button = event.target.closest('button[data-guide-panel]');
+  if (!button || !activeWorld) return;
+  const panelId = button.dataset.guidePanel;
+  if (!$(panelId)) return;
+  guide.open = false;
+  const panel = hqTabs.focusPanel(panelId);
+  if (panel) {
+    const heading = panel.querySelector('h3') || panel;
+    heading.tabIndex = -1;
+    heading.focus({ preventScroll: true });
+  }
+});
+
 const procurementPanel = createProcurementPanel({
   root: $('procurement-panel'),
   getWorld: () => activeWorld,
