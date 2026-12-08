@@ -153,16 +153,19 @@ const hqTabs = createHqTabs({
 // The HQ guide is optional and never invokes a gameplay command.
 const guide = $('hq-guide');
 const guideSummary = guide.querySelector(':scope > summary');
+const guideLauncher = $('hq-guide-open');
 const guidePreference = 'dino-live:hq-guide:v1';
 try {
   if (localStorage.getItem(guidePreference) === 'closed') guide.open = false;
 } catch { /* Storage may be unavailable in private browsing. */ }
+guideLauncher.setAttribute('aria-expanded', String(guide.open));
 guide.addEventListener('toggle', () => {
+  guideLauncher.setAttribute('aria-expanded', String(guide.open));
   try {
     localStorage.setItem(guidePreference, guide.open ? 'open' : 'closed');
   } catch { /* The guide remains usable without persistence. */ }
 });
-$('hq-guide-open').addEventListener('click', () => {
+guideLauncher.addEventListener('click', () => {
   guide.open = true;
   guideSummary.focus({ preventScroll: true });
   guideSummary.scrollIntoView({ block: 'center' });
@@ -197,6 +200,8 @@ const procurementPanel = createProcurementPanel({
 
 function loadActivePanel() {
   if (!activeWorld) return;
+  // Selecting a room directly is also a way to leave the introduction.
+  guide.open = false;
   if (busy) {
     panelLoadQueued = true;
     return;
