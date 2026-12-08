@@ -1524,6 +1524,8 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
         return route.fulfill(status=200, headers=headers, json=data)
 
     def mock_auth(route):
+        if route.request.method == "OPTIONS":
+            return reply(route, {})
         if "/auth/v1/token" in route.request.url:
             email = route.request.post_data_json["email"]
             user_id = "player-1" if email == "player@example.com" else "player-2"
