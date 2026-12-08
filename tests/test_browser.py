@@ -1524,8 +1524,12 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
         return route.fulfill(status=200, headers=headers, json=data)
 
     def mock_auth(route):
+        if route.request.method == "OPTIONS":
+            return reply(route, {})
         if "/auth/v1/token" in route.request.url:
-            return reply(route, {"access_token": "test-token", "user": {"email": "player@example.com"}})
+            email = route.request.post_data_json["email"]
+            user_id = "player-1" if email == "player@example.com" else "player-2"
+            return reply(route, {"access_token": "test-token", "user": {"id": user_id, "email": email}})
         return reply(route, [{"id": world_id, "name": "World", "parkName": "My park", "maxPlayers": 8}])
 
     def mock_sim(route):
@@ -1589,6 +1593,11 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
             "members": ["My park", "Other park"],
             "ownPark": own_park,
             "catalog": {},
+            "research": {
+                "summary": {"labOnline": False, "freeScientists": 0, "scientists": 0,
+                            "samples": 0, "sampleCap": 10, "funding": 0},
+                "sites": [], "species": [], "equipment": [], "traits": [],
+            },
             "industry": {"fleet": 4, "facilities": [], "counts": {
                 "labs": {"online": 0}, "hatcheries": {"online": 0}, "coldStores": {"online": 0}
             }},
@@ -1610,7 +1619,7 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
         guide.get_by_role("button", name="Open the laboratory", exact=True).click()
         assert page.locator("#research-panel").is_visible()
         assert not guide.evaluate("(el) => el.open")
-        page.wait_for_function("localStorage.getItem('dino-live:hq-guide:v1') === 'closed'")
+        page.wait_for_function("localStorage.getItem('dino-live:hq-guide:v2:player-1') === 'closed'")
         assert page.locator("#research-panel h3").evaluate("(el) => el === document.activeElement")
         page.locator("#hq-guide-open").click()
         assert guide.evaluate("(el) => el.open")
@@ -1660,6 +1669,22 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
         page.wait_for_function("!document.body.classList.contains('in-park')")
         assert page.locator("#live-game-root").is_hidden()
         assert page.locator("#park").is_visible()
+
+        # A returning account keeps its dismissal; a new account in the same
+        # browser starts with the guide open, regardless of legacy preferences.
+        page.evaluate("localStorage.setItem('dino-live:hq-guide:v1', 'closed')")
+        for email, should_open in (("new@example.com", True), ("player@example.com", False)):
+            page.get_by_role("button", name="Worlds").click()
+            page.get_by_role("button", name="Sign out").click()
+            page.get_by_label("Email").fill(email)
+            page.get_by_label("Password").fill("test-password")
+            page.get_by_role("button", name="Sign in", exact=True).click()
+            page.get_by_role("button", name="Company HQ").click()
+            page.locator("#park").wait_for()
+            assert guide.evaluate("(el) => el.open") == should_open
+            expect(page.locator("#hq-guide-open")).to_have_attribute(
+                "aria-expanded", str(should_open).lower()
+            )
         assert not errors, errors
     finally:
         context.close()
