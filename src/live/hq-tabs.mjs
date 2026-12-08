@@ -9,8 +9,9 @@ export const HQ_TABS = Object.freeze([
     id: 'market',
     label: 'Market & Exchange',
     paneId: 'hq-pane-market',
-    defaultSub: 'exchange',
+    defaultSub: 'procurement',
     subTabs: {
+      procurement: 'procurement-panel',
       exchange: 'exchange-panel',
       marketplace: 'marketplace-panel',
       commerce: 'commerce-panel'
@@ -74,7 +75,7 @@ for (const tab of HQ_TABS) {
 
 let activeTab = 'world';
 const activeSubs = {
-  market: 'exchange',
+  market: 'procurement',
   logistics: 'premises',
   science: 'research',
   finance: 'economy'
@@ -221,7 +222,7 @@ export function setBadge(tabId, count) {
 }
 
 export function resetHqTabs() {
-  activeSubs.market = 'exchange';
+  activeSubs.market = 'procurement';
   activeSubs.logistics = 'premises';
   activeSubs.science = 'research';
   activeSubs.finance = 'economy';

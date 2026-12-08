@@ -1,4 +1,4 @@
-const { randomInt, createHash } = require('node:crypto');
+const { randomInt, createHash, randomUUID } = require('node:crypto');
 const { createPark } = require('./park.cjs');
 const { LobbyError } = require('./lobby.cjs');
 const { stageDinosaurSale, stageAmberSale, stageGenomeSale, stageEggSale, stageStudSale } = require('./trade.cjs');
@@ -53,6 +53,7 @@ const {
   productionView
 } = require('./production.cjs');
 const { summarizeEconomy } = require('./economy-ledger.cjs');
+const procurement = require('./procurement.cjs');
 const { describeLivePacing } = require('./pacing.cjs');
 const {
   espionageSummary,
@@ -268,6 +269,31 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
       pacing: describeLivePacing(region),
       espionageSummary: espionageSummary(ownPark, w.economicNow || Date.now()),
       ownPark };
+  }
+  async function getBoard(w, actor) {
+    const park = w.parks.get(actor).engine;
+    const checkpoint = JSON.parse(park.checkpoint());
+    const [offers, proposals, activeLocks] = await Promise.all([
+      store.listOffers ? store.listOffers(w.id) : [],
+      store.listProposals ? store.listProposals(w.id, actor) : [],
+      store.listActiveAmberLocks ? store.listActiveAmberLocks(w.id, actor) : []
+    ]);
+    const locked = new Set(activeLocks.map(Number));
+    for (const item of offers) {
+      if (item.seller_id === actor && item.asset_kind === 'amber' && (!item.status || item.status === 'open')) locked.add(Number(item.animal_id));
+    }
+    for (const item of proposals) {
+      if (item.seller_id === actor && ['open', 'pending'].includes(item.status)) {
+        for (const sampleId of item.reserved_sample_ids || []) locked.add(Number(sampleId));
+      }
+    }
+    return procurement.buildBoard({
+      state: checkpoint.s?.liveProcurement,
+      samples: checkpoint.s?.research?.samples || [],
+      sites: park.research().sites,
+      now: w.economicNow,
+      lockedIds: [...locked]
+    });
   }
   async function pulse() {
     if (pulsing) return;
@@ -811,6 +837,76 @@ function createRuntime({ store, makePark = createPark, now = () => performance.n
           ...book,
           mySamples: availableAmberSamples(w, actor, sellOffers, proposals)
         };
+      });
+    },
+    async procurement(token, id) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => getBoard(await open(id, actor), actor));
+    },
+    async procurementCommand(token, id, input) {
+      const actor = await store.authenticate(token);
+      return serial(id, async () => {
+        if (!input || typeof input !== 'object' || Array.isArray(input) || input.type !== 'fill' ||
+            typeof input.offerId !== 'string' || input.offerId.length > 64) {
+          throw new LobbyError(400, 'Invalid procurement action');
+        }
+        const w = await open(id, actor);
+        const park = w.parks.get(actor).engine;
+        const checkpoint = JSON.parse(park.checkpoint());
+        const prior = checkpoint.s?.liveProcurement;
+        const repeated = prior?.receipts?.find(receipt => receipt.offerId === input.offerId);
+        if (repeated) {
+          const requested = Array.isArray(input.sampleIds) ? [...input.sampleIds].sort((a, b) => a - b) : [];
+          const settled = [...repeated.sampleIds].sort((a, b) => a - b);
+          if (requested.length !== settled.length || requested.some((sampleId, index) => sampleId !== settled[index])) {
+            throw new LobbyError(409, 'This procurement offer was already settled with different samples. Refresh the desk.');
+          }
+          return { receipt: repeated, board: await getBoard(w, actor) };
+        }
+        const currentBoard = await getBoard(w, actor);
+        const selected = procurement.validateSelection(currentBoard, input.offerId, input.sampleIds);
+        if (!selected) throw new LobbyError(409, 'Offer or selected amber is no longer available. Refresh the desk.');
+        // Persist any pending world ticks first so this operation starts from a fresh CAS revision.
+        await save(w);
+        const payoutTotal = selected.reduce((sum, sample) => sum + sample.payout, 0);
+        const stagedSave = JSON.parse(park.checkpoint());
+        const cycle = procurement.cycleAt(w.economicNow);
+        const previous = stagedSave.s.liveProcurement;
+        const sameCycle = previous?.dayKey === cycle.dayKey;
+        const receipt = {
+          id: randomUUID(), offerId: input.offerId,
+          title: currentBoard.offers.find(offer => offer.id === input.offerId).title,
+          sampleIds: selected.map(sample => sample.id),
+          samples: selected.map(({ id: sampleId, site, grade }) => ({ id: sampleId, site, grade })),
+          payout: payoutTotal, completedAt: currentBoard.serverNow
+        };
+        const state = {
+          dayKey: cycle.dayKey,
+          samplesSold: (sameCycle ? previous.samplesSold : 0) + selected.length,
+          receipts: [...(Array.isArray(previous?.receipts) ? previous.receipts : []), receipt].slice(-procurement.RECEIPT_LIMIT)
+        };
+        stagedSave.s ||= {};
+        stagedSave.s.liveProcurement = state;
+        const stagedPark = makePark({ save: JSON.stringify(stagedSave) });
+        for (const sample of selected) {
+          const released = stagedPark.releaseAmber(sample.id, sample.payout);
+          if (!released?.ok) throw new LobbyError(409, 'Amber changed before settlement. Refresh the desk.');
+        }
+        const parks = buildParksMap(w, new Map([[actor, stagedPark]]));
+        try {
+          if (!await store.commitWorld(id, w.revision, w.ticks, parks)) {
+            throw new LobbyError(409, 'Procurement changed. Refresh the desk.');
+          }
+          w.revision++;
+          w.lastSaved = now();
+          w.dirty = false;
+          worlds.delete(id);
+          const updated = await open(id, actor);
+          return { receipt, board: await getBoard(updated, actor) };
+        } catch (error) {
+          worlds.delete(id);
+          throw error;
+        }
       });
     },
     async exchangeCommand(token, id, input) {

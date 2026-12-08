@@ -201,10 +201,39 @@
 
         <div id="hq-pane-market" class="hq-pane" role="tabpanel" data-hq-pane="market" hidden>
           <div class="hq-subtabs" role="tablist" aria-label="Market &amp; Exchange views">
-            <button type="button" class="hq-subtab is-active" role="tab" aria-selected="true" data-hq-subtab="exchange">Exchange</button>
-            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="marketplace">Marketplace</button>
-            <button type="button" class="hq-subtab" role="tab" aria-selected="false" data-hq-subtab="commerce">Proposals &amp; Supply</button>
+            <button type="button" class="hq-subtab is-active" role="tab" aria-selected="true" aria-controls="procurement-panel" data-hq-subtab="procurement">Commercial Desk</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" aria-controls="exchange-panel" data-hq-subtab="exchange">Exchange</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" aria-controls="marketplace-panel" data-hq-subtab="marketplace">Marketplace</button>
+            <button type="button" class="hq-subtab" role="tab" aria-selected="false" aria-controls="commerce-panel" data-hq-subtab="commerce">Proposals &amp; Supply</button>
           </div>
+
+          <section id="procurement-panel" class="hq-card market-section is-sub-active" data-hq-subpane="procurement" aria-labelledby="procurement-title">
+            <div class="hq-card-head">
+              <div>
+                <span class="hq-room-tag">AMBER PROCUREMENT</span>
+                <h3 id="procurement-title">Commercial Desk</h3>
+              </div>
+              <button type="button" id="refresh-procurement" class="secondary">Refresh opportunities</button>
+            </div>
+            <p class="notice">Compare current buyer requests for amber, choose eligible samples from your park, and review the payout and delivery terms before confirming.</p>
+            <p id="procurement-status" role="status" aria-live="polite">Loading current procurement opportunities…</p>
+            <ul id="procurement-offers" aria-label="Amber procurement opportunities"></ul>
+            <section id="procurement-detail" class="procurement-detail" aria-labelledby="procurement-detail-title" hidden>
+              <h4 id="procurement-detail-title">Choose samples for this offer</h4>
+              <p id="procurement-terms"></p>
+              <fieldset id="procurement-sample-fieldset" disabled>
+                <legend>Available amber samples</legend>
+                <div id="procurement-inventory"></div>
+              </fieldset>
+              <p id="procurement-preview" class="notice" aria-live="polite"></p>
+              <button type="button" id="procurement-confirm" disabled>Confirm amber sale</button>
+            </section>
+            <p id="procurement-receipt" role="status" aria-live="polite"></p>
+            <div id="procurement-next-steps" class="actions" hidden>
+              <button type="button" class="secondary" id="procurement-to-exchange">Open player exchange</button>
+              <button type="button" class="secondary" id="procurement-to-shipments">Track shipments</button>
+            </div>
+          </section>
 
           <section id="exchange-panel" class="hq-card market-section is-sub-active" data-hq-subpane="exchange">
             <div class="hq-card-head">

@@ -1617,7 +1617,7 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
             page.locator("#refresh-park").click()
         expect(page.locator("#refresh-park")).to_have_attribute("aria-busy", "true")
         _live_open_hq_tab(page, "market")
-        assert page.locator("#exchange-panel").is_visible()
+        assert page.locator("#procurement-panel").is_visible()
         assert page.locator("#enter-park").is_enabled()
         assert page.locator("#refresh-park").is_disabled()
         pending["hold_refresh"] = False
@@ -2620,6 +2620,65 @@ def test_dino_live_exchange_panel(browser):
             {"type": "fillOrder", "orderId": "po-open-other", "sampleIds": [101], "unitPrice": 120},
             {"type": "cancelOrder", "orderId": "po-mine"},
         ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_commercial_desk_sale_and_exchange_route(browser):
+    context = browser.new_context(viewport={"width": 900, "height": 850})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda e: errors.append(str(e)))
+    try:
+        page.goto(BASE + "live.html")
+        page.evaluate("""async () => {
+            const { createProcurementPanel } = await import('./src/live/procurement-ui.mjs');
+            window.confirmedTrade = '';
+            window.procurementCalls = [];
+            window.navigatedPanels = [];
+            const board = {
+                serverNow: '2026-12-07T12:00:00.000Z',
+                cycle: { startsAt: '2026-12-07T12:00:00.000Z', expiresAt: '2026-12-08T12:00:00.000Z', sampleLimit: 2, samplesSold: 0 },
+                offers: [{ id: 'quick', slot: 'quick', title: 'Starter buyer', buyer: 'Amber Exchange',
+                    description: 'One sample, immediate payment.', requiredSamples: 1, minimumGrade: 1,
+                    allowDegraded: false, available: true, remaining: 1, eligibleSampleIds: [501],
+                    quotes: [{ sampleId: 501, site: 'morrison', grade: 1, payout: 480 }] }],
+                inventory: [{ id: 501, site: 'morrison', grade: 1, day: 1, degraded: false, reserved: false }],
+                receipts: []
+            };
+            const receipt = { id: 'receipt-1', offerId: 'quick', title: 'Starter buyer', sampleIds: [501],
+                payout: 480, completedAt: '2026-12-07T12:01:00.000Z' };
+            const panel = createProcurementPanel({
+                root: document.querySelector('#park'), getWorld: () => 'world',
+                api: {
+                    procurement: async () => structuredClone(board),
+                    procurementCommand: async (_world, command) => {
+                        window.procurementCalls.push(command);
+                        return { receipt, board: { ...structuredClone(board), cycle: { ...board.cycle, samplesSold: 1 }, receipts: [receipt], inventory: [] } };
+                    },
+                    snapshot: async () => ({ ownPark: { s: { money: 5480 } } })
+                }, applySnapshot: () => {}, run: fn => fn(), confirm: async message => {
+                    window.confirmedTrade = message;
+                    return true;
+                }, onNavigate: id => window.navigatedPanels.push(id)
+            });
+            document.querySelector('#park').hidden = false;
+            await panel.refresh();
+        }""")
+
+        _live_open_hq_tab(page, "market")
+        panel = page.locator("#procurement-panel")
+        panel.get_by_role("button", name="Review this offer").click()
+        panel.get_by_label("Sample #501 · Morrison Formation · Grade 1 · £480 net").check()
+        panel.get_by_role("button", name="Confirm amber sale").click()
+        page.wait_for_function("window.procurementCalls.length === 1")
+        assert page.evaluate("window.procurementCalls") == [{"type": "fill", "offerId": "quick", "sampleIds": [501]}]
+        assert "£480 net" in page.evaluate("window.confirmedTrade")
+        assert "daily sample units" in page.evaluate("window.confirmedTrade")
+        panel.locator("#procurement-receipt").get_by_text("£480 net credited", exact=False).wait_for()
+        panel.get_by_role("button", name="Open player Exchange").click()
+        assert page.evaluate("window.navigatedPanels") == ["exchange-panel"]
         assert not errors, errors
     finally:
         context.close()

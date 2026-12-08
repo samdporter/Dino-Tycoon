@@ -13,6 +13,7 @@ import { createShipmentPanel } from './shipments-ui.mjs';
 import { createVisitPanel } from './visits-ui.mjs';
 import { createIndustryPanel } from './industry-ui.mjs';
 import { createExchangePanel } from './exchange-ui.mjs';
+import { createProcurementPanel } from './procurement-ui.mjs';
 import { createSupplyAgreementsPanel } from './supply-agreements-ui.mjs';
 import { createCommercialActivityPanel } from './commercial-activity-ui.mjs';
 import { createWarehousesPanel } from './warehouses-ui.mjs';
@@ -126,6 +127,7 @@ const espionagePanel = createEspionageUi({
 });
 
 const TAB_LOADERS = {
+  'procurement-panel': () => procurementPanel.refresh(),
   'exchange-panel': () => exchangePanel.refresh(),
   'marketplace-panel': () => refreshMarket(),
   'commerce-panel': () => commercePanel.refresh(),
@@ -146,6 +148,16 @@ const TAB_LOADERS = {
 
 const hqTabs = createHqTabs({
   onTabChange: loadActivePanel
+});
+
+const procurementPanel = createProcurementPanel({
+  root: $('procurement-panel'),
+  getWorld: () => activeWorld,
+  api,
+  applySnapshot,
+  run,
+  confirm: confirmAction,
+  onNavigate: panelId => hqTabs.focusPanel(panelId)
 });
 
 function loadActivePanel() {
@@ -444,6 +456,7 @@ function leavePark() {
   productionPanel.update(null);
   espionagePanel.clear();
   espionagePanel.update(null);
+  procurementPanel.clear();
   saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();

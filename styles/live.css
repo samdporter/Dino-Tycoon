@@ -378,6 +378,33 @@ body:not(.in-park) #sfRide { display: none !important; }
 #live-shell .hq-invitation p { margin: 4px 0 0; color: var(--hq-ink-muted); font-size: .9rem; }
 #live-shell .hq-invitation label { margin: 0; }
 
+#procurement-offers {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 0;
+  list-style: none;
+}
+#procurement-offers > li {
+  padding: 14px;
+  border: 1.5px solid #c5a874;
+  border-radius: 12px;
+  background: #fff9ea;
+}
+#procurement-offers > li .procurement-offer-head,
+#procurement-inventory label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+#procurement-offers > li .procurement-offer-head { justify-content: space-between; flex-wrap: wrap; }
+#procurement-detail { margin-top: 16px; padding: 16px; border: 1.5px solid #c5a874; border-radius: 12px; background: #fff9ea; }
+#procurement-detail fieldset { margin: 12px 0; padding: 12px; border: 1px solid #c5a874; border-radius: 10px; }
+#procurement-inventory { display: grid; gap: 8px; }
+#procurement-inventory label { min-height: 40px; margin: 0; }
+#procurement-preview { margin: 12px 0; }
+#procurement-next-steps { margin-top: 14px; }
+
 /* Shared Tactile Controls inside #live-shell */
 #live-shell form {
   display: grid;
@@ -1621,6 +1648,8 @@ body:not(.in-park) #sfRide { display: none !important; }
 @media (max-width: 640px) {
   .hq-cmd-bar { padding: 10px 14px; }
   #live-shell .hq-invitation { grid-template-columns: 1fr; margin: 10px; }
+  #procurement-detail { padding: 12px; }
+  #procurement-offers > li .procurement-offer-head { align-items: flex-start; }
   .hq-cmd-actions { width: 100%; justify-content: space-between; }
   #live-shell .enter-park-btn { flex: 1 1 100%; }
   .hq-tabs {

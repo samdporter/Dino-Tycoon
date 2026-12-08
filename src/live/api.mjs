@@ -68,6 +68,8 @@ export function createApi(config, fetchImpl = fetch, onMutation = () => {}) {
     marketCommand: (id, body) => simulation(id, '/market', { method: 'POST', body }),
     exchange: id => simulation(id, '/exchange'),
     exchangeCommand: (id, body) => simulation(id, '/exchange', { method: 'POST', body }),
+    procurement: id => simulation(id, '/procurement'),
+    procurementCommand: (id, body) => simulation(id, '/procurement', { method: 'POST', body }),
     proposals: id => simulation(id, '/proposals'),
     proposalCommand: (id, body) => simulation(id, '/proposals', { method: 'POST', body }),
     supply: id => simulation(id, '/supply'),

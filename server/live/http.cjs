@@ -63,6 +63,8 @@ function createServer({ lobby, runtime, allowedOrigin }) {
     const companyRequest = runtime && companyRoute && ['GET','POST'].includes(method);
     const exchangeRoute = /^\/worlds\/([0-9a-f-]{36})\/exchange$/i.exec(route);
     const exchangeRequest = runtime && exchangeRoute && ['GET','POST'].includes(method);
+    const procurementRoute = /^\/worlds\/([0-9a-f-]{36})\/procurement$/i.exec(route);
+    const procurementRequest = runtime && procurementRoute && ['GET','POST'].includes(method);
     const proposalRoute = /^\/worlds\/([0-9a-f-]{36})\/proposals$/i.exec(route);
     const proposalRequest = runtime && proposalRoute && ['GET','POST'].includes(method);
     const supplyRoute = /^\/worlds\/([0-9a-f-]{36})\/supply$/i.exec(route);
@@ -77,7 +79,7 @@ function createServer({ lobby, runtime, allowedOrigin }) {
     const productionRequest = runtime && productionRoute && ['GET','POST'].includes(method);
     const espionageRoute = /^\/worlds\/([0-9a-f-]{36})\/espionage$/i.exec(route);
     const espionageRequest = runtime && espionageRoute && ['GET','POST'].includes(method);
-    if (!warehouseRequest && !freightRequest && !productionRequest && !espionageRequest && !exchangeRequest && !proposalRequest && !supplyRequest && !economyRequest && !visitRequest && !shipmentRequest && !companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
+    if (!warehouseRequest && !freightRequest && !productionRequest && !espionageRequest && !exchangeRequest && !procurementRequest && !proposalRequest && !supplyRequest && !economyRequest && !visitRequest && !shipmentRequest && !companyRequest && !parkRequest && !marketRequest && !contractRequest && !consortiumRequest && !patentRequest && !loanRequest && !((method === 'GET' && route === '/worlds') ||
           (method === 'POST' && ['/worlds', '/worlds/join'].includes(route)))) {
       return send(404, { error: 'Not found' });
     }
@@ -103,6 +105,10 @@ function createServer({ lobby, runtime, allowedOrigin }) {
       if (exchangeRequest) {
         if (method === 'GET') return send(200, await runtime.exchange(token, exchangeRoute[1]));
         return send(200, await runtime.exchangeCommand(token, exchangeRoute[1], await readBody(req)));
+      }
+      if (procurementRequest) {
+        if (method === 'GET') return send(200, await runtime.procurement(token, procurementRoute[1]));
+        return send(200, await runtime.procurementCommand(token, procurementRoute[1], await readBody(req)));
       }
       if (proposalRequest) {
         if (method === 'GET') return send(200, await runtime.proposals(token, proposalRoute[1]));
