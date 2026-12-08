@@ -171,21 +171,24 @@
             <p>HQ is where you run the business behind your park. Each player manages their own park in the same world. Buy, sell, research and work with other parks to earn money and grow. You decide what kind of business to run.</p>
             <p><strong>The basic loop:</strong> obtain amber or other assets → use them or sell them → collect deliveries and income → reinvest. World time continues while you are away. Check prices, fees and deadlines before committing money.</p>
             <h4>Your first three steps</h4>
-            <p>Try these in order, or explore at your own pace. Opening a desk does not spend money or start a job.</p>
+            <p>Try these in order, or explore at your own pace. Opening a desk does not spend money or start a job. Select How to play at any time to return here.</p>
             <ol class="hq-guide-steps">
               <li><strong>Find your place in the world.</strong><p>Look at nearby dig sites and other parks. Distance affects transport time and cost.</p><button type="button" class="secondary" data-guide-panel="geography-panel">Explore the world map</button></li>
               <li><strong>Get some amber.</strong><p>At the lab, use Buy amber or Send expedition. If you have a sample already, you can extract its DNA or keep it for sale.</p><button type="button" class="secondary" data-guide-panel="research-panel">Open the laboratory</button></li>
               <li><strong>Make your first trade.</strong><p>Compare buyer requests and available samples at the Commercial Desk. If no suitable offer exists, try listing a sample on the Marketplace or fulfilling an Exchange bid. Selling is optional.</p><button type="button" class="secondary" data-guide-panel="procurement-panel">Find buyers</button></li>
             </ol>
-            <h4>Choose what interests you</h4>
-            <div class="hq-guide-paths">
+            <details class="hq-guide-more">
+              <summary>Explore business specialisations</summary>
+              <div class="hq-guide-paths">
               <article><h5>Trader</h5><p>List assets such as amber, eggs and dinosaurs, or buy from another park. Agree regular deliveries once you can reliably supply them.</p><div class="actions"><button type="button" class="secondary" data-guide-panel="marketplace-panel">Marketplace</button><button type="button" class="secondary" data-guide-panel="commerce-panel">Supply agreements</button></div></article>
               <article><h5>Geneticist</h5><p>Extract DNA to improve genomes. Work with a research consortium, licence traits, or fulfil another player's research contract.</p><div class="actions"><button type="button" class="secondary" data-guide-panel="consortium-panel">Consortium</button><button type="button" class="secondary" data-guide-panel="patents-panel">Patents</button><button type="button" class="secondary" data-guide-panel="contracts-panel">Research contracts</button></div></article>
               <article><h5>Logistics operator</h5><p>Track incoming purchases or build facilities in your park and acquire vehicles to carry freight for others. Check the required facilities first.</p><div class="actions"><button type="button" class="secondary" data-guide-panel="shipments-panel">Shipments</button><button type="button" class="secondary" data-guide-panel="industry-panel">Premises &amp; fleet</button></div></article>
               <article><h5>Investor or company owner</h5><p>Review the economy, invest in companies or lend money to other parks. Learn the terms and repayment risks before using these advanced systems.</p><div class="actions"><button type="button" class="secondary" data-guide-panel="economy-panel">World economy</button><button type="button" class="secondary" data-guide-panel="companies-panel">Companies</button><button type="button" class="secondary" data-guide-panel="loans-panel">Lending</button></div></article>
             </div>
-            <h4>Useful things to know</h4>
-            <div class="hq-guide-reference">
+            </details>
+            <details class="hq-guide-more">
+              <summary>Frequently asked questions &amp; advanced mechanics</summary>
+              <div class="hq-guide-reference">
               <details><summary>What is amber, DNA and a genome?</summary><p>Amber is a tradable sample used for DNA extraction. A genome represents research progress for a species; you can build that progress through research. Samples and genome licences are different assets.</p></details>
               <details><summary>Which market should I use?</summary><p>Commercial Desk shows buyer requests; Exchange matches buy orders and amber offers; Marketplace lists individual assets for sale. Proposals &amp; Supply lets you arrange trades directly with other players. Compare the terms, including freight and fees.</p><button type="button" class="secondary" data-guide-panel="exchange-panel">Open the Exchange</button></details>
               <details><summary>Where is my purchase?</summary><p>Physical cargo travels in real time. Check Shipments for its status and collect it when available. Eggs and dinosaurs need a suitable enclosure tile selected before collection.</p><button type="button" class="secondary" data-guide-panel="shipments-panel">Track shipments</button></details>
@@ -193,6 +196,7 @@
               <details><summary>Can I visit or compete with other parks?</summary><p>World &amp; Visits shows other parks that allow visits. Covert Ops is an advanced competitive system; consider costs, risks and counter-intelligence before using it.</p><div class="actions"><button type="button" class="secondary" data-guide-panel="visits-panel">Park directory</button><button type="button" class="secondary" data-guide-panel="espionage-panel">Covert Ops</button></div></details>
               <details><summary>How do industry and production fit in?</summary><p>Premises and vehicles unlock services. Warehouses offer storage and custody, Carriers manages freight tariffs, and Reagents covers laboratory production. Check operational requirements before buying equipment.</p><div class="actions"><button type="button" class="secondary" data-guide-panel="warehouses-panel">Warehouses</button><button type="button" class="secondary" data-guide-panel="freight-panel">Carriers</button><button type="button" class="secondary" data-guide-panel="production-panel">Reagents</button></div></details>
             </div>
+            </details>
             <p class="hq-guide-footer">You can return to this guide at any time using <strong>How to play</strong> in the HQ header.</p>
             <button type="button" class="secondary" id="hq-guide-close">Close guide and explore HQ</button>
           </div>
@@ -469,6 +473,7 @@
                 <h3>Research laboratory</h3>
               </div>
             </div>
+            <p class="notice">Start by buying amber or sending an expedition to obtain samples. Extract DNA from a sample to advance a species genome; check the costs and available scientist capacity before starting.</p>
             <p id="research-summary"></p>
             <form id="research-form">
               <label>Action <select id="research-action">
