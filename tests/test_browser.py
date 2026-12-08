@@ -1603,6 +1603,23 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
         page.locator("#park").wait_for()
         assert page.evaluate("document.querySelector('#park')?.dataset.hqTab") == "world"
 
+        # The optional HQ introduction opens on first visit and links to real desks.
+        guide = page.locator("#hq-guide")
+        assert guide.evaluate("(el) => el.open")
+        assert not guide.locator(".hq-guide-more").first.evaluate("(el) => el.open")
+        guide.get_by_role("button", name="Open the laboratory", exact=True).click()
+        assert page.locator("#research-panel").is_visible()
+        assert not guide.evaluate("(el) => el.open")
+        page.wait_for_function("localStorage.getItem('dino-live:hq-guide:v1') === 'closed'")
+        assert page.locator("#research-panel h3").evaluate("(el) => el === document.activeElement")
+        page.locator("#hq-guide-open").click()
+        assert guide.evaluate("(el) => el.open")
+        guide.get_by_role("button", name="Close guide and explore HQ", exact=True).click()
+        assert not guide.evaluate("(el) => el.open")
+        assert guide.locator(":scope > summary").evaluate("(el) => el === document.activeElement")
+        page.locator('#hq-tabs [data-hq-tab="world"]').click()
+        assert page.locator("#geography-panel").is_visible()
+
         assert not page.locator("#status").evaluate("(el) => el.classList.contains('error')"), page.locator("#status").text_content()
         page.locator("#hq-attention").get_by_role("button", name="1 shipment ready to collect").click()
         assert page.locator("#shipments-panel").is_visible()

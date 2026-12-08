@@ -1664,3 +1664,69 @@ body:not(.in-park) #sfRide { display: none !important; }
   .hq-stage { width: calc(100% - 20px); }
   .hq-card, .expedition-card { padding: 16px; }
 }
+
+
+/* Optional HQ onboarding; independent of the park tutorial. */
+#hq-guide {
+  margin: 0 0 18px;
+  padding: 0 18px;
+  border: 1px solid #c9a76a;
+  border-radius: 14px;
+  background: #f8f0de;
+  color: #2a281e;
+  box-shadow: 0 4px 12px rgba(0,0,0,.25);
+}
+#hq-guide > summary {
+  padding: 14px 0;
+  cursor: pointer;
+  font-weight: 800;
+  font-size: 1.05rem;
+  color: #2a281e;
+}
+#hq-guide summary:focus-visible,
+#hq-guide button:focus-visible {
+  outline: 3px solid #166a65;
+  outline-offset: 3px;
+}
+.hq-guide-content { padding: 0 0 18px; }
+.hq-guide-content h3 { margin: 4px 0 8px; }
+.hq-guide-content h4 { margin: 20px 0 6px; }
+.hq-guide-content h5 { margin: 0 0 6px; font-size: 1rem; }
+.hq-guide-content p { margin: 6px 0 12px; line-height: 1.5; }
+.hq-guide-steps, .hq-guide-paths {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.hq-guide-steps { margin: 10px 0; padding: 0; list-style: none; counter-reset: guide-step; }
+.hq-guide-steps > li, .hq-guide-paths > article {
+  min-width: 0;
+  padding: 14px;
+  background: #fffaf0;
+  border: 1px solid #d8c7a5;
+  border-radius: 10px;
+}
+.hq-guide-steps > li { counter-increment: guide-step; }
+.hq-guide-steps > li::before {
+  content: counter(guide-step) ". ";
+  color: #78501c;
+  font-weight: 800;
+}
+.hq-guide-paths { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.hq-guide-reference details { border-top: 1px solid #d8c7a5; padding: 10px 0; }
+.hq-guide-reference summary { cursor: pointer; font-weight: 700; }
+#park #hq-guide button.secondary {
+  background: #fffaf0;
+  color: #342719;
+  border: 1px solid #957444;
+  box-shadow: none;
+  font-size: .9rem;
+  white-space: normal;
+  max-width: 100%;
+}
+#park #hq-guide button.secondary:hover { background: #f0dfbf; }
+.hq-guide-footer { color: #514735; }
+@media (max-width: 760px) {
+  .hq-guide-steps, .hq-guide-paths { grid-template-columns: minmax(0, 1fr); }
+  #hq-guide { padding: 0 12px; }
+}
