@@ -147,7 +147,11 @@ const TAB_LOADERS = {
 };
 
 const hqTabs = createHqTabs({
-  onTabChange: loadActivePanel
+  onTabChange: () => {
+    // Selecting a room directly is also a way to leave the introduction.
+    $('hq-guide').open = false;
+    loadActivePanel();
+  }
 });
 
 // The HQ guide is optional and never invokes a gameplay command.
@@ -200,8 +204,6 @@ const procurementPanel = createProcurementPanel({
 
 function loadActivePanel() {
   if (!activeWorld) return;
-  // Selecting a room directly is also a way to leave the introduction.
-  guide.open = false;
   if (busy) {
     panelLoadQueued = true;
     return;
