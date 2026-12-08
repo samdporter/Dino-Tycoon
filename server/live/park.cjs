@@ -30,6 +30,7 @@ function createPark({ seed, save, identity, region } = {}) {
   } else {
     if (!Number.isInteger(seed) || seed < 1 || seed > 0x7fffffff) throw new Error('Invalid seed');
     z.Sim.newGame({ seed });
+    z.Sim.setOpen(false);
   }
   // World time is controlled by the server, not the player's saved speed.
   z.state.speed = 1;

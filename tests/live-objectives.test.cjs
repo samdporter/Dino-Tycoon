@@ -4,10 +4,10 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 
-function controller({ buildings = [], connectedIds = [], connectedTiles } = {}) {
+function controller({ buildings = [], connectedIds = [], connectedTiles, eggEnclosure } = {}) {
   const Z = {
     DATA: { buildings },
-    Sim: { objectReport: id => ({ connected: connectedIds.includes(id) }) }
+    Sim: { objectReport: id => ({ connected: connectedIds.includes(id) }), enclosureAt: () => eggEnclosure || null }
   };
   if (connectedTiles) Z.monoCtx = { isParkConnected: tile => connectedTiles.includes(tile) };
   const ctx = vm.createContext({ window: { Z, localStorage: { getItem() {}, setItem() {}, removeItem() {} } }, document: {} });
@@ -66,6 +66,31 @@ test('view milestone rejects enclosure viewing paths disconnected from the gate 
   assert.equal(connected.buildGoals(state).main[2].done, true);
 });
 
+test('incubation routes to Paths only when its enclosure lacks a connected viewing tile', () => {
+  const state = {
+    open: true, enclosures: [{ id: 3, animals: [], viewTiles: [] }], animals: [], objects: [],
+    research: { eggs: [{ id: 7, species: 'dryosaurus', t: 11.2, total: 20, i: 2, j: 4 }] },
+    stats: { guestsTotal: 0 }, finance: { today: { tickets: 99 }, history: [] }
+  };
+  const noPath = controller({ eggEnclosure: state.enclosures[0], connectedTiles: [] });
+  let goals = noPath.buildGoals(state, { open: false, tickets: 0 });
+  assert.equal(goals.main.length, 4, 'incubation does not add an extra opening milestone');
+  assert.equal(goals.main[1].action, 'paths');
+  assert.match(goals.main[1].detail, /connect it to the gate route/);
+  assert.match(goals.main[1].detail, /gate route/);
+  const connected = controller({ eggEnclosure: { ...state.enclosures[0], viewTiles: [23] }, connectedTiles: [23] });
+  goals = connected.buildGoals(state, { open: true, tickets: 18 });
+  assert.equal(goals.main[1].action, null, 'do not keep directing the player to rebuild a connected path');
+  assert.match(goals.main[1].detail, /12 game hours left/);
+  assert.equal(goals.main.at(-1).done, false, 'tickets alone do not replace confirmed visitors');
+  assert.equal(goals.main.at(-1).detail, 'Ticket income has been recorded.');
+  assert.match(connected.buildGoals(state, { open: false, tickets: 0 }).main.at(-1).detail, /awaiting server confirmation/);
+  state.research.eggs[0].waiting = true;
+  goals = noPath.buildGoals(state, { open: true, tickets: 0 });
+  assert.match(goals.main[1].detail, /retries automatically/);
+  assert.doesNotMatch(goals.main[1].detail, /Open Hatch|start another egg/i);
+});
+
 test('Live loads the objective panel separately from the visitor renderer', () => {
   const html = fs.readFileSync(path.join(__dirname, '../live.html'), 'utf8');
   assert.match(html, /styles\/live-objectives\.css/);
@@ -81,6 +106,7 @@ test('panel mounts and leaves with the Live park and stores hide preference per 
     removeChild(child) { this.children = this.children.filter(x => x !== child); child.parentNode = null; }
     replaceChildren(...children) { this.children = []; children.forEach(x => this.appendChild(x)); }
     setAttribute(key, value) { this.attrs[key] = String(value); }
+    getAttribute(key) { return this.attrs[key] || null; }
     addEventListener(name, fn) { this.handlers[name] = fn; }
     focus() { this.doc.activeElement = this; }
     contains(target) { return this === target || this.children.some(child => child.contains && child.contains(target)); }
@@ -91,7 +117,8 @@ test('panel mounts and leaves with the Live park and stores hide preference per 
   const doc = { activeElement: null }, root = new Node(doc), values = new Map();
   const Z = {
     LIVE_MODE: true,
-    state: { liveIdentity: 'park-a', enclosures: [], animals: [], objects: [], stats: {}, finance: {} },
+    state: { liveIdentity: 'park-a', enclosures: [], animals: [], objects: [], research: { eggs: [{ id: 8, species: 'dryosaurus', i: 2, j: 3, t: 12 }] }, stats: {}, finance: {} },
+    Sim: { enclosureAt: () => ({ viewTiles: [23] }) }, monoCtx: { isParkConnected: () => true },
     LiveBridge: { enterPark() { this.entered = true; }, leavePark() { this.left = true; } }
   };
   const document = Object.assign(doc, { createElement: () => new Node(doc), getElementById: id => id === 'live-game-root' ? root : null });
@@ -105,8 +132,13 @@ test('panel mounts and leaves with the Live park and stores hide preference per 
   assert.equal(root.children.length, 2);
   const panel = root.children[0], hide = panel.children[0].children[1];
   const firstRow = panel.children[2].children[0];
+  const firstAction = firstRow.children[2];
+  firstAction.focus(); panel.scrollTop = 73;
+  Z.state.research.eggs[0].t = 8;
   Z.LiveObjectives.update();
   assert.equal(panel.children[2].children[0], firstRow, 'unchanged progress does not rebuild or re-announce the panel');
+  assert.equal(doc.activeElement, firstAction, 'dynamic incubation text leaves the focused control in place');
+  assert.equal(panel.scrollTop, 73, 'dynamic text leaves the panel scroll position in place');
   hide.handlers.click();
   assert.equal(values.get('dino-live-objectives:hidden:park-a'), '1');
   assert.equal(panel.hidden, true);
@@ -122,5 +154,21 @@ test('panel mounts and leaves with the Live park and stores hide preference per 
   assert.equal(root.children.length, 2, 're-entry mounts a fresh panel for the same park');
   assert.equal(root.children[0].hidden, true, 'the per-park hidden preference is restored on re-entry');
   assert.equal(root.children[1].hidden, false);
+  Z.LiveBridge.leavePark();
+
+  Z.state = {
+    liveIdentity: 'established-park',
+    open: true,
+    enclosures: [{ id: 1, animals: [5], viewTiles: [23] }],
+    animals: [{ id: 5, name: 'Fern', species: 'dryosaurus' }],
+    stats: { guestsTotal: 2 },
+    finance: { today: { tickets: 12 } }
+  };
+  Z.LiveBridge.enterPark();
+  const completedGuide = root.children[0], completedLauncher = root.children[1];
+  assert.equal(completedGuide.hidden, true, 'the guide starts collapsed on a completed park');
+  completedLauncher.handlers.click();
+  assert.equal(completedGuide.hidden, false, 'the launcher opens the completed park guide');
+  assert.equal(doc.activeElement, completedGuide._closeButton);
   Z.LiveBridge.leavePark();
 });

@@ -1448,13 +1448,23 @@ def test_dino_live_lobby(browser):
         if req.method == "OPTIONS":
             return reply(route, {})
         world_id = req.url.split("/worlds/")[-1].split("/")[0]
+        opening = req.url.endswith("/park/command")
+        if opening:
+            assert req.post_data_json == {"type": "setOpen", "open": True}
+        if world_id == "1":
+            own_park = snapshot_holder["opened"] if opening else snapshot_holder["opening"]
+            if opening:
+                snapshot_holder["opening"] = snapshot_holder["opened"]
+        else:
+            own_park = snapshot_holder["own_park"]
         return reply(route, {
             "worldId": world_id,
             "name": "Test world",
             "parkName": "First park" if world_id == "1" else "Second park",
             "ticks": 0,
             "members": ["First park" if world_id == "1" else "Second park"],
-            "ownPark": json.loads(json.dumps(snapshot_holder["own_park"])),
+            "ownPark": own_park,
+            **({"result": {"ok": True}} if opening else {}),
             "catalog": {},
             "industry": {"fleet": 0, "facilities": [], "counts": {
                 "labs": {"online": 0}, "hatcheries": {"online": 0}, "coldStores": {"online": 0}
@@ -1469,6 +1479,28 @@ def test_dino_live_lobby(browser):
         page.goto(BASE + "live.html")
         page.wait_for_function("window.Z && Z.Sim && Z.LiveBridge")
         snapshot_holder["own_park"] = page.evaluate("() => { Z.Sim.newGame({seed: 17}); return JSON.parse(Z.Sim.save()); }")
+        snapshot_holder.update(json.loads(subprocess.check_output(["node", "-e", """
+            const assert = require('node:assert/strict');
+            const { createPark } = require('./server/live/park.cjs');
+            const park = createPark({ seed: 17, identity: 'first-park' });
+            const fences = [];
+            for (let i = 29; i < 33; i++) {
+              for (const j of [46, 50]) fences.push({ type: 'placeFence', fence: 'chainlink', edge: { axis: 'x', i, j } });
+            }
+            for (let j = 46; j < 50; j++) {
+              for (const i of [29, 33]) fences.push({ type: 'placeFence', fence: 'chainlink', edge: { axis: 'z', i, j } });
+            }
+            assert.equal(park.command({ type: 'batch', actions: fences }).failed, 0);
+            assert.equal(park.command({ type: 'addAnimal', species: 'dryosaurus', i: 31, j: 47 }).ok, true);
+            for (let tick = 0; tick < 160; tick++) park.tick(0.25);
+            const opening = JSON.parse(park.checkpoint());
+            assert.equal(opening.s.animals.length, 1);
+            assert.equal(park.command({ type: 'setOpen', open: true }).ok, true);
+            for (let tick = 0; tick < 160; tick++) park.tick(0.25);
+            const opened = JSON.parse(park.checkpoint());
+            assert.ok(opened.s.finance.today.tickets > 0);
+            process.stdout.write(JSON.stringify({ opening, opened }));
+        """], cwd=ROOT, text=True)))
         page.get_by_label("Email").fill("player@example.com")
         page.get_by_label("Password").fill("test-password")
         page.get_by_role("button", name="Create account").click()
@@ -1482,6 +1514,12 @@ def test_dino_live_lobby(browser):
         create.get_by_role("button", name="Create world").click()
         page.locator("body.in-park").wait_for()
         assert page.locator("#invite-code").input_value() == "a" * 43
+        guide = page.get_by_role("region", name="Park objectives")
+        with page.expect_response("**/worlds/1/park/command"):
+            guide.get_by_role("button", name="Open gates").click()
+        page.wait_for_function("Z.LiveBridge.getParkOpeningProgress().tickets > 0")
+        expect(guide).to_contain_text("£")
+        expect(page.locator("#live-game-root")).to_be_visible()
         page.locator("#live-hq-btn").click()
         page.locator("#hq-invitation").wait_for()
         assert page.locator("#hq-invite-code").input_value() == "a" * 43
@@ -1619,7 +1657,7 @@ def test_dino_live_enter_my_park_and_hq_tabs(browser):
         guide.get_by_role("button", name="Open the laboratory", exact=True).click()
         assert page.locator("#research-panel").is_visible()
         assert not guide.evaluate("(el) => el.open")
-        page.wait_for_function("localStorage.getItem('dino-live:hq-guide:v2:player-1') === 'closed'")
+        page.wait_for_function("() => localStorage.getItem('dino-live:hq-guide:v2:player-1') === 'closed'")
         assert page.locator("#research-panel h3").evaluate("(el) => el === document.activeElement")
         page.locator("#hq-guide-open").click()
         assert guide.evaluate("(el) => el.open")

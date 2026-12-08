@@ -5658,6 +5658,13 @@ var window = typeof window!=='undefined' ? window : globalThis; window.Z = windo
       var lim = chance - (RC.hatchBase + gb + RC.incBonus[incL] - hyb); if (Math.abs(lim) > 1e-6) bd.push({ label: 'Limits', value: round3(lim) });
     }
     var hours = Math.max(4, Math.round((8 + 3 * Math.sqrt(sp.length)) * RC.incHours[incL]));
+    var stats = R.stats || {};
+    var untouchedStarter = R.guaranteed === 2 && R.eggs.length === 0 &&
+      stats.hatched === 0 && stats.eggsLost === 0;
+    if (S.livePacing && speciesId === 'dryosaurus' && guaranteed && untouchedStarter &&
+        typeof S.livePacing.firstStarterDryosaurusEggHours === 'number') {
+      hours = S.livePacing.firstStarterDryosaurusEggHours;
+    }
     var why = '';
     if (g < RC.unlockGenome) why = 'The genome is only ' + Math.floor(g) + '% complete (needs ' + RC.unlockGenome + '%)';
     else if (!RT.hatcheries.length) why = RT.allHatch.length ? "The hatchery isn't connected to a path" : 'You need a hatchery';

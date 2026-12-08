@@ -526,6 +526,9 @@ test('LiveBridge reconcileSnapshot patches in place without reset, rejects stale
   pollCp.s.money = 98765;
   pollCp.s.ticketPrice = 22;
   pollCp.s.open = false;
+  pollCp.s.finance.today.tickets = 10;
+  pollCp.s.finance.history = [{ tickets: 6 }];
+  pollCp.s.stats.guestsTotal = 2;
   pollCp.s.liveCommodities = { lab_reagents: 4 };
   pollCp.s.research.funding = 1500;
   pollCp.s.goals = { open_park: true };
@@ -536,6 +539,12 @@ test('LiveBridge reconcileSnapshot patches in place without reset, rejects stale
   assert.equal(Z.state.money, 98765);
   assert.equal(Z.state.ticketPrice, 22);
   assert.equal(Z.state.open, false);
+  Z.state.finance.today.tickets = 99;
+  Z.state.stats.guestsTotal = 9;
+  const progress = Z.LiveBridge.getParkOpeningProgress();
+  assert.equal(progress.open, false);
+  assert.equal(progress.tickets, 16);
+  assert.equal(progress.guests, 2);
   assert.deepEqual(JSON.parse(JSON.stringify(Z.state.liveCommodities)), { lab_reagents: 4 });
   assert.equal(Z.state.research.funding, 1500);
   assert.equal(h.getModalTab(), 'fin');
@@ -550,6 +559,7 @@ test('LiveBridge reconcileSnapshot patches in place without reset, rejects stale
   // Stale commandEpoch is rejected
   assert.equal(Z.LiveBridge.reconcileSnapshot(staleCp, { ticks: 250 }, { source: 'poll', commandEpoch: Z.LiveBridge.getCommandEpoch() - 1 }), false);
   assert.equal(Z.state.money, 98765);
+  assert.equal(Z.LiveBridge.getParkOpeningProgress().tickets, 16, 'stale and optimistic totals never become confirmed');
 
   // Structural mismatch (e.g. external egg arrived from trade) triggers Z.Sim.load while preserving modal and full UI.tool
   const extCp = JSON.parse(Z.Sim.save());

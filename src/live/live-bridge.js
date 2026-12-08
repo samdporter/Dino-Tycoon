@@ -23,6 +23,7 @@ window.Z = window.Z || {};
   var inFlight = false;
   var sliderTimer = null;
   var lastServerCheckpoint = null;
+  var parkOpeningProgress = null;
   var lastTicks = 0;
   var commandEpoch = 0;
   var selectedTile = null;
@@ -421,6 +422,22 @@ window.Z = window.Z || {};
     }
   }
 
+  function rememberServerCheckpoint(checkpoint, serialized) {
+    lastServerCheckpoint = serialized || JSON.stringify(checkpoint);
+    var state = checkpoint.s;
+    var finance = state && state.finance;
+    var tickets = Number(finance && finance.today && finance.today.tickets) || 0;
+    var history = finance && finance.history;
+    if (Array.isArray(history)) {
+      tickets += history.reduce(function (sum, day) { return sum + (Number(day && day.tickets) || 0); }, 0);
+    }
+    parkOpeningProgress = state ? {
+      open: !!state.open,
+      tickets: tickets,
+      guests: Number(state.stats && state.stats.guestsTotal) || 0
+    } : null;
+  }
+
   function reconcileSnapshot(checkpoint, meta, rOpts) {
     if (!checkpoint) return false;
     var cpObj, cpStr;
@@ -444,7 +461,7 @@ window.Z = window.Z || {};
     }
 
     if (meta && typeof meta.ticks === 'number') lastTicks = meta.ticks;
-    lastServerCheckpoint = cpStr;
+    rememberServerCheckpoint(cpObj, cpStr);
     hasLoadedSnapshot = true;
 
     if (firstLoad || forceReload || !Z.state || hasStructuralMismatch(Z.state, cpObj.s)) {
@@ -549,7 +566,7 @@ window.Z = window.Z || {};
         var res = response && response.result ? response.result : response;
         if (!res || res.ok === false) {
           if (response && response.ownPark) {
-            lastServerCheckpoint = JSON.stringify(response.ownPark);
+            rememberServerCheckpoint(response.ownPark);
             if (typeof response.ticks === 'number') lastTicks = response.ticks;
           }
           var reason = (res && (res.reason || res.msg)) || 'Action rejected by server.';
@@ -562,7 +579,7 @@ window.Z = window.Z || {};
           toast('Partial action failure: ' + applied + ' applied, ' + res.failed + ' rejected by server.', 'bad');
         }
         if (response && response.ownPark) {
-          lastServerCheckpoint = JSON.stringify(response.ownPark);
+          rememberServerCheckpoint(response.ownPark);
           if (typeof response.ticks === 'number') lastTicks = response.ticks;
         }
         if (Z.LiveFX && typeof Z.LiveFX.trigger === 'function') {
@@ -582,7 +599,7 @@ window.Z = window.Z || {};
       .catch(function (err) {
         inFlight = false;
         if (err && err.ownPark) {
-          lastServerCheckpoint = JSON.stringify(err.ownPark);
+          rememberServerCheckpoint(err.ownPark);
           if (typeof err.ticks === 'number') lastTicks = err.ticks;
         }
         rollbackToServerCheckpoint((err && err.message) || 'Network error — action reverted.');
@@ -1110,6 +1127,8 @@ window.Z = window.Z || {};
       }
     },
 
+    getParkOpeningProgress: function () { return cloneValue(parkOpeningProgress); },
+
     getPacing: function () {
       return {
         live: true,
@@ -1144,6 +1163,7 @@ window.Z = window.Z || {};
       strokeActions = [];
       hasLoadedSnapshot = false;
       lastServerCheckpoint = null;
+      parkOpeningProgress = null;
       lastTicks = 0;
       commandEpoch++;
       selectedTile = null;

@@ -11,7 +11,8 @@ const LIVE_PACING = Object.freeze({
   soloExtractionSpeedMult: 0.45,
   reagentExtractionSpeedMult: 1.4,
   parkRevenueMult: 0.55,
-  soloBankLoanCap: 15000
+  soloBankLoanCap: 15000,
+  firstStarterDryosaurusEggHours: 1
 });
 
 /**

@@ -57,6 +57,14 @@ test('one fixed world clock advances both headless parks', () => {
   assert.ok(world.view('b').ownPark.s.time > startB);
 });
 
+test('new Live parks start with closed gates while restored parks keep their setting', () => {
+  const park = createPark({ seed: 17 });
+  assert.equal(JSON.parse(park.checkpoint()).s.open, false);
+  assert.equal(park.command({ type: 'setOpen', open: true }).ok, true);
+  const restored = createPark({ save: park.checkpoint() });
+  assert.equal(JSON.parse(restored.checkpoint()).s.open, true);
+});
+
 test('server catalog and additional controls use the original simulation and ignore client options', () => {
   const park = createPark({ seed: 17 });
   const catalog = park.catalog();

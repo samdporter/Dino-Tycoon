@@ -11,6 +11,67 @@ const { simulationScripts, readScript } = require('./game-scripts.cjs');
 
 const state = park => JSON.parse(park.checkpoint()).s;
 
+test('first untouched Live starter Dryosaurus egg uses one game hour and hatches after save reload', () => {
+  const ctx = vm.createContext({
+    console,
+    btoa: s => Buffer.from(s, 'binary').toString('base64'),
+    atob: s => Buffer.from(s, 'base64').toString('binary')
+  });
+  for (const f of simulationScripts()) vm.runInContext(readScript(f), ctx, { filename: f });
+  const z = ctx.Z;
+  z.Sim.newGame({ seed: 17, money: 100000 });
+  const normalDryoHours = z.Sim.research.hatchOdds('dryosaurus').hours;
+  applyLivePacing(z);
+  z.state.liveIdentity = 'starter-test';
+  const i = 29, j = 46, w = 4, h = 4;
+  for (let x = i; x < i + w; x++) for (const y of [j, j + h])
+    assert.equal(z.Sim.placeFence({ axis: 'x', i: x, j: y }, 'chainlink').ok, true);
+  for (let y = j; y < j + h; y++) for (const x of [i, i + w])
+    assert.equal(z.Sim.placeFence({ axis: 'z', i: x, j: y }, 'chainlink').ok, true);
+
+  const quote = z.Sim.research.hatchOdds('dryosaurus');
+  assert.equal(quote.guaranteed, true);
+  assert.equal(quote.hours, 1);
+  assert.ok(normalDryoHours > quote.hours);
+  assert.equal(z.Sim.research.hatchOdds('compsognathus').hours > quote.hours, true);
+
+  const laid = z.Sim.addAnimal('dryosaurus', 31, 47);
+  assert.equal(laid.ok, true, laid.msg);
+  assert.equal(laid.hours, 1);
+  const egg = z.state.research.eggs[0];
+  assert.equal(egg.total, 1);
+  assert.equal(egg.guaranteed, true);
+
+  assert.ok(z.Sim.load(z.Sim.save()));
+  applyLivePacing(z);
+  assert.equal(z.state.research.eggs[0].total, 1);
+  for (let ticks = 0; ticks < 150; ticks++) z.Sim.tick(0.25);
+  assert.equal(z.state.research.eggs.length, 0);
+  assert.equal(z.state.research.stats.hatched, 1);
+
+  const freshLive = createPark({ seed: 17, region: 'northwest' });
+  assert.equal(state(freshLive).open, false, 'Fresh Live parks start with gates closed');
+  z.state.ticketPrice = 100;
+  z.state.guests = [];
+  z.state.finance.today = z.emptyFinance();
+  z.Sim.setOpen(true);
+  const moneyBeforeGuests = z.state.money;
+  z.state.time = 0.4;
+  z.Sim._fireEvent('school_trip');
+  for (let ticks = 0; ticks < 40 && z.state.guests.length === 0; ticks++) z.Sim.tick(0.2);
+  assert.ok(z.state.guests.length > 0, 'Opening the gates should admit guests');
+  assert.ok(z.state.finance.today.tickets > 0, 'Guests should generate ticket revenue');
+  assert.equal(
+    Math.round((z.state.money - moneyBeforeGuests) * 100) / 100,
+    Math.round(Object.values(z.state.finance.today).reduce((sum, amount) => sum + amount, 0) * 100) / 100,
+    'Ticket revenue should be reflected in the live park balance'
+  );
+
+  const nextGuaranteedDryo = z.Sim.research.hatchOdds('dryosaurus');
+  assert.equal(nextGuaranteedDryo.guaranteed, true);
+  assert.equal(nextGuaranteedDryo.hours, normalDryoHours);
+});
+
 test('LIVE_PACING exports expected multipliers and distant-region solo expeditions cost more and take longer than home-region expeditions', () => {
   assert.equal(LIVE_PACING.distantExpeditionDurationMult, 2.5);
   assert.equal(LIVE_PACING.distantExpeditionCostMult, 1.6);

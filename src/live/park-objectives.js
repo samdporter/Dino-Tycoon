@@ -4,7 +4,8 @@
   'use strict';
   var Z = window.Z = window.Z || {};
   var root = null, panel = null, launcher = null, timer = 0, started = false;
-  var dismissed = false, hiddenKey = '', lastSignature = '';
+  var dismissed = false, hiddenKey = '', lastStructureSignature = '';
+  var receiptKey = '', firstTicketReceipt = null;
 
   function parkKey(s) {
     var id = s && s.liveIdentity;
@@ -46,7 +47,7 @@
       return true;
     }).length;
   }
-  function buildGoals(s) {
+  function buildGoals(s, openingProgress) {
     s = s || {};
     var enclosures = Array.isArray(s.enclosures) ? s.enclosures : [];
     var animals = Array.isArray(s.animals) ? s.animals : [];
@@ -62,13 +63,29 @@
       }
       return true;
     });
-    var income = hasTicketIncome(s);
-    var guests = s.stats && Number(s.stats.guestsTotal) > 0;
+    var income = openingProgress ? Number(openingProgress.tickets) > 0 : hasTicketIncome(s);
+    var guests = openingProgress && openingProgress.guests != null ? Number(openingProgress.guests) > 0 : s.stats && Number(s.stats.guestsTotal) > 0;
+    var eggs = s.research && Array.isArray(s.research.eggs) ? s.research.eggs : [];
+    var firstEgg = !animals.length && eggs[0];
+    var eggEnclosure = null;
+    if (firstEgg && Z.Sim && typeof Z.Sim.enclosureAt === 'function') {
+      try {
+        var eggEnc = Z.Sim.enclosureAt(firstEgg.i, firstEgg.j);
+        eggEnclosure = eggEnc && typeof eggEnc === 'object' ? eggEnc : enclosures.find(function (e) { return e && e.id === eggEnc; }) || null;
+      } catch (e) {}
+    }
+    var eggHasConnectedView = !!(eggEnclosure && Array.isArray(eggEnclosure.viewTiles) && eggEnclosure.viewTiles.some(function (tile) {
+      if (!Z.monoCtx || typeof Z.monoCtx.isParkConnected !== 'function') return false;
+      try { return Z.monoCtx.isParkConnected(tile); } catch (e) { return false; }
+    }));
+    var eggNeedsPath = !!(firstEgg && eggEnclosure && !eggHasConnectedView);
+    var firstAnimal = animals[0];
+    var animalName = firstAnimal && (firstAnimal.name || (Z.DATA && Z.DATA.animals || []).find(function (a) { return a.id === firstAnimal.species; })?.name || firstAnimal.species);
     var main = [
-      { id: 'habitat', title: 'Build a dinosaur habitat', detail: 'Open Build → Habitats → Fences, keep Enclosure mode on, and drag a small rectangle on land.', done: enclosures.length > 0, action: 'fences' },
-      { id: 'dinosaur', title: 'Hatch your first dinosaur', detail: 'Open Hatch, choose Dryosaurus, and hatch it inside your enclosure. Eggs need a little game time.', done: animals.length > 0, action: 'hatch' },
+      { id: 'habitat', title: 'Build a dinosaur habitat', detail: 'Open Build → Habitats → Fences, keep Enclosure mode on, and drag a 4×4 rectangle on land near the gate path.', done: enclosures.length > 0, action: 'fences' },
+      { id: 'dinosaur', title: animals.length ? ('Your first dinosaur: ' + animalName) : 'Hatch your first dinosaur', detail: animals.length ? 'Your dinosaur is here. Give its enclosure a guest viewing path.' : firstEgg ? (eggNeedsPath ? (firstEgg.waiting ? 'Lay a path beside the egg’s enclosure and connect it to the gate route. The egg retries automatically when its hatch spot is valid.' : 'Lay a path beside the egg’s enclosure and connect it to the gate route. Viewing spots appear within three tiles.') : firstEgg.waiting ? 'This egg will retry automatically when it has a valid hatch spot.' : 'Egg incubating · about ' + Math.max(1, Math.ceil(Number(firstEgg.t))) + ' game hours left.') : 'Open Hatch, choose Dryosaurus, and hatch it inside your enclosure.', done: animals.length > 0, action: !firstEgg ? 'hatch' : eggNeedsPath ? 'paths' : null },
       { id: 'view', title: 'Give guests a clear view', detail: 'Lay a path beside the occupied enclosure and connect it to a guest route from the gate. Viewing spots appear within three tiles.', done: exhibitReady, action: 'paths' },
-      { id: 'tickets', title: 'Welcome guests and earn ticket income', detail: 'Open the gates from Company HQ, then let time run for your first paying visitors.', done: guests && income, action: 'open' }
+      { id: 'tickets', title: 'Welcome guests and earn ticket income', detail: s.open ? (openingProgress && !openingProgress.open ? 'Opening request sent · awaiting server confirmation.' : income ? 'Ticket income has been recorded.' : 'Gates are open. Let game time run for visitors; no ticket income has been recorded yet.') : 'Open the gates here, then let game time run for visitors.', done: guests && income, action: 'open' }
     ];
     var toilets = objects.some(function (o) { return o && o.type === 'toilets' && connected(o); });
     var bin = objects.some(function (o) { return o && o.type === 'bin' && connected(o); });
@@ -92,9 +109,7 @@
   }
   function shortcut(action) {
     if (action === 'open') {
-      if (Z.LiveBridge && Z.LiveBridge.leavePark) Z.LiveBridge.leavePark();
-      var open = document.getElementById('toggle-open');
-      if (open) open.focus();
+      if (Z.Sim && typeof Z.Sim.setOpen === 'function') Z.Sim.setOpen(true);
       return;
     }
     var UI = Z.UI;
@@ -110,7 +125,7 @@
     title.appendChild(element('span', 'live-objectives-kicker', 'FIELD GUIDE'));
     title.appendChild(element('strong', '', 'Your first park day'));
     var close = element('button', 'live-objectives-dismiss', 'Hide');
-    close.type = 'button'; close.setAttribute('aria-label', 'Hide park objectives');
+    close.type = 'button'; close.setAttribute('aria-label', 'Hide park objectives'); close.setAttribute('data-focus-key', 'hide');
     close.addEventListener('click', hide);
     head.appendChild(title); head.appendChild(close);
     var summary = element('div', 'live-objectives-summary');
@@ -123,64 +138,94 @@
     panel._closeButton = close;
     launcher = element('button', 'live-objectives-launcher', 'Field guide');
     launcher.type = 'button'; launcher.setAttribute('aria-expanded', 'false');
-    launcher.addEventListener('click', function () { dismissed = false; panel.dataset.userOpened = '1'; writeHidden(hiddenKey, false); lastSignature = ''; update(); panel._closeButton.focus(); });
+    launcher.addEventListener('click', function () {
+      dismissed = false;
+      panel.dataset.userOpened = '1';
+      writeHidden(hiddenKey, false);
+      lastStructureSignature = '';
+      update();
+      panel._closeButton.focus();
+    });
     root.appendChild(panel); root.appendChild(launcher);
     return { summary: summary, list: list, optional: optional, optionalTitle: optionalTitle };
   }
-  function row(goal, n, active, parkOpen) {
+  function row(goal, n, active, parkOpen, choice) {
     var li = element('li', 'live-objective' + (goal.done ? ' is-done' : (active ? ' is-current' : '')));
-    var mark = element('span', 'live-objective-mark', goal.done ? '✓' : String(n + 1));
-    mark.setAttribute('aria-hidden', 'true');
     var copy = element('span', 'live-objective-copy');
-    copy.appendChild(element('strong', '', goal.title));
-    copy.appendChild(element('small', '', goal.detail));
-    li.appendChild(mark); li.appendChild(copy);
-    if (!goal.done && active) {
-      var go = element('button', 'live-objective-action', goal.action === 'open' ? (parkOpen ? 'Company HQ' : 'Open gates') : goal.action === 'hatch' ? 'Open Hatch' : goal.action === 'paths' ? 'Open Paths' : 'Open Build tools');
+    li.setAttribute('data-goal-id', goal.id);
+    li._mark = element('span', 'live-objective-mark', goal.done ? '✓' : String(n + 1));
+    li._mark.setAttribute('aria-hidden', 'true');
+    copy.appendChild(li._title = element('strong', '', goal.title));
+    copy.appendChild(li._detail = element('small', '', goal.detail));
+    li._action = null;
+    li.appendChild(li._mark); li.appendChild(copy);
+    if (!goal.done && (active || choice) && goal.action && !(goal.action === 'open' && parkOpen)) {
+      var go = element('button', 'live-objective-action', goal.action === 'open' ? (parkOpen ? 'Gates open' : 'Open gates') : goal.action === 'hatch' ? 'Open Hatch' : goal.action === 'paths' ? 'Open Paths' : goal.action === 'rides' ? 'Open Rides' : goal.action === 'facilities' ? 'Open Facilities' : 'Open Build tools');
+      go.setAttribute('data-focus-key', 'action:' + goal.id);
       go.type = 'button'; go.addEventListener('click', function () { shortcut(goal.action); });
-      li.appendChild(go);
+      li._action = go; li.appendChild(go);
     }
     return li;
+  }
+  function updateRow(li, goal) {
+    if (li._title.textContent !== goal.title) li._title.textContent = goal.title;
+    if (li._detail.textContent !== goal.detail) li._detail.textContent = goal.detail;
   }
   function update() {
     if (!panel || !Z.state) return;
     var s = Z.state, key = parkKey(s);
     if (key !== hiddenKey) { hiddenKey = key; dismissed = readHidden(key); }
-    var goals = buildGoals(s), done = goals.complete;
-    var signature = JSON.stringify([key, !!s.open, dismissed, goals.main.map(function (g) { return !!g.done; }), goals.optional.map(function (g) { return !!g.done; })]);
-    if (signature === lastSignature) return;
-    lastSignature = signature;
-    var active = panel.contains && document.activeElement && panel.contains(document.activeElement);
+    var openingProgress = Z.LiveBridge && typeof Z.LiveBridge.getParkOpeningProgress === 'function' ? Z.LiveBridge.getParkOpeningProgress() : null;
+    if (key !== receiptKey) { receiptKey = key; firstTicketReceipt = null; }
+    var goals = buildGoals(s, openingProgress), done = goals.complete;
+    var receivedTickets = openingProgress ? Number(openingProgress.tickets) : Number(s.finance && s.finance.today && s.finance.today.tickets || 0);
+    if (firstTicketReceipt == null && receivedTickets > 0) firstTicketReceipt = receivedTickets;
+    var summary = s.open ? (openingProgress && !openingProgress.open ? 'Opening request sent · waiting for server confirmation.' : firstTicketReceipt > 0 ? 'Confirmed ticket income: £' + Math.round(firstTicketReceipt).toLocaleString('en-GB') + '.' : 'Gates are open · waiting for the first paying visitors.') : done === goals.main.length ? 'Opening milestones complete. Your park is ready.' : done + ' of ' + goals.main.length + ' opening milestones complete';
+    var structureSignature = JSON.stringify([key, !!s.open, dismissed, goals.main.map(function (g, i) { return [g.id, !!g.done, g.action || '', i === goals.main.findIndex(function (x) { return !x.done; })]; }), goals.optional.map(function (g, i) { return [g.id, !!g.done, g.action || '', done === goals.main.length && i === goals.optional.findIndex(function (x) { return !x.done; })]; }), done === goals.main.length]);
     var view = panel._objectivesView;
-    view.summary.textContent = done === goals.main.length ? 'First visitors are paying. Your park is open for business!' : done + ' of ' + goals.main.length + ' opening milestones complete';
-    view.list.replaceChildren();
-    var nextMain = goals.main.findIndex(function (g) { return !g.done; });
-    var nextOptional = goals.optional.findIndex(function (g) { return !g.done; });
-    goals.main.forEach(function (g, i) { view.list.appendChild(row(g, i, i === nextMain, !!s.open)); });
-    view.optional.replaceChildren();
-    goals.optional.forEach(function (g, i) { view.optional.appendChild(row(g, i + goals.main.length, nextMain < 0 && i === nextOptional, !!s.open)); });
-    var optionalVisible = done === goals.main.length;
-    view.optionalTitle.hidden = !optionalVisible;
-    view.optional.hidden = !optionalVisible;
-    var autoCollapse = done === goals.main.length;
-    panel.hidden = dismissed || (autoCollapse && !panel.dataset.userOpened);
-    launcher.hidden = !panel.hidden;
-    launcher.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
-    if (!panel.hidden) panel.dataset.userOpened = '1';
-    if (active) {
-      var target = panel.querySelector && panel.querySelector('.live-objective-action');
-      (target || panel._closeButton).focus();
+    if (view.summary.textContent !== summary) view.summary.textContent = summary;
+    if (structureSignature !== lastStructureSignature) {
+      var active = panel.contains && document.activeElement && panel.contains(document.activeElement);
+      var focusKey = active && document.activeElement.getAttribute && document.activeElement.getAttribute('data-focus-key');
+      var scrollTop = panel.scrollTop || 0;
+      lastStructureSignature = structureSignature;
+      view.list.replaceChildren();
+      view.rows = Object.create(null);
+      var nextMain = goals.main.findIndex(function (g) { return !g.done; });
+      var nextOptional = goals.optional.findIndex(function (g) { return !g.done; });
+      goals.main.forEach(function (g, i) { var item = row(g, i, i === nextMain, !!s.open); view.rows[g.id] = item; view.list.appendChild(item); });
+      view.optional.replaceChildren();
+      goals.optional.forEach(function (g, i) { var item = row(g, i + goals.main.length, nextMain < 0 && i === nextOptional, !!s.open, true); view.rows[g.id] = item; view.optional.appendChild(item); });
+      var optionalVisible = done === goals.main.length;
+      view.optionalTitle.hidden = !optionalVisible;
+      view.optional.hidden = !optionalVisible;
+      var autoCollapse = done === goals.main.length;
+      panel.hidden = dismissed || (autoCollapse && !panel.dataset.userOpened);
+      launcher.hidden = !panel.hidden;
+      launcher.setAttribute('aria-expanded', panel.hidden ? 'false' : 'true');
+      if (!panel.hidden) panel.dataset.userOpened = '1';
+      panel.scrollTop = scrollTop;
+      if (active && !panel.hidden) {
+        var target = focusKey === 'hide' ? panel._closeButton : null;
+        if (!target && focusKey) {
+          var focusId = focusKey.slice('action:'.length);
+          target = view.rows[focusId] && view.rows[focusId]._action;
+        }
+        (target || panel._closeButton).focus();
+      }
+    } else {
+      goals.main.concat(goals.optional).forEach(function (g) { if (view.rows[g.id]) updateRow(view.rows[g.id], g); });
     }
   }
   function hide() {
-    dismissed = true; writeHidden(hiddenKey, true); lastSignature = ''; update();
+    dismissed = true; writeHidden(hiddenKey, true); update();
     if (launcher && launcher.focus) launcher.focus();
   }
   function start() {
     if (started) return;
     root = document.getElementById('live-game-root');
     if (!root || !Z.LIVE_MODE) return;
-    lastSignature = '';
+    lastStructureSignature = '';
     started = true;
     var view = makePanel(); panel._objectivesView = view;
     update();
@@ -192,7 +237,7 @@
     if (panel && panel.parentNode) panel.parentNode.removeChild(panel);
     if (launcher && launcher.parentNode) launcher.parentNode.removeChild(launcher);
     panel = launcher = root = null;
-    lastSignature = '';
+    lastStructureSignature = '';
   }
   function init() {
     if (!Z.LiveBridge || Z.LiveBridge._objectivesWrapped) return;
