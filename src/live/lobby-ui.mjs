@@ -158,17 +158,27 @@ const hqTabs = createHqTabs({
 const guide = $('hq-guide');
 const guideSummary = guide.querySelector(':scope > summary');
 const guideLauncher = $('hq-guide-open');
-const guidePreference = 'dino-live:hq-guide:v1';
-try {
-  if (localStorage.getItem(guidePreference) === 'closed') guide.open = false;
-} catch { /* Storage may be unavailable in private browsing. */ }
-guideLauncher.setAttribute('aria-expanded', String(guide.open));
-guide.addEventListener('toggle', () => {
+let guidePreference = null;
+function syncGuideState() {
   guideLauncher.setAttribute('aria-expanded', String(guide.open));
+  if (!guidePreference) return;
   try {
     localStorage.setItem(guidePreference, guide.open ? 'open' : 'closed');
   } catch { /* The guide remains usable without persistence. */ }
-});
+}
+function setGuideAccount(user) {
+  // Never inherit a different player's dismissal, including legacy browser-wide preferences.
+  guidePreference = user?.id ? 'dino-live:hq-guide:v2:' + user.id : null;
+  let open = true;
+  try {
+    if (guidePreference) open = localStorage.getItem(guidePreference) !== 'closed';
+  } catch { /* Storage may be unavailable in private browsing. */ }
+  guide.open = open;
+  for (const section of guide.querySelectorAll('details')) section.open = false;
+  guideLauncher.setAttribute('aria-expanded', String(guide.open));
+}
+guideLauncher.setAttribute('aria-expanded', String(guide.open));
+guide.addEventListener('toggle', syncGuideState);
 guideLauncher.addEventListener('click', () => {
   guide.open = true;
   guideSummary.focus({ preventScroll: true });
@@ -299,6 +309,8 @@ function status(message, error = false) {
   $('status').classList.toggle('error', error);
 }
 function signedOut() {
+  syncGuideState();
+  setGuideAccount(null);
   leavePark();
   api.clear();
   $('account').hidden = false;
@@ -749,6 +761,7 @@ $('auth-form').addEventListener('submit', event => {
       return;
     }
     const user = await api.signIn(email, password);
+    setGuideAccount(user);
     $('user').textContent = user.email || 'Signed in';
     $('account').hidden = true;
     $('lobby').hidden = false;
