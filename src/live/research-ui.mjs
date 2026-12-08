@@ -55,7 +55,7 @@ export function createResearchPanel(sendCommand) {
     switch (type) {
       case 'researchBuyLot': items = (state.market || []).map(l => ({id:l.id,name:siteName(l.site)+' · Grade '+l.grade+' · '+money(l.price)})); break;
       case 'researchExtract': items = (state.samples || []).map(l => ({id:l.id,name:siteName(l.site)+' · Grade '+l.grade+' · Sample '+l.id})); break;
-      case 'researchExpedition': items = research.sites.filter(s => s.unlocked).map(s => ({id:s.id,name:s.name+(s.expedition?' · '+money(s.expedition.cost)+(s.expedition.local?' · Local dig discount':''):'')})); break;
+      case 'researchExpedition': items = research.sites.filter(s => s.unlocked).map(s => ({id:s.id,name:s.name+(s.expedition?' · '+money(s.expedition.cost)+' · '+Number(s.expedition.days)+' days'+(s.expedition.local?' · Local dig discount':'')+(s.expedition.canStart===false?' · '+(s.expedition.why||'Unavailable'):''):'')})); break;
       case 'researchEquipment': items = research.equipment.filter(e => e.level < e.max).map(e => ({id:e.id,name:e.name+' · Level '+(e.level+1)+(e.next?.cost != null ? ' · '+money(e.next.cost):'')})); break;
       case 'researchHire': items = (state.candidates || []).map(c => ({id:c.id,name:c.name+' · Skill '+c.skill+' · '+money(c.hireCost)})); break;
       case 'researchCancel': items = (state.jobs || []).filter(j => j.kind !== 'expedition').map(j => ({id:j.id,name:j.kind+' · '+j.id})); break;
@@ -94,5 +94,47 @@ export function createResearchPanel(sendCommand) {
     }
     sendCommand(action, event);
   });
-  return { update(value) { snapshot=value; refresh(); } };
+  function reviewExpedition(siteId) {
+    const site = snapshot?.research?.sites?.find(item => String(item.id) === String(siteId));
+    const state = snapshot?.ownPark?.s?.research;
+    if (site?.expedition?.canStart === false) {
+      const summary = $('research-summary');
+      summary.textContent += ' · Expedition unavailable: ' + (site.expedition.why || 'This dig cannot be started now.');
+      return false;
+    }
+    if (!site || !site.unlocked || !site.expedition || !state || site.expedition.canStart === false ||
+        !Number.isSafeInteger(Number(site.expedition.cost)) || Number(site.expedition.cost) < 0) return false;
+    $('research-action').value = 'researchExpedition';
+    refresh();
+    const item = $('research-item');
+    if (![...item.options].some(option => option.value === String(site.id))) return false;
+    item.value = String(site.id);
+    $('research-form').scrollIntoView?.({ block: 'nearest' });
+    item.focus();
+    return true;
+  }
+  function reviewAmberPurchase() {
+    const state = snapshot?.ownPark?.s?.research;
+    const market = state?.market || [];
+    if (!market.length) return false;
+    const cash = Number(snapshot?.ownPark?.s?.money);
+    const capacity = Number(snapshot?.research?.summary?.sampleCap);
+    const currentCount = Array.isArray(state.samples) ? state.samples.length : Number(snapshot?.research?.summary?.samples);
+    const hasCapacity = Number.isFinite(capacity) && Number.isFinite(currentCount)
+      ? currentCount < capacity : null;
+    const affordable = lot => Number.isSafeInteger(Number(lot.price)) && Number(lot.price) >= 0 &&
+      Number.isFinite(cash) && cash >= Number(lot.price) && hasCapacity !== false;
+    const select = $('research-item');
+    const current = market.find(lot => String(lot.id) === select.value && affordable(lot));
+    const lot = current || market.find(affordable);
+    if (!lot) return false;
+    $('research-action').value = 'researchBuyLot';
+    refresh();
+    if (![...select.options].some(option => option.value === String(lot.id))) return false;
+    select.value = String(lot.id);
+    $('research-form').scrollIntoView?.({ block: 'nearest' });
+    select.focus();
+    return true;
+  }
+  return { update(value) { snapshot=value; refresh(); }, reviewExpedition, reviewAmberPurchase };
 }

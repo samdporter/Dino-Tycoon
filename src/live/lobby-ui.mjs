@@ -20,6 +20,7 @@ import { createWarehousesPanel } from './warehouses-ui.mjs';
 import { createFreightServicesPanel } from './freight-services-ui.mjs';
 import { createProductionPanel } from './production-ui.mjs';
 import { createEspionageUi } from './espionage-ui.mjs';
+import { createTradeLesson } from './trade-lesson-ui.mjs';
 
 let economyDirty = false;
 let pendingPoll = null;
@@ -28,7 +29,11 @@ let shipmentAttention = { collect: 0, pay: 0 };
 let hqWorkFinished = null, parkCommandFinished = null;
 let busy = false, saleSignature = '', activeWorld = null, latest = null, tile = null, poll = null, commandEpoch = 0;
 let issuedInvitation = null;
-const api = createApi(config, fetch, () => { economyDirty = true; });
+let tradeLesson = null;
+const api = createApi(config, fetch, worldId => {
+  economyDirty = true;
+  tradeLesson?.onMutation(worldId);
+});
 const geographyPanel=createGeographyPanel();
 const getTile = () => window.Z?.LiveBridge?.getSelectedTile?.() || tile;
 const shipmentPanel=createShipmentPanel({
@@ -70,7 +75,7 @@ const productionPanel = createProductionPanel({
   onUpdate: result => { if (result?.ownPark) applySnapshot(result); }
 });
 const industryPanel=createIndustryPanel({run,sendCommand,status,onRequestProposal:opts=>commercePanel.prefillProposal(opts)});
-const exchangePanel=createExchangePanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,openShipments,refreshShipments:()=>shipmentPanel.refresh()});
+const exchangePanel=createExchangePanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,confirm:confirmAction,openShipments,refreshShipments:()=>shipmentPanel.refresh()});
 const commercePanel=createSupplyAgreementsPanel({run,getWorld:()=>activeWorld,api,applySnapshot,status,openShipments,refreshShipments:()=>shipmentPanel.refresh(),onDirectory:dir=>industryPanel.setDirectory(dir)});
 const economyPanel=createCommercialActivityPanel({run,getWorld:()=>activeWorld,api,status,onDirectory:dir=>industryPanel.setDirectory(dir),onNavigate:panelId=>hqTabs.focusPanel(panelId)});
 const visitPanel=createVisitPanel({run,getWorld:()=>activeWorld,getTile,api,sendCommand,status});
@@ -211,6 +216,12 @@ const procurementPanel = createProcurementPanel({
   confirm: confirmAction,
   onNavigate: panelId => hqTabs.focusPanel(panelId)
 });
+tradeLesson = createTradeLesson({
+  root: $('trade-lesson'), getWorld: () => activeWorld, getSnapshot: () => latest, api,
+  procurementPanel, exchangePanel, researchPanel, hqTabs, status, run
+});
+$('hq-trade-open').addEventListener('click', () => tradeLesson.open());
+$('hq-guide-trade').addEventListener('click', () => { guide.open = false; tradeLesson.open(); });
 
 function loadActivePanel() {
   if (!activeWorld) return;
@@ -464,6 +475,7 @@ function applySnapshot(snapshot, { skipBridge = false, source = 'snapshot', comm
   freightPanel.update(snapshot);
   productionPanel.update(snapshot);
   espionagePanel.update(snapshot);
+  tradeLesson.update(snapshot);
   if (!skipBridge) {
     window.Z?.LiveBridge?.applySnapshot?.(
       snapshot.ownPark,
@@ -511,6 +523,7 @@ function leavePark() {
   espionagePanel.clear();
   espionagePanel.update(null);
   procurementPanel.clear();
+  tradeLesson.clear();
   saleSignature = '';
   $('market-list').replaceChildren();
   $('receipt-list').replaceChildren();
@@ -522,7 +535,7 @@ function leavePark() {
   $('live-shell')?.classList.remove('in-hq');
   $('park').hidden = true;
 }
-async function enterPark(id, { launch = false } = {}) {
+async function enterPark(id, { launch = false, economyFirst = false } = {}) {
   const snapshot = await api.snapshot(id);
   activeWorld = id;
   updateWorldInvitation($('hq-invitation'), $('hq-invite-code'), issuedInvitation, activeWorld);
@@ -532,6 +545,7 @@ async function enterPark(id, { launch = false } = {}) {
   hqTabs.selectTab('world', { silent: true });
   applySnapshot(snapshot);
   status('Connected to world.');
+  if (economyFirst) tradeLesson.open();
   if (launch && typeof window.Z?.LiveBridge?.enterPark === 'function') {
     window.Z.LiveBridge.enterPark();
     poll = setInterval(pollPark, 10000);
@@ -604,7 +618,10 @@ window.Z?.LiveBridge?.init?.({
       finishParkCommand();
     }
   },
-  onReturnToHQ: pollPark,
+  onReturnToHQ: () => {
+    tradeLesson.resume();
+    pollPark();
+  },
   onToast: (message, isError) => status(message, Boolean(isError))
 });
 $('enter-park')?.addEventListener('click', () => {
@@ -773,6 +790,8 @@ $('create-form').addEventListener('submit', event => {
   event.preventDefault();
   const form = event.currentTarget;
   const values = Object.fromEntries(new FormData(form));
+  const economyFirst = event.submitter?.value === 'economy';
+  delete values.path;
   run(async () => {
     if (!$('invitation').hidden && !await confirmAction('Create another world? Copy the previous invitation before replacing it.')) return;
     const entered = await enterWorldAfterMembership(
@@ -786,7 +805,7 @@ $('create-form').addEventListener('submit', event => {
             : null;
           form.reset();
         },
-        enterWorld: id => enterPark(id, { launch: true }),
+        enterWorld: id => enterPark(id, economyFirst ? { economyFirst: true } : { launch: true }),
         refresh
       }
     );
@@ -801,10 +820,12 @@ $('join-form').addEventListener('submit', event => {
   event.preventDefault();
   const form = event.currentTarget;
   const values = Object.fromEntries(new FormData(form));
+  const economyFirst = event.submitter?.value === 'economy';
+  delete values.path;
   run(async () => {
     const entered = await enterWorldAfterMembership(() => api.join(values), {
       beforeEnter: () => form.reset(),
-      enterWorld: id => enterPark(id, { launch: true }),
+      enterWorld: id => enterPark(id, economyFirst ? { economyFirst: true } : { launch: true }),
       refresh
     });
     status(entered.location === 'park'

@@ -2578,6 +2578,7 @@ def test_dino_live_exchange_panel(browser):
         page.evaluate("""async () => {
             const { createExchangePanel } = await import('./src/live/exchange-ui.mjs');
             window.exchangeActions = [];
+            window.exchangeConfirmations = [];
             window.shipmentsOpened = 0;
             const snapshot = {
                 parkName: 'My Park',
@@ -2607,6 +2608,7 @@ def test_dino_live_exchange_panel(browser):
             };
             const panel = createExchangePanel({
                 run: fn => fn(),
+                confirm: async message => { window.exchangeConfirmations.push(message); return true; },
                 getWorld: () => 'world',
                 applySnapshot: s => panel.update(s),
                 status: () => {},
@@ -2679,6 +2681,8 @@ def test_dino_live_exchange_panel(browser):
         assert bid_row.get_by_label("Fill unit price (£)").input_value() == "120"
         bid_row.get_by_role("button", name="Fulfil").click()
         page.wait_for_function("window.exchangeActions.length === 2")
+        fill_confirmation = page.evaluate("window.exchangeConfirmations[0]")
+        assert all(amount in fill_confirmation for amount in ("£120", "£25", "£2"))
 
         # Verify Recent Fills receipt & shipment link opens #shipments-panel
         ship_btn = panel.locator("#exchange-fills").get_by_role("button", name="Shipment 11111111")
@@ -2700,6 +2704,220 @@ def test_dino_live_exchange_panel(browser):
             {"type": "fillOrder", "orderId": "po-open-other", "sampleIds": [101], "unitPrice": 120},
             {"type": "cancelOrder", "orderId": "po-mine"},
         ]
+        assert not errors, errors
+    finally:
+        context.close()
+
+
+def test_dino_live_first_trade_from_inventory_to_restock(browser):
+    world_id = "00000000-0000-0000-0000-000000000001"
+    second_world = "00000000-0000-0000-0000-000000000002"
+    starter = json.loads(subprocess.check_output(["node", "-e", """
+        const assert = require('node:assert/strict');
+        const { createPark } = require('./server/live/park.cjs');
+        const { buildBoard, validateSelection, cycleAt } = require('./server/live/procurement.cjs');
+        const park = createPark({ seed: 17, identity: 'first-trade', region: 'northwest' });
+        const now = Date.now();
+        const snapshot = () => ({
+            parkName: 'Amber Works', name: 'Trading world', ticks: 0,
+            members: ['Amber Works'], ownPark: JSON.parse(park.checkpoint()),
+            catalog: park.catalog(), research: park.research(), industry: park.industry()
+        });
+        const board = state => buildBoard({
+            state, now, samples: snapshot().ownPark.s.research.samples, sites: park.research().sites
+        });
+        const before = snapshot(), initialBoard = board(null);
+        const offer = initialBoard.offers.find(item => item.slot === 'pair');
+        const selected = validateSelection(initialBoard, offer.id, offer.eligibleSampleIds);
+        assert.ok(selected && selected.length === 2);
+        const receipt = {
+            id: 'museum-receipt', offerId: offer.id, title: offer.title,
+            sampleIds: selected.map(s => s.id), payout: selected.reduce((sum, s) => sum + s.payout, 0),
+            completedAt: new Date(now).toISOString()
+        };
+        for (const sample of selected) assert.equal(park.releaseAmber(sample.id, sample.payout).ok, true);
+        const sold = snapshot();
+        const procurementState = { dayKey: cycleAt(now).dayKey, samplesSold: 2, receipts: [receipt] };
+        const soldBoard = board(procurementState);
+        const dig = sold.research.sites.filter(site => site.expedition?.local && site.expedition.canStart)
+            .sort((a, b) => a.expedition.cost - b.expedition.cost)[0];
+        assert.equal(park.command({ type: 'researchExpedition', site: dig.id }).ok, true);
+        const digging = snapshot(), reserve = soldBoard.inventory[0];
+        assert.equal(park.releaseAmber(reserve.id, 500).ok, true);
+        process.stdout.write(JSON.stringify({
+            before, initialBoard, sold, soldBoard, receipt, dig, digging,
+            traded: snapshot(), tradedBoard: board(procurementState), tradedAt: new Date(now + 1000).toISOString()
+        }));
+    """], cwd=ROOT, text=True))
+    context = browser.new_context(viewport={"width": 390, "height": 844})
+    page = context.new_page()
+    errors, commands = [], []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    current = {"snapshot": starter["before"], "board": starter["initialBoard"], "bids": [],
+               "fills": [], "procurement_error": False, "exchange_error": False}
+    origin = BASE.rstrip("/")
+
+    def reply(route, data, status=200):
+        headers = {"Access-Control-Allow-Origin": origin,
+                   "Access-Control-Allow-Headers": "authorization, apikey, content-type",
+                   "Access-Control-Allow-Methods": "GET, POST, OPTIONS"}
+        if route.request.method == "OPTIONS":
+            return route.fulfill(status=204, headers=headers)
+        return route.fulfill(status=status, headers=headers, json=data)
+
+    def lobby(route):
+        if route.request.url.endswith("/auth/v1/token?grant_type=password"):
+            return reply(route, {"access_token": "test-token", "user": {"id": "player-1", "email": "player@example.com"}})
+        if route.request.method == "POST" and route.request.url.endswith("/worlds"):
+            return reply(route, {"id": world_id, "invite": "a" * 43})
+        if route.request.method == "POST" and route.request.url.endswith("/worlds/join"):
+            return reply(route, {"id": second_world})
+        return reply(route, [])
+
+    def simulation(route):
+        req = route.request
+        path = req.url.split("?")[0]
+        if req.method == "OPTIONS":
+            return reply(route, {})
+        if f"/worlds/{second_world}/" in path:
+            if path.endswith("/park"):
+                return reply(route, {**starter["before"], "name": "Other world", "parkName": "Second company"})
+            if path.endswith("/procurement"):
+                return reply(route, starter["initialBoard"])
+            if path.endswith("/exchange"):
+                return reply(route, {"bids": [], "asks": [], "recentFills": [], "mySamples": []})
+            return reply(route, [])
+        if path.endswith("/park"):
+            return reply(route, current["snapshot"])
+        if path.endswith("/procurement"):
+            if req.method == "GET":
+                if current["procurement_error"]:
+                    return reply(route, {"error": "Museum quotes temporarily unavailable"}, status=503)
+                return reply(route, current["board"])
+            commands.append(req.post_data_json)
+            current.update(snapshot=starter["sold"], board=starter["soldBoard"])
+            return reply(route, {"receipt": starter["receipt"], "board": current["board"]})
+        if path.endswith("/exchange"):
+            if req.method == "POST":
+                commands.append(req.post_data_json)
+                current.update(snapshot=starter["traded"], board=starter["tradedBoard"], bids=[], fills=[{
+                    "id": "player-receipt", "role": "seller", "buyer": current["bids"][0]["buyer"], "quantity": 1,
+                    "subtotal": 500, "commercialFee": 10, "freightFee": 35, "createdAt": starter["tradedAt"],
+                }])
+                return reply(route, {**current["snapshot"], "fillId": "player-receipt", "shipmentIds": ["first-shipment"]})
+            if current["exchange_error"]:
+                return reply(route, {"error": "Player bids temporarily unavailable"}, status=503)
+            return reply(route, {"bids": current["bids"], "asks": [], "recentFills": current["fills"],
+                                 "mySamples": current["board"]["inventory"]})
+        if path.endswith("/park/command"):
+            commands.append(req.post_data_json)
+            current["snapshot"] = starter["digging"]
+            return reply(route, {**current["snapshot"], "result": {"ok": True}})
+        return reply(route, [])
+
+    page.route("https://ewpczljprkpgflasqlff.supabase.co/**", lobby)
+    page.route("http://127.0.0.1:8787/**", simulation)
+    try:
+        page.goto(BASE + "live.html")
+        page.get_by_label("Email").fill("player@example.com")
+        page.get_by_label("Password").fill("test-password")
+        page.get_by_role("button", name="Sign in", exact=True).click()
+        create = page.locator("#create-form")
+        create.get_by_label("World name").fill("Trading world")
+        create.get_by_label("Your park name").fill("Amber Works")
+        create.get_by_role("button", name="Start with trade").click()
+
+        lesson = page.locator("#trade-lesson")
+        expect(lesson.locator("#trade-stock li")).to_have_count(3)
+        expect(lesson.locator("summary")).to_be_focused()
+        expect(lesson.locator("#trade-bid")).to_contain_text("No matching")
+        expect(lesson.locator("#trade-offers article")).to_have_count(2)
+        assert commands == []
+
+        sample = starter["initialBoard"]["inventory"][0]
+        current["bids"] = [{
+            "id": "buyer-order", "buyer": "Fern Genetics", "mine": False, "site": sample["site"],
+            "minGrade": sample["grade"], "allowDegraded": False, "quantity": 1,
+            "filledQuantity": 0, "remainingQuantity": 1, "maxUnitPrice": 500,
+            "maxFreightPerUnit": 80, "freightEstimate": {"km": 400, "fee": 35},
+            "canFill": True, "expired": False,
+        }]
+        lesson.get_by_role("button", name="Refresh trade options").click()
+        expect(lesson.locator("#trade-bid")).to_contain_text("£500")
+        lesson.get_by_role("button", name="Review player bid").click()
+        bid_row = page.locator("#exchange-bids li").filter(has_text="Fern Genetics")
+        expect(bid_row.locator("input[type=checkbox]")).to_be_checked()
+        bid_row.get_by_role("button", name="Fulfil").click()
+        confirmation = page.get_by_role("dialog")
+        expect(confirmation).to_contain_text("£500")
+        expect(confirmation).to_contain_text("£35")
+        confirmation.get_by_role("button", name="Cancel").click()
+        current["exchange_error"] = True
+        lesson.get_by_role("button", name="Review player bid").click()
+        expect(page.locator("#exchange-bids").get_by_role("button", name="Fulfil")).to_have_count(0)
+        current["exchange_error"] = False
+        assert commands == []
+
+        page.locator("#hq-trade-open").click()
+        pair = lesson.locator("#trade-offers article").filter(has_text="Matched-site research order")
+        pair.get_by_role("button", name="Review museum sale").click()
+        procurement = page.locator("#procurement-panel")
+        expect(procurement.locator("#procurement-inventory input:checked")).to_have_count(2)
+        current["procurement_error"] = True
+        pair.get_by_role("button", name="Review museum sale").click()
+        expect(procurement.locator("#procurement-detail")).to_be_hidden()
+        assert commands == []
+
+        current["procurement_error"] = False
+        lesson.get_by_role("button", name="Refresh trade options").click()
+        pair.get_by_role("button", name="Review museum sale").click()
+        expect(procurement.locator("#procurement-inventory input:checked")).to_have_count(2)
+        procurement.get_by_role("button", name="Confirm amber sale").click()
+        confirmation.get_by_role("button", name="Confirm", exact=True).click()
+        payout = f"£{starter['receipt']['payout']:,}"
+        expect(procurement.locator("#procurement-receipt")).to_contain_text(payout)
+
+        expect(lesson.locator("#trade-receipt")).to_contain_text(payout)
+        expect(lesson.locator("#trade-stock li")).to_have_count(1)
+        expect(lesson.locator("#trade-expedition")).to_contain_text(starter["dig"]["name"])
+        lesson.get_by_role("button", name="Buy amber at the laboratory").click()
+        expect(page.locator("#research-action")).to_have_value("researchBuyLot")
+        expect(page.locator("#research-item option:checked")).to_contain_text("£")
+        lesson.get_by_role("button", name="Review expedition quote").click()
+        expect(page.locator("#research-action")).to_have_value("researchExpedition")
+        expect(page.locator("#research-item")).to_have_value(starter["dig"]["id"])
+        assert commands == [{
+            "type": "fill", "offerId": starter["receipt"]["offerId"], "sampleIds": starter["receipt"]["sampleIds"]
+        }]
+        page.get_by_role("button", name="Run research action").click()
+        expect(page.locator("#research-jobs")).to_contain_text("Expedition:")
+        assert commands[-1] == {"type": "researchExpedition", "site": starter["dig"]["id"]}
+
+        page.locator("#enter-park").click()
+        expect(page.locator("#live-hq-btn")).to_be_visible()
+        current["bids"][0]["buyer"] = "Fern Genetics Ltd"
+        page.locator("#live-hq-btn").click()
+        expect(lesson.locator("#trade-bid")).to_contain_text("Fern Genetics Ltd")
+        lesson.get_by_role("button", name="Review player bid").click()
+        bid_row.get_by_role("button", name="Fulfil").click()
+        confirmation.get_by_role("button", name="Confirm", exact=True).click()
+        expect(lesson.locator("#trade-receipt")).to_contain_text("Fern Genetics")
+        expect(lesson.locator("#trade-receipt")).to_contain_text("£500")
+        assert commands[-1] == {"type": "fillOrder", "orderId": "buyer-order", "sampleIds": [sample["id"]], "unitPrice": 500}
+
+        current["exchange_error"] = True
+        lesson.get_by_role("button", name="Refresh trade options").click()
+        expect(lesson.locator("#trade-bid")).to_contain_text("could not be loaded")
+        expect(lesson.locator("#trade-receipt")).to_contain_text("£500")
+
+        page.get_by_role("button", name="Worlds", exact=True).click()
+        join = page.locator("#join-form")
+        join.get_by_label("Invitation code").fill("b" * 43)
+        join.get_by_label("Your park name").fill("Second company")
+        join.get_by_role("button", name="Start with trade").click()
+        expect(page.locator("#park-title")).to_have_text("Second company")
+        expect(lesson.locator("#trade-stock li")).to_have_count(3)
+        expect(lesson.locator("#trade-receipt")).to_be_empty()
         assert not errors, errors
     finally:
         context.close()

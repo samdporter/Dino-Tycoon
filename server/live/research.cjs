@@ -57,7 +57,15 @@ function researchView(z) {
     sites: api.sites().map(site=>{
       if(!z.state?.liveRegion||!api.expeditionInfo)return site;
       const q=api.expeditionInfo(site.id);
-      return {...site,expedition:{cost:q.cost,cashCost:q.cashCost,days:q.days,minDays:q.minDays,maxDays:q.maxDays,region:q.region,local:q.local,distant:Boolean(q.distant),discount:q.discount}};
+      return {
+        ...site,
+        expedition: {
+          cost: q.cost, cashCost: q.cashCost,
+          days: q.days, minDays: q.minDays, maxDays: q.maxDays,
+          region: q.region, local: q.local, distant: Boolean(q.distant), discount: q.discount,
+          canStart: q.canStart, why: q.why
+        }
+      };
     }),
     equipment: api.equipment(),
     traits: items(z.DATA.traits),

@@ -129,6 +129,7 @@ export function createProcurementPanel({ root, getWorld, api, applySnapshot, run
     if (!offer) {
       detail.hidden = true;
       fieldset.disabled = true;
+      $('procurement-confirm').disabled = true;
       return;
     }
     detail.hidden = false;
@@ -234,20 +235,28 @@ export function createProcurementPanel({ root, getWorld, api, applySnapshot, run
 
   async function refresh() {
     const world = getWorld();
-    if (!world) return;
+    if (!world) return false;
     setMessage('Refreshing procurement offers…');
     try {
       const result = await api.procurement(world);
-      if (getWorld() !== world) return;
+      if (getWorld() !== world) return false;
       render(result);
+      return true;
     } catch (error) {
-      if (getWorld() !== world) return;
+      if (getWorld() !== world) return false;
+      board = null;
+      selectedOfferId = null;
+      selectedIds.clear();
       offersRoot.replaceChildren();
+      inventoryRoot.replaceChildren();
       detail.hidden = true;
+      fieldset.disabled = true;
+      $('procurement-confirm').disabled = true;
       nextSteps.hidden = true;
       setMessage(error.status === 404
         ? 'Procurement is not available on this Live server yet. Your player Exchange and other HQ services remain available.'
         : error.message || 'Could not load procurement offers. Refresh to try again.', true);
+      return false;
     }
   }
 
@@ -305,10 +314,25 @@ export function createProcurementPanel({ root, getWorld, api, applySnapshot, run
     offersRoot.replaceChildren();
     inventoryRoot.replaceChildren();
     detail.hidden = true;
+    fieldset.disabled = true;
+    $('procurement-confirm').disabled = true;
     nextSteps.hidden = true;
     receiptEl.textContent = '';
     setMessage('');
   }
 
-  return { refresh, clear };
+  function reviewOffer(offerId, sampleIds) {
+    const offer = board?.offers?.find(item => idKey(item.id) === idKey(offerId));
+    const ids = Array.isArray(sampleIds) ? sampleIds : [];
+    if (!offer || !previewProcurementFill(offer, ids, board?.inventory || []).valid) return false;
+    selectedOfferId = offer.id;
+    selectedIds = new Set(ids.map(idKey));
+    renderSelection();
+    detail.scrollIntoView?.({ block: 'nearest' });
+    const input = inventoryRoot.querySelector('input:checked');
+    input?.focus();
+    return true;
+  }
+
+  return { refresh, clear, reviewOffer };
 }

@@ -63,7 +63,7 @@
             <label>World name <input name="name" maxlength="60" required></label>
             <label>Your park name <input name="parkName" maxlength="60" required></label>
             <label>Player limit <input name="maxPlayers" type="number" min="2" max="20" value="8" required></label>
-            <button>Create world</button>
+            <div class="actions"><button>Create world</button><button type="submit" name="path" value="economy" class="secondary">Start with trade</button></div>
           </form>
           <div id="invitation" hidden>
             <p>Save this invitation and share it only with the players you want to invite. It is shown only once.</p>
@@ -77,7 +77,7 @@
           <form id="join-form">
             <label>Invitation code <input name="invite" autocomplete="off" spellcheck="false" maxlength="43" required></label>
             <label>Your park name <input name="parkName" maxlength="60" required></label>
-            <button>Join world</button>
+            <div class="actions"><button>Join world</button><button type="submit" name="path" value="economy" class="secondary">Start with trade</button></div>
           </form>
         </section>
       </div>
@@ -119,6 +119,7 @@
           <button type="button" id="toggle-open" class="secondary hq-cmd-btn">Open / close park</button>
           <button type="button" id="refresh-park" class="secondary hq-cmd-btn">Refresh</button>
           <button type="button" id="hq-guide-open" class="secondary hq-cmd-btn" aria-controls="hq-guide">How to play</button>
+          <button type="button" id="hq-trade-open" class="hq-cmd-btn">First trade</button>
           <button type="button" id="leave-park" class="secondary hq-cmd-btn">Worlds</button>
           <button type="button" id="enter-park" class="enter-park-btn">ENTER MY PARK →</button>
         </div>
@@ -164,6 +165,22 @@
       </nav>
 
       <div class="hq-stage">
+        <details id="trade-lesson" class="trade-lesson">
+          <summary>Company HQ · Your first amber trade</summary>
+          <div class="trade-lesson-body">
+            <div class="hq-card-head"><div><h3>Start with your own amber</h3></div><button type="button" id="trade-refresh" class="secondary">Refresh trade options</button></div>
+            <p>Grade and dig site affect which buyers match. Keep a sample for DNA research, or review an exact sale before you confirm it.</p>
+            <h4>Your amber</h4><ul id="trade-stock"></ul>
+            <p id="trade-receipt" class="trade-receipt"></p>
+            <div class="trade-lesson-grid">
+              <section><h4>Museum quick sale or pair</h4><p>A quick offer pays for one sample. A pair needs both samples and shows its combined payout. Museum payment settles immediately.</p><div id="trade-offers"></div><button type="button" id="trade-open-procurement" class="secondary">Browse all museum offers</button></section>
+              <section><h4>Player purchase order</h4><p>A player bid is a different route. Review its quantity and unit price. The buyer pays the exchange fee and freight.</p><div id="trade-bid"></div><button type="button" id="trade-open-exchange" class="secondary">Browse player orders</button></section>
+            </div>
+            <p id="trade-message" role="status"></p>
+            <h4>Restock with a dig</h4><p id="trade-expedition"></p><p>A sale is cash received, not profit. A starter sample sale may cover only part of a dig’s cost, and expedition finds and resale value are uncertain.</p>
+            <div class="actions"><button type="button" id="trade-open-expedition">Review expedition quote</button><button type="button" id="trade-buy-amber" class="secondary">Buy amber at the laboratory</button></div>
+          </div>
+        </details>
         <details id="hq-guide" class="hq-guide" open>
           <summary>Start here · How to play Dino Live</summary>
           <div class="hq-guide-content">
@@ -198,6 +215,7 @@
             </div>
             </details>
             <p class="hq-guide-footer">You can return to this guide at any time using <strong>How to play</strong> in the HQ header.</p>
+            <button type="button" class="secondary" id="hq-guide-trade">Open the first-trade workspace</button>
             <button type="button" class="secondary" id="hq-guide-close">Close guide and explore HQ</button>
           </div>
         </details>

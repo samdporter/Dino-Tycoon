@@ -97,3 +97,15 @@ test('explicit staffId cannot start a second extraction while busy or beyond lab
   // Idle scientist within labCapacity() can still be assigned explicitly.
   assert.equal(park.command({type:'researchExtract',sampleId:samples[2].id,staffId:secondSci.id}).ok,true);
 });
+
+test('Live expedition quotes explain whether a player can start a dig', () => {
+  const { createPark } = require('../server/live/park.cjs');
+  const park = createPark({ seed: 17, region: 'northwest' });
+  const site = () => park.research().sites.find(entry => entry.id === 'morrison').expedition;
+  assert.equal(site().local, true);
+  assert.equal(site().canStart, true);
+  assert.equal(site().why, '');
+  assert.equal(park.command({ type: 'researchExpedition', site: 'morrison' }).ok, true);
+  assert.equal(site().canStart, false);
+  assert.equal(site().why, 'A team is already digging there');
+});

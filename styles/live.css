@@ -1726,7 +1726,23 @@ body:not(.in-park) #sfRide { display: none !important; }
 }
 #park #hq-guide button.secondary:hover { background: #f0dfbf; }
 .hq-guide-footer { color: #514735; }
+.trade-lesson {
+  margin: 0 0 16px; border: 2px solid #bd9550; border-radius: 14px;
+  background: #fff8e9; color: #29271e; box-shadow: 0 5px 16px rgba(0,0,0,.18);
+}
+.trade-lesson > summary { padding: 15px 18px; cursor: pointer; color: #332515; font-weight: 850; font-size: 1.08rem; }
+.trade-lesson-body { padding: 0 18px 18px; }
+.trade-lesson-body h3 { margin: 4px 0 8px; }
+.trade-lesson-body h4 { margin: 16px 0 5px; }
+.trade-lesson-body p { margin: 6px 0 12px; }
+.trade-lesson-grid { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.trade-lesson-grid > section, .trade-offer { border: 1px solid #d9c9a8; border-radius: 10px; background: #fffdf7; padding: 12px; }
+.trade-offer + .trade-offer { margin-top: 8px; }
+.trade-receipt { font-weight: 700; color: #285d3a; }
+#trade-lesson button:focus-visible, #hq-trade-open:focus-visible { outline: 3px solid #166a65; outline-offset: 3px; }
 @media (max-width: 760px) {
   .hq-guide-steps, .hq-guide-paths { grid-template-columns: minmax(0, 1fr); }
   #hq-guide { padding: 0 12px; }
+  .trade-lesson-grid { grid-template-columns: minmax(0, 1fr); }
+  .trade-lesson-body { padding: 0 12px 14px; }
 }

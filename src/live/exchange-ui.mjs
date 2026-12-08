@@ -3,7 +3,12 @@ import {
   renderSamplePicker, jumpToPanel, captureDraftControls
 } from './commerce-helpers.mjs';
 
-export function createExchangePanel({ run, getWorld, api, applySnapshot, status, openShipments, refreshShipments }) {
+function sampleMatchesBid(sample, bid) {
+  return Boolean(sample) && (!bid.site || sample.site === bid.site) &&
+    Number(sample.grade) >= Number(bid.minGrade) && (bid.allowDegraded || !sample.degraded) && !sample.reserved;
+}
+
+export function createExchangePanel({ run, getWorld, api, applySnapshot, status, openShipments, refreshShipments, confirm }) {
   const $ = id => document.getElementById(id);
   const panel = $('exchange-panel');
   let snapshot = null;
@@ -70,7 +75,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
     list.replaceChildren();
     const bids = book?.bids || [];
     if (!bids.length) {
-      list.append(el('li', 'No open purchase orders.'));
+      list.append(el('li', book ? 'No open purchase orders.' : 'Refresh the Exchange to view purchase orders.'));
       return;
     }
     const availableSamples = book?.mySamples ?? snapshot?.ownPark?.s?.research?.samples ?? [];
@@ -133,12 +138,26 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
             status('Unit price must be between £1 and ' + money(bid.maxUnitPrice) + '.', true);
             return;
           }
+          const subtotal = sampleIds.length * unitPrice;
+          const brokerage = Math.floor((subtotal * 2 + 50) / 100);
+          const freightPerUnit = Number(bid.freightEstimate?.fee);
+          const freightEstimate = Number.isSafeInteger(freightPerUnit) && freightPerUnit >= 0
+            ? freightPerUnit * sampleIds.length : null;
+          const selected = sampleIds.map(id => '#' + id).join(', ');
+          const freight = freightEstimate == null ? 'route freight' : 'estimated freight of ' + money(freightEstimate);
+          const breakdown = 'Sell ' + sampleIds.length + ' amber ' + (sampleIds.length === 1 ? 'sample' : 'samples') +
+            ' (' + selected + ') at ' + money(unitPrice) + ' each? You receive ' + money(subtotal) +
+            '. The buyer pays ' + money(brokerage) + ' brokerage and ' + freight + ' from funds held in escrow.';
+          const approve = confirm ? await confirm(breakdown) :
+            (typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm(breakdown) : true);
+          if (!approve || getWorld() !== world) return;
           const result = await api.exchangeCommand(world, {
             type: 'fillOrder',
             orderId: bid.id,
             sampleIds,
             unitPrice
           });
+          if (getWorld() !== world) return;
           if (result?.ownPark) applySnapshot?.(result);
           if (Array.isArray(result?.shipmentIds) && result.shipmentIds.length) {
             sessionFills.unshift({
@@ -256,10 +275,35 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
   async function refresh() {
     const world = getWorld();
     if (!world) return;
-    const next = await api.exchange(world);
-    if (getWorld() !== world) return;
-    book = next;
-    render();
+    try {
+      const next = await api.exchange(world);
+      if (getWorld() !== world) return;
+      book = next;
+      render();
+    } catch (error) {
+      if (getWorld() !== world) return;
+      book = null;
+      render();
+      throw error;
+    }
+  }
+
+  function reviewBid(orderId, sampleId) {
+    const bid = book?.bids?.find(item => String(item.id) === String(orderId));
+    const sample = (book?.mySamples ?? snapshot?.ownPark?.s?.research?.samples ?? [])
+      .find(item => String(item.id) === String(sampleId));
+    if (!bid || !bid.canFill || bid.expired || !sample || !sampleMatchesBid(sample, bid)) return false;
+    const item = $('exchange-bids').querySelector('[data-draft-key="bid:' + bid.id + ':' + bid.remainingQuantity + ':' + bid.expired + '"]');
+    if (!item) return false;
+    const checkbox = [...item.querySelectorAll('input[type="checkbox"]')]
+      .find(input => String(input.value) === String(sampleId));
+    const price = item.querySelector('input[type="number"]');
+    if (!checkbox || !price) return false;
+    for (const input of item.querySelectorAll('input[type="checkbox"]')) input.checked = input === checkbox;
+    price.value = String(bid.maxUnitPrice);
+    item.scrollIntoView?.({ block: 'nearest' });
+    checkbox.focus();
+    return true;
   }
 
   $('exchange-site-view').addEventListener('change', renderSummary);
@@ -307,6 +351,7 @@ export function createExchangePanel({ run, getWorld, api, applySnapshot, status,
       }
     },
     refresh,
+    reviewBid,
     open() {
       jumpToPanel('exchange-panel');
       return refresh();
